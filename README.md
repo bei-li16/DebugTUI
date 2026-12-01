@@ -4,7 +4,7 @@
 
 DebugTUI 是基于 GDB/MI 的终端调试工作台，可在 PowerShell、Windows Terminal 或 VS Code 终端中使用。支持源码断点、单步、Watch、寄存器与 SVD 外设查看、单核/多核调试，以及调用工程的 Build / Download 命令。
 
-当前正式版 **1.3.3**，支持 **Windows x64** 和 Bao＋每核 VM 的多 ELF 调试。Symbol images 支持 Ctrl+S 直接保存、源码根继承与主 ELF 路径联动。npm/完整 ZIP 内置 ARM GDB、OpenOCD、STM32F429 与 THA6104/6206/6412 芯片配置及 STM32F429 SVD；THA SVD 按本地实际文件打包。调试时无需 Node、Python 或 VS Code 常驻。工程保存一份 `debug.toml`，通过 Probe、Chip 和 Debug cores 选择目标。更新与安装方法见 [1.3.3 说明](docs/release-1.3.3.md)，多 ELF 用法见 [Bao＋VM 调试](docs/bao-multi-elf.md)。
+当前正式版 **1.3.4**，支持 **Windows x64** 和 Bao＋每核 VM 的多 ELF 调试。本版新增 THA5102 单核板级配置，已通过软件回归，实板验证待完成。npm 和完整 ZIP 内置 ARM GDB、OpenOCD、STM32F429 与 THA5102/6104/6206/6412 芯片配置及 STM32F429 SVD。THA SVD 按本地文件打包，THA5102 的 SVD 默认留空。调试时无需 Node、Python 或 VS Code 常驻。工程保存一份 `debug.toml`，通过 Probe、Chip 和 Debug cores 选择目标。更新与安装方法见 [1.3.4 说明](docs/release-1.3.4.md)，多 ELF 用法见 [Bao＋VM 调试](docs/bao-multi-elf.md)。
 
 1.3.3 整合寄存器访问策略、F429 受控读取和 Watch 清理修复，需要成套升级 Host 与描述文件。SCB、NVIC、SysTick、快速连续搜索及访问保护的 STM32 FreeRTOS 实板结果见 [1.3.3 说明](docs/release-1.3.3.md)。
 
@@ -23,7 +23,7 @@ debugtui --version
 
 也可以下载 [Release 中的便携 ZIP](https://github.com/bei-li16/DebugTUI/releases/latest)，解压后运行 `debugtui.exe`。无板卡时可先用 `debugtui --demo` 预览。
 
-公网地址跟随最新正式 Release；需要固定版本时，将 `latest/download` 换成 `download/v1.3.1`。TeX/PDF 完整手册作为独立 Release 附件提供。
+公网地址跟随最新正式 Release。需要固定版本时，将 `latest/download` 换成 `download/v1.3.4`。TeX/PDF 完整手册作为独立 Release 附件提供。
 
 ### 2. 准备工程
 
@@ -31,7 +31,7 @@ debugtui --version
 
 首次配置见 [使用指南](USER_GUIDE.md#首次配置与启动)；THA6 MCAL 的工具部署见 [THA6 配置方法](USER_GUIDE.md#tha6-mcal-工程)。
 
-希望 STM32 与多核 R52 共用 Project 格式和 Tools / profile 时，使用 [tools 通用配置说明](tools/README.md)：由 Probe、Chip 和 Debug cores 选择探针和板级设置，工程仅保存 debug.toml。已包含 THA6104/6206/6412 板级配置与 SVD；其他 R52 板卡使用自定义模板。
+希望 STM32 与多核 R52 共用 Project 格式和 Tools / profile 时，使用 [tools 通用配置说明](tools/README.md)：由 Probe、Chip 和 Debug cores 选择探针和板级设置，工程仅保存 debug.toml。已包含 THA5102/6104/6206/6412 板级配置（THA6104/6206/6412 含 SVD，THA5102 不带 SVD）；其他 R52 板卡使用自定义模板。
 
 ### 3. 开始调试
 

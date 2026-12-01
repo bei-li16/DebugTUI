@@ -1,6 +1,6 @@
 # DebugTUI 使用指南
 
-当前版本为 **1.3.3**；新增寄存器策略、兼容性要求和 STM32 验证范围见 [1.3.3 说明](docs/release-1.3.3.md)。下文保留原专题的核对日期，完整功能索引见 [用户手册](docs/usermanual.pdf)。
+当前版本为 **1.3.4**，THA5102 的配置方法和软件验证范围见 [1.3.4 说明](docs/release-1.3.4.md)。寄存器访问策略及 STM32 实板验证见 [1.3.3 说明](docs/release-1.3.3.md)。完整功能索引见 [用户手册](docs/usermanual.pdf)。
 
 本文按 **v1.1.4** 更新，核对日期为 **2026-10-11**。快速开始见 [README](README.md)，新增能力、旧配置迁移与支持边界见 [1.1.4 发布说明](docs/release-1.1.4.md)。后文保留特定工程示例及可选后端说明，只有具备相应配置和后端证明的对象才启用读取/编辑；软件验证不表示全部硬件已经验证。
 
@@ -309,7 +309,7 @@ args = ["-s", "${tools_dir}/bin/openocd/scripts",
         "-f", "${profile_dir}/board.cfg"]
 ```
 
-1.1.2 中的 THA6104/6206/6412 已接入 `tools/openocd/tha6.cfg` 与各自 SVD；其他 R52 板卡仍须补全板级模板。数组整体覆盖；自定义 `service.args` 应保留所需 probe、核掩码和固定物理核端口约定。SVD 未在工程中指定时跟随芯片，界面显示 `Chip default`；清空 SVD 编辑框恢复继承，TOML 中显式 `svd = ""` 仍可禁用。
+THA5102/6104/6206/6412 已接入 `tools/openocd/tha6.cfg`；THA6104/6206/6412 关联各自 SVD，THA5102 未附 SVD（芯片配置留空，工程可显式指定外部文件）。其他 R52 板卡仍须补全板级模板。数组整体覆盖；自定义 `service.args` 应保留所需 probe、核掩码和固定物理核端口约定。SVD 未在工程中指定时跟随芯片，界面显示 `Chip default`；清空 SVD 编辑框恢复继承，TOML 中显式 `svd = ""` 仍可禁用。
 
 ## 芯片与核心选择
 
@@ -317,7 +317,7 @@ args = ["-s", "${tools_dir}/bin/openocd/scripts",
 
 开发分支的 `--init-profiles` 同时创建用户 `profiles/registers/` 扩展目录。目录默认为空；M4／R52／R52+ 默认定义编译进 EXE，npm／ZIP 另提供原始 TOML 模板。把客户修改放在用户扩展目录或工程中，程序与配置根分开保存；升级、卸载、重装保留外部客户文件，包括损坏目录文件。无效同名 override 会报错，不能自动回退内置；扩展路径被普通文件占用时初始化失败并保留原文件。[目录交付及当前验证范围](docs/register-distribution.md) 不代表这些开发功能已随正式 Release 发布。
 
-默认目录包含 tha6104 `[0]`、tha6206 `[0,1]`、tha6412 `[0,1,2,3]`、stm32f429 `[0]`。它是用户维护的能力声明，不自动探测板卡。
+默认目录包含 tha5102 `[0]`、tha6104 `[0]`、tha6206 `[0,1]`、tha6412 `[0,1,2,3]`、stm32f429 `[0]`。它是用户维护的能力声明，不自动探测板卡。
 
 1. Setup 的 **Chip**（Tools / profile 后）按 Enter，选择芯片。
 2. 在 **Debug cores** 中用 Space / 鼠标勾选一个或多个核心，**A** 全选、**N** 清空、**Enter / Apply** 确认；至少选择一个。单独选 `[1]` 会连接物理 core1 的端口。
@@ -343,9 +343,9 @@ cores = [0, 1] # 可改为 [0] 或 [1]，也可直接在 Setup 勾选
 
 ### THA6 MCAL 工程
 
-当前源码提供使用内置工具的 [tha6-bundled-project.toml.example](profiles/tha6-bundled-project.toml.example)，可复制为工程根的 `debug.toml`。它使用 `builtin:arm-openocd`，自动选择 THA6104/6206/6412 的板级配置和 SVD，仅 Build / Download 继续依赖工程原有脚本与厂商工具。配置、单核/多核启动策略和测试范围见 [tools 说明](tools/README.md#tha-芯片)。以下保留旧版 `.vscode` 独立工具方式。
+当前源码提供使用内置工具的 [tha6-bundled-project.toml.example](profiles/tha6-bundled-project.toml.example)，可复制为工程根的 `debug.toml`。它使用 `builtin:arm-openocd`，自动选择 THA5102/6104/6206/6412 的板级配置（THA6104/6206/6412 含各自 SVD，THA5102 不带 SVD），仅 Build / Download 继续依赖工程原有脚本与厂商工具。配置、单核/多核启动策略和测试范围见 [tools 说明](tools/README.md#tha-芯片)。以下保留旧版 `.vscode` 独立工具方式。
 
-THA MCAL 可复制发行包中的 `profiles/tha6-project.toml.example` 到工程根 `debug-chip.toml`，以及 `profiles/tha6-environment.toml.example` 到 `.vscode/debug-env-chip.toml`。这**一对文件**随选择切换 THA6104/6206/6412；无需再为 core0、core1、双核和四核复制文件。使用此命名时，以 `debugtui --project debug-chip.toml --setup` 打开。这两个模板只提供配置，要求工程已有相应 `.vscode` 工具、SVD 和构建脚本。
+THA MCAL 可复制发行包中的 `profiles/tha6-project.toml.example` 到工程根 `debug-chip.toml`，以及 `profiles/tha6-environment.toml.example` 到 `.vscode/debug-env-chip.toml`。这**一对文件**随选择切换 THA5102/6104/6206/6412；无需再为 core0、core1、双核和四核复制文件。使用此命名时，以 `debugtui --project debug-chip.toml --setup` 打开。这两个模板只提供配置，要求工程已有相应 `.vscode` 工具、SVD 和构建脚本。
 
 模板字段支持 `${chip}`、`${chip_upper}`、`${core_mask}`（所选核心位掩码）、`${available_core_mask}`（芯片全部声明核心的位掩码）、`${unselected_core_ids}`（未选核心、空格分隔）。用于工具启动参数、工程产物路径和任务/启动命令；不替换 Watch、断点表达式和源码映射。`${profile_dir}` 按声明该值的环境或芯片文件所在目录展开。必须使用同芯片的 ELF/HEX/SVD；切换 Chip 不会自动 Build 或 Download。
 

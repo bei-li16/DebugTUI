@@ -18,6 +18,8 @@ svd = "../svd/STM32F429.svd"
 | [THA6206.svd](THA6206.svd) | THA6206 | draft | Cortex-R52+ | 155 |
 | [THA6412.svd](THA6412.svd) | THA6412 | draft | Cortex-R52 | 229 |
 
+THA5102 不随包提供 SVD：`tools/devices/tha5102.toml` 的 `svd` 留空，外设视图不可用；工程仍可显式指定外部 SVD 文件。
+
 `STM32F429.svd` 于 2026-10-07 从本机 STM32CubeIDE 1.18.1 的 `com.st.stm32cube.ide.mcu.productdb.debug_2.2.100.202502251557` 插件内 `resources/cmsis/STMicroelectronics_CMSIS_SVD/` 复制，保留原始字节、版权和许可声明。
 
 - 大小：2,118,594 字节。

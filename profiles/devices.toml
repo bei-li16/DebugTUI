@@ -1,6 +1,10 @@
 # User-editable chip/core catalogue. Tool commands belong to debug-env.toml.
 version = 1
 
+[devices.tha5102]
+cores = [0]
+backend = "tha6"
+
 [devices.tha6104]
 cores = [0]
 backend = "tha6"

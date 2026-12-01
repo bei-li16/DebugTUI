@@ -1,0 +1,11 @@
+# THA5102: one physical Cortex-R52 core; no bundled SVD (svd stays empty).
+# The [chip] metadata also discovers this chip for catalogues seeded before
+# it was added to devices.toml; it must stay identical to that entry.
+extends = "families/tha6.toml"
+
+[chip]
+cores = [0]
+backend = "tha6"
+
+[program]
+svd = ""

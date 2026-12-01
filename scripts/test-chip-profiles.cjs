@@ -59,7 +59,7 @@ function status(name, profile, chip, cores) {
     if (!await suite.test('CHIP-FILES-INSTALL', 'Tools installer copies chip families and probes into a path containing Chinese and spaces', async () => {
       const result = run('tools-install', 'powershell.exe', ['-NoProfile','-ExecutionPolicy','Bypass','-File',path.join(root,'tools/install.ps1'),fixture,'cmsis-dap']);
       assert.equal(result.status, 0, result.stderr);
-      const expected = ['debug-env.toml','debug-generic.toml','devices/stm32f429.toml','devices/tha6104.toml','devices/tha6206.toml',
+      const expected = ['debug-env.toml','debug-generic.toml','devices/stm32f429.toml','devices/tha5102.toml','devices/tha6104.toml','devices/tha6206.toml',
         'devices/tha6412.toml','devices/families/cortex-r52.toml','devices/families/tha6.toml','openocd/probes/cmsis-dap.cfg','openocd/probes/jlink.cfg','openocd/probes/stlink.cfg',
         'openocd/stm32f429.cfg','openocd/r52-template.cfg','openocd/tha6.cfg',
         'svd/STM32F429.svd'];
@@ -122,7 +122,7 @@ function status(name, profile, chip, cores) {
         status(`stm32-${probe}`, profile, 'stm32f429', [0]));
     }
     fs.writeFileSync(profile, common);
-    for (const [chip, cores] of [['tha6104',[0]],['tha6206',[1]],['tha6206',[0,1]],['tha6412',[1,3]],['tha6412',[0,1,2,3]]]) {
+    for (const [chip, cores] of [['tha5102',[0]],['tha6104',[0]],['tha6206',[1]],['tha6206',[0,1]],['tha6412',[1,3]],['tha6412',[0,1,2,3]]]) {
       const name = `${chip}-${cores.join('')}`;
       await suite.test(`CHIP-FILES-${name}`, 'Inherited THA profile keeps physical core IDs and ports', async () => status(name, profile, chip, cores));
     }

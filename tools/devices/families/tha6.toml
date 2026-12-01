@@ -1,4 +1,5 @@
 # THA6104 / THA6206 / THA6412 board mapping from mcal-vsconfig.
+# THA5102 shares the same mapping, without a bundled SVD.
 # MCAL-specific helper startup and vendor flash commands belong to the project.
 extends = "cortex-r52.toml"
 

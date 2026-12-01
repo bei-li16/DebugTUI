@@ -758,6 +758,7 @@ mod tests {
             toml::from_str(include_str!("../profiles/tha6-project.toml.example")).unwrap();
         let catalogue = Catalogue::parse(DEFAULTS).unwrap();
         for (chip, ids, all, others) in [
+            ("tha5102", vec![0], 1, ""),
             ("tha6104", vec![0], 1, ""),
             ("tha6206", vec![0], 3, "1"),
             ("tha6206", vec![1], 3, "0"),
@@ -1241,7 +1242,12 @@ mod tests {
         raw["tools"]["profile"] =
             portable_path(&Path::new(env!("CARGO_MANIFEST_DIR")).join("tools/debug-env.toml"))
                 .into();
-        for (chip, count) in [("tha6104", 1), ("tha6206", 2), ("tha6412", 4)] {
+        for (chip, count) in [
+            ("tha5102", 1),
+            ("tha6104", 1),
+            ("tha6206", 2),
+            ("tha6412", 4),
+        ] {
             for mask in 1u32..(1 << count) {
                 let ids: Vec<_> = (0..count).filter(|id| mask & (1 << id) != 0).collect();
                 raw["debug"] = toml::Value::try_from(Selection {
@@ -1298,6 +1304,7 @@ mod tests {
         raw["program"]["elf"] = "build/${chip_upper}.elf".into();
         for (chip, ids, mask) in [
             ("stm32f429", vec![0], 1),
+            ("tha5102", vec![0], 1),
             ("tha6104", vec![0], 1),
             ("tha6206", vec![0], 1),
             ("tha6206", vec![1], 2),
@@ -1374,14 +1381,19 @@ mod tests {
                         "cortex-r52"
                     }
                 );
-                assert_eq!(
-                    fs::canonicalize(p.program.svd.parent().unwrap()).unwrap(),
-                    fs::canonicalize(tools.join("svd")).unwrap()
-                );
-                assert_eq!(
-                    p.program.svd.file_name().unwrap().to_str().unwrap(),
-                    format!("{}.svd", chip.to_ascii_uppercase())
-                );
+                if chip == "tha5102" {
+                    // No bundled SVD: the chip profile keeps the inherited empty value.
+                    assert!(p.program.svd.as_os_str().is_empty());
+                } else {
+                    assert_eq!(
+                        fs::canonicalize(p.program.svd.parent().unwrap()).unwrap(),
+                        fs::canonicalize(tools.join("svd")).unwrap()
+                    );
+                    assert_eq!(
+                        p.program.svd.file_name().unwrap().to_str().unwrap(),
+                        format!("{}.svd", chip.to_ascii_uppercase())
+                    );
+                }
                 assert_eq!(p.memory_access.len(), 2);
                 assert_eq!(p.memory_access[0].target, "AHB_3");
                 assert_eq!(p.memory_access[1].target, "APB_1");
@@ -1419,7 +1431,7 @@ mod tests {
                     assert_eq!(p.registers.cp15_command, "aarch64 r52_read");
                 }
                 assert!(p.registers.vfp_write_command.is_empty());
-                let available = if chip == "tha6104" {
+                let available = if chip == "tha5102" || chip == "tha6104" {
                     1
                 } else if chip == "tha6206" {
                     3

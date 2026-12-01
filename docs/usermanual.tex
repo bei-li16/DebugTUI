@@ -20,11 +20,11 @@
 \definecolor{accent}{HTML}{A65028}
 \definecolor{pale}{HTML}{F2F5F7}
 \definecolor{line}{HTML}{B7C8D2}
-\hypersetup{pdftitle={DebugTUI 用户手册：实现、架构与嵌入式调试},pdfauthor={DebugTUI 工程文档},pdfsubject={v1.3.3；F429 受控读取、通用访问策略与 STM32 FreeRTOS 实板验证}}
+\hypersetup{pdftitle={DebugTUI 用户手册：实现、架构与嵌入式调试},pdfauthor={DebugTUI 工程文档},pdfsubject={v1.3.4；THA5102 单核配置与软件验证}}
 \ctexset{section={format=\Large\bfseries\color{ink}},subsection={format=\large\bfseries\color{ink}}}
 \pagestyle{fancy}\fancyhf{}
 \fancyhead[L]{\small\sffamily DebugTUI / User Manual}
-\fancyhead[R]{\small v1.3.3 · 2026-10-30}
+\fancyhead[R]{\small v1.3.4 · 2026-12-01}
 \fancyfoot[L]{\footnotesize 本地源码与测试证据版}
 \fancyfoot[R]{\thepage}
 \renewcommand{\headrulewidth}{0.4pt}
@@ -66,10 +66,10 @@
 \end{tikzpicture}
 \vfill
 \begin{tabular}{@{}ll}
-工程版本 & 1.3.3；工程配置 version = 3\\
-分析基线 & 基于 1.3.2（\code{24959e5}）；1.3.3 修订见附录~\ref{sec:um-development}\\
+工程版本 & 1.3.4；工程配置 version = 3\\
+分析基线 & 基于 1.3.3（\code{1b0b63b}），新增 THA5102 单核配置\\
 修订范围 & 1.0--1.3 功能、配置和 API；多 ELF、寄存器与证据边界\\
-修订日期 & 2026-10-30（Asia/Singapore）\\
+修订日期 & 2026-12-01（Asia/Singapore）\\
 适用平台 & 当前发布及本地验证：Windows x64\\
 文档文件 & \code{docs/usermanual.tex} / \code{docs/usermanual.pdf}
 \end{tabular}
@@ -84,7 +84,7 @@
 
 1.3.3 在正式 1.3.2（\code{24959e5}）上合并寄存器修订。新结构化访问条件、禁止规则及独立 Access restricted 分类需要配套新 Host 与描述；1.3.2 及更早安装包不包含这些行为。
 
-2026-10-30 编译的 1.3.3 Release 已执行 STM32F429 / FreeRTOS 工程实板验证，详见附录~\ref{sec:um-development}。正式包沿用同一份已验证 EXE，各版本历史结果继续保留原范围，实际发布附件和摘要以 GitHub Release 为准。
+2026-10-30 编译的 1.3.3 Release 已执行 STM32F429 / FreeRTOS 工程实板验证，详见附录~\ref{sec:um-development}。1.3.4 新增 THA5102 单核板级配置，验证范围为软件回归及离线安装检查，实板连接、AP 通道、复位和烧录待验收。实际发布附件和摘要以 GitHub Release 为准。
 
 \noindent\begin{tabularx}{\linewidth}{@{}P{27mm}Y@{}}\toprule
 证据类别 & 本手册的使用方式\\\midrule
@@ -178,7 +178,7 @@ Symbol images 中的 Save config/Ctrl+S 直接保存工程，包含尚未按 Ent
 \newsection{安装、首次启动与日常工作流}
 
 \subsection{准备材料、安装与升级}
-准备匹配的 ELF、探针驱动及板级连接；没有专用芯片描述时也可使用 Generic GDB。当前正式安装版本为 1.3.3；安装包、EXE 与校验和应来自同一 Release，工作树修订不自动替换已安装程序。
+准备匹配的 ELF、探针驱动及板级连接；没有专用芯片描述时也可使用 Generic GDB。当前正式安装版本为 1.3.4；安装包、EXE 与校验和应来自同一 Release，工作树修订不自动替换已安装程序。
 \par\noindent\begin{minipage}{\linewidth}
 \begin{lstlisting}
 # Fixed public release:
@@ -1268,7 +1268,7 @@ SVD 文件版本 1.9，含 84 个外设描述，原文件 2118594 字节。其�
 
 \newsection{THA6206：GHS 单核与多核适配}\label{sec:tha6206}
 \subsection{当前内置入口与 R52+ 边界}
-1.1.1 起 THA6104/6206/6412 共用内置工具，核心范围分别为 [0]、[0,1]、[0,1,2,3]。物理编号不重排：单选 core1 仍连接 3334，选择 [1,3] 对应 3334/3336。模板 \path{profiles/tha6-bundled-project.toml.example} 提供 MCAL 启动顺序与共享 chipreset；芯片复位由 core0 执行一次，不含 core0 的组合是附加调试，需先完成系统初始化。
+1.1.1 起 THA6104/6206/6412 共用内置工具，核心范围分别为 [0]、[0,1]、[0,1,2,3]；THA5102 随后加入同一板级配置，核心范围为 [0]，未附 SVD（工程可显式指定外部文件）。物理编号不重排：单选 core1 仍连接 3334，选择 [1,3] 对应 3334/3336。模板 \path{profiles/tha6-bundled-project.toml.example} 提供 MCAL 启动顺序与共享 chipreset；芯片复位由 core0 执行一次，不含 core0 的组合是附加调试，需先完成系统初始化。
 
 MCAL Build 仍依赖工程 GHS，Download 仍调用工程 \path{.vscode/Load.bat} 和厂商 jtag.exe；包内工具不提供 THA Flash 算法。Bao 使用自己的 ELF/构建/烧录和启动策略，不能照搬 MCAL 的复位屏障。THA6206 实测 R52+ 的注入限制见第\ref{sec:system-registers}节；不能以普通 GDB 成功推断扩展系统寄存器已适配。三个 THA SVD 的可获得性须核对实际发布附件。
 
@@ -1397,7 +1397,7 @@ for {set _core 0} {$_core < $_cores} {incr _core} {
 
 \subsection{0.9.0：本地芯片目录与统一核心选择}
 \label{sec:device-catalogue}
-用户芯片目录位于 \path{%LOCALAPPDATA%/debugtui/profiles/devices.toml}。npm 安装时初始化；独立 EXE 首次启动也会初始化。已有文件不覆盖，客户新增的芯片在升级或卸载后保留。\code{debugtui --init-profiles} 可补建或检查，\code{DEBUGTUI_CONFIG_DIR} 可指定配置根目录。默认声明 THA6104 的 core0、THA6206 的 core0/1、THA6412 的 core0/1/2/3 与 STM32F429 的 core0；目录是能力声明，不是硬件自动识别。
+用户芯片目录位于 \path{%LOCALAPPDATA%/debugtui/profiles/devices.toml}。npm 安装时初始化；独立 EXE 首次启动也会初始化。已有文件不覆盖，客户新增的芯片在升级或卸载后保留。\code{debugtui --init-profiles} 可补建或检查，\code{DEBUGTUI_CONFIG_DIR} 可指定配置根目录。默认声明 THA5102 的 core0、THA6104 的 core0、THA6206 的 core0/1、THA6412 的 core0/1/2/3 与 STM32F429 的 core0；目录是能力声明，不是硬件自动识别。
 
 Setup 在 Tools / profile 后提供 Chip 与 Debug cores。Chip 按 Enter 打开目录，选择芯片后用 Space 或鼠标勾选核心；A 全选、N 清空、Enter 应用，至少保留一个。Ctrl+S 保存项目，Start 才按新选择启动会话。Chip 页面 N / Add chip 可新增名称、核心编号和 backend，例如 s32k144、0、generic，Ctrl+S / Save 追加目录。重复名称或无效编号拒绝保存，Esc 取消。核心编号支持 0--31，必须唯一。未选芯片时 Debug cores 灰显；L / Legacy 保留旧项目语义。
 

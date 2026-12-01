@@ -2,6 +2,10 @@
 
 GitHub 仓库：<https://github.com/bei-li16/debugtui>。当前通过 GitHub Release 分发安装包，npm 从 Release URL 安装；源码 push 和 Release 附件发布是两个独立操作。
 
+## 1.3.4 发布与安装
+
+1.3.4 在内置 ARM 工具中加入 THA5102 单核配置。通过下文 Latest URL 安装或升级，选核方法及验证范围见 [1.3.4 说明](docs/release-1.3.4.md)。PDF/TeX 手册、验证摘要、OpenOCD 对应源码和 SHA256 随正式版交付。
+
 ## 1.3.3 发布与安装
 
 1.3.3 包含寄存器访问策略、F429 受控读取和 Watch 清理修复，从 main 发布为正式版 v1.3.3。新 EXE 与描述文件成套交付，版本说明区分此前完整软件基线、新 EXE 的 STM32F429 实板结果、分发升级及公网安装验证。使用下文 Latest URL 升级，详见 [1.3.3 说明](docs/release-1.3.3.md)；PDF/TeX 手册、验证摘要、OpenOCD 对应源码和 SHA256 作为独立附件交付。

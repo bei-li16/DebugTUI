@@ -60,7 +60,7 @@ function checkBoard(chip, cores, mask, probe='cmsis-dap', extra=[]) {
     assert.ifError(r.error); assert.equal(r.status, 0, r.stdout+r.stderr);
     assert(/0x0?8000000\s+0x0?8600000\s+ro/.test(r.stdout), r.stdout);
   });
-  for (const [chip, cores] of [['tha6104',1],['tha6206',2],['tha6412',4]]) {
+  for (const [chip, cores] of [['tha5102',1],['tha6104',1],['tha6206',2],['tha6412',4]]) {
     for (let mask=1; mask<(1 << cores); mask++) await suite.test(`THA-CFG-${chip}-${mask}`, 'Physical core ports and bus targets parse without hardware', async()=>checkBoard(chip, cores, mask));
   }
   for (const probe of ['jlink','stlink']) await suite.test(`THA-PROBE-${probe}`, 'The THA board shares the independently selected adapter', async()=>checkBoard('tha6412', 4, 10, probe));

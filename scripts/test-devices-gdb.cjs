@@ -16,7 +16,7 @@ fs.writeFileSync(path.join(out,'debug-env.toml'),`[gdb]\nexecutable=${q(process.
   [0,1,2,3].map(id=>`[core_targets."${id}"]\nendpoint="local.${id}"\n`).join(''));
 const tests=new Cases(out,{binary,sha256:hash(binary),type:'native GDB; simulated physical cores'});
 (async()=>{
- for(const [chip,combinations] of [['tha6104',[[0]]],['tha6206',[[0],[1],[0,1]]],['tha6412',[[0],[1],[0,1],[0,1,2,3]]],['stm32f429',[[0]]],['s32k144',[[0]]]]) {
+ for(const [chip,combinations] of [['tha5102',[[0]]],['tha6104',[[0]]],['tha6206',[[0],[1],[0,1]]],['tha6412',[[0],[1],[0,1],[0,1,2,3]]],['stm32f429',[[0]]],['s32k144',[[0]]]]) {
   for(const ids of combinations) await tests.test(`${chip}-${ids.join('-')}`,'selected core identities, group run/pause and saved per-chip preferences',async()=>{
    const directory=path.join(out,`${chip}-${ids.join('-')}`);fs.mkdirSync(directory);
    const project=path.join(directory,'debug.toml');

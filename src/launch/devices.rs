@@ -463,7 +463,8 @@ mod tests {
         let catalogue = Catalogue::load(&path).unwrap();
         assert_eq!(catalogue.devices["s32k144"].cores, [0]);
         assert_eq!(catalogue.devices["s32k144"].backend, "generic");
-        assert_eq!(catalogue.devices.len(), 5);
+        // Five built-in chips (tha5102/6104/6206/6412, stm32f429) plus the added customer chip.
+        assert_eq!(catalogue.devices.len(), 6);
         // Reload the persisted catalogue and choose the physical core, not a list index.
         let selected = Selection {
             chip: "tha6412".into(),
