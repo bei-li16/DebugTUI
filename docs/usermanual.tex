@@ -20,11 +20,11 @@
 \definecolor{accent}{HTML}{A65028}
 \definecolor{pale}{HTML}{F2F5F7}
 \definecolor{line}{HTML}{B7C8D2}
-\hypersetup{pdftitle={DebugTUI 用户手册：实现、架构与嵌入式调试},pdfauthor={DebugTUI 工程文档},pdfsubject={v1.3.4；THA5102 单核配置与软件验证}}
+\hypersetup{pdftitle={DebugTUI 用户手册：实现、架构与嵌入式调试},pdfauthor={DebugTUI 工程文档},pdfsubject={v1.3.4；当前操作、芯片配置与文档排版复核}}
 \ctexset{section={format=\Large\bfseries\color{ink}},subsection={format=\large\bfseries\color{ink}}}
 \pagestyle{fancy}\fancyhf{}
 \fancyhead[L]{\small\sffamily DebugTUI / User Manual}
-\fancyhead[R]{\small v1.3.4 · 2026-12-01}
+\fancyhead[R]{\small v1.3.4 · 2026-12-02}
 \fancyfoot[L]{\footnotesize 本地源码与测试证据版}
 \fancyfoot[R]{\thepage}
 \renewcommand{\headrulewidth}{0.4pt}
@@ -67,9 +67,9 @@
 \vfill
 \begin{tabular}{@{}ll}
 工程版本 & 1.3.4；工程配置 version = 3\\
-分析基线 & 基于 1.3.3（\code{1b0b63b}），新增 THA5102 单核配置\\
-修订范围 & 1.0--1.3 功能、配置和 API；多 ELF、寄存器与证据边界\\
-修订日期 & 2026-12-01（Asia/Singapore）\\
+分析基线 & 1.3.4（\code{95213e4}）；历史验收按原版本单列\\
+修订范围 & 当前操作、芯片配置、发布收尾与整本排版复核\\
+修订日期 & 2026-12-02（Asia/Singapore）\\
 适用平台 & 当前发布及本地验证：Windows x64\\
 文档文件 & \code{docs/usermanual.tex} / \code{docs/usermanual.pdf}
 \end{tabular}
@@ -80,7 +80,7 @@
 \addcontentsline{toc}{section}{阅读说明与证据范围}
 本手册面向使用者、芯片适配人员和维护者。内容以本地工程的 Rust 实现、TOML 配置、板级脚本、测试脚本和实际日志为依据，覆盖从终端操作到探针、芯片的完整链路。第三方 OpenOCD/GDB 二进制按可见版本、配置及接口分析，不将二进制分发目录误当作 DebugTUI 自研代码。
 
-本次按本地 1.3.2 更新 Symbol images 的直接保存、Source root 继承、高级设置折叠和主 ELF 联动，并修正过时的 Setup 入口及写入 UI 说明。Bao 与每核 VM 的实板结论继续引用 2026-10-28 的 1.3.0 安装版验收。其余章节保留各专题的原日期与历史记录，并非对 0.9.3 以来所有功能重新作全量审计。远端发布状态以 GitHub Release 为准；实板结论以报告中的 EXE 哈希、固件和日期为准，1.3.2 的配置软件回归不改记为新的实板结果。
+本次以本地 1.3.4（\code{95213e4}）核对当前操作、芯片描述、发布脚本及清理规则，并检查整本 PDF 排版；离线配置验证不连接目标。此前 1.3.2 已更新 Symbol images 的直接保存、Source root 继承、高级设置折叠和主 ELF 联动。Bao 与每核 VM 的实板结论继续引用 2026-10-28 的 1.3.0 安装版验收。各专题保留原日期与证据范围，并非对全部功能重做回归；远端发布状态以 GitHub Release 为准，实板结论以当次 EXE、固件哈希和日期为准。
 
 1.3.3 在正式 1.3.2（\code{24959e5}）上合并寄存器修订。新结构化访问条件、禁止规则及独立 Access restricted 分类需要配套新 Host 与描述；1.3.2 及更早安装包不包含这些行为。
 
@@ -89,8 +89,8 @@
 \noindent\begin{tabularx}{\linewidth}{@{}P{27mm}Y@{}}\toprule
 证据类别 & 本手册的使用方式\\\midrule
 当前源码 & 功能、默认值、路由和约束的首要依据；与旧 README 冲突时采用代码事实。\\
-源码验证 & 合并基线已有 913 项 Rust 通过、3 项原有忽略及严格 Clippy 通过；本轮核对源码摘要，并以新 Release EXE 重跑 Host 7 项、多 ELF 10 项及固件比较辅助 4 项，详见开发附录。正式 1.3.2 的镜像配置回归保留于第\ref{sec:setup-132-validation}节。\\
-本地实板 & 新增本地 1.3.3 的 F429 / FreeRTOS 验证，见开发附录；THA6206 双核 Bao/VM 的已安装 1.3.0 实板记录仍见第\ref{sec:bao-130-validation}节，未在本轮重测 THA 硬件。\\
+源码验证 & 1.3.3 的 913 项 Rust、3 项忽略、严格 Clippy，以及 Host 7 项、多 ELF 10 项、固件比较辅助 4 项属于开发附录的历史回归。1.3.2 镜像回归见第\ref{sec:setup-132-validation}节；1.3.4 软件验证见第\ref{sec:tha5102}节。本次只运行文档相关离线检查。\\
+本地实板 & 1.3.3 的 F429 / FreeRTOS 验证见开发附录；THA6206 双核 Bao/VM 的 1.3.0 实板记录见第\ref{sec:bao-130-validation}节。本次未连接板卡，也未重做这些硬件验收。\\
 历史发布记录 & 1.0--1.2 的寄存器、写入、通用 Host、SCB、快速搜索及 Probe 证据按原版本单列，见第\ref{sec:evidence}节；局部通过不外推为全部定义可读写。\\
 仓库历史说明 & 历史说明须与本机可见原始记录、产物和日期对应；具体证据见各适配章节，不把配置配方当作实板结果。\\
 外部资料 & 核对 MI/RSP、探针协议、CoreSight/ADI、Trace 和芯片接口；通用架构能力不等于本地已实现或已验证。\\\bottomrule
@@ -182,19 +182,19 @@ Symbol images 中的 Save config/Ctrl+S 直接保存工程，包含尚未按 Ent
 \par\noindent\begin{minipage}{\linewidth}
 \begin{lstlisting}
 # Fixed public release:
-npm.cmd install -g --prefer-online --ignore-scripts=false --foreground-scripts "https://github.com/bei-li16/DebugTUI/releases/download/v1.3.2/debugtui-cli.tgz"
+npm.cmd install -g --prefer-online --ignore-scripts=false --foreground-scripts "https://github.com/bei-li16/DebugTUI/releases/download/v1.3.4/debugtui-cli.tgz"
 debugtui --version
-# debugtui 1.3.2
+# debugtui 1.3.4
 
 # Track the current public release instead of pinning:
 npm.cmd install -g --prefer-online --ignore-scripts=false --foreground-scripts "https://github.com/bei-li16/DebugTUI/releases/latest/download/debugtui-cli.tgz"
 
 # Local archive / removal:
-npm.cmd install -g ./debugtui-cli-1.3.2.tgz
+npm.cmd install -g ./debugtui-cli-1.3.4.tgz
 npm.cmd uninstall -g @debugtui/cli
 \end{lstlisting}
 \end{minipage}\par
-便携用户完整解压 \path{debugtui-1.3.2-win-x64.zip} 后运行 EXE。升级前正常退出旧程序；用 \code{Get-Command debugtui -All} 排查 PATH 中多份安装，并核对附件 \path{SHA256SUMS.txt}。工程 TOML 和包外用户扩展保留；内置文件随包更新，自定义内容应放入工程或用户扩展目录。独立 EXE 需配套工具资源或引用已有工具环境。
+便携用户完整解压 \path{debugtui-1.3.4-win-x64.zip} 后运行 EXE。升级前正常退出旧程序；用 \code{Get-Command debugtui -All} 排查 PATH 中多份安装，并核对附件 \path{SHA256SUMS.txt}。工程 TOML 和包外用户扩展保留；内置文件随包更新，自定义内容应放入工程或用户扩展目录。独立 EXE 需配套工具资源或引用已有工具环境。
 
 用户目录默认是 \path{%LOCALAPPDATA%/debugtui/profiles}，也可用 \code{DEBUGTUI_CONFIG_DIR} 指定根目录。npm 的 postinstall 调用 \code{debugtui --init-profiles} 初始化/校验扩展；已有客户文件保留，不连接板卡。缺少 SVD 时可继续基础调试，外设视图需另行提供匹配文件；可选 THA6 SVD 是否随包以具体 Release 清单为准。本手册 PDF/TeX 与运行包里的 Markdown 文档分别交付。
 
@@ -405,7 +405,7 @@ Alt+1 至 Alt+9 依次直达 Source、Asm、Files、Log、System Regs、Peripher
 
 p/x xTickCount
 info registers
-compare-sections .text
+x/16bx 0x08000000
 \end{lstlisting}
 \end{minipage}\par
 冒号命令由 UI 解析为结构化 Request；原始命令通常封装成 \code{-interpreter-exec console}。常见执行别名如 \code{c}/\code{continue}、\code{s}/\code{step} 经会话层路由；多核的组控制应优先使用工具栏或结构化方法。原始复杂 GDB 命令仍属当前核，不能假定所有执行别名都遵循 Scope。
@@ -1249,13 +1249,43 @@ while_running = false
 \subsection{从连接到运行的实操}
 \begin{enumerate}
 \item 在 Setup 选择上述配置，连接后检查 CPU 识别与 STOPPED。若只出现 Server 监听端口，尚不能断言整个会话成功。
-\item Console 执行 \code{compare-sections .text}，核对匹配后才解释源码/变量。历史曾遇到旧 Debug ELF 与板上固件不同，换成 build ELF 后 matched。
+\item 先按第\ref{sec:f429-readback}节将 Flash 只读内容与同次构建 ELF 比较，匹配后才解释源码/变量。历史曾遇到旧 Debug ELF 与板上固件不同；只查看向量表或几个字节不能替代完整的限定范围比较。
 \item 在 \code{Task100ms} 或实际 \code{user_task.c} 的调用行设置断点。F5 命中后检查 Stack/Locals；Step In 可进入 \code{Led_Task}，Step Out 返回调用者，Step Over 越过调用。具体行号随固件版本变化。
 \item 添加 \code{xTickCount}、\code{uwTick}；先在停止时解析，再对 xTickCount 选 ahb、100 ms 并继续。LIVE 数值应变化，停止代次不会因读总线递增。
 \item 暂停并 Refresh，将 GDB、core-tcl、ahb 的稳定 RAM 值作对照。对正在自主变化的外设或 DMA 数据，不要求两次读绝对相同。
-\item 如需烧录，先 Build，确认 ELF 和 profile 后点击 Download 并确认；完成后用 \code{compare-sections} 复核全部可加载段。
+\item 如需烧录，先 Build，确认 ELF 和 profile 后点击 Download 并确认；完成后再次做限定范围的 Flash 读回比较。该比较不覆盖可写 RAM、全部加载地址或外部存储。
 \item Ctrl+Q 退出；本 profile 在退出前 resume、detach，目标预期恢复运行，仍应以实际设备状态为准。
 \end{enumerate}
+
+\subsection{F429 固件一致性：限定 Flash 读回}\label{sec:f429-readback}
+当前测试驱动使用 \path{scripts/test-support/firmware-compare.cjs} 的 \code{compareFirmware}。它解析 ARM 小端 ELF32 的已分配、非可写、有文件内容的 section，要求其地址全部位于调用者指定的 Flash 范围，再按最多 4096 字节调用 JSONL \code{memory_dump} 比较；无有效段、越界、短读或任一字节不同都判失败。下例沿用驱动的允许范围 \code{[0x08000000,0x08200000)}，只读 ELF 实际选中的区间，不遍历整个范围；该边界不证明板卡具有 2 MiB Flash。本节关联固件的链接区为 1024 KiB，应按真实容量和映射缩紧边界，不扩展至外设或 RAM。通过表示这些选中 section 一致，不包含可写 section 的 Flash 加载镜像或运行时 RAM 状态。
+
+以下在 DebugTUI 仓库根目录的 PowerShell 执行，仅连接并比较；先替换工程、ELF 路径并检查该工程的连接和退出动作。目标应处于 STOPPED，ELF 与板上固件属于同次构建，工程中的 GDB、探针和芯片配置已核实。连接本身可能执行 profile 的初始化动作，不能将本例理解为无条件无副作用的附加。
+\begin{lstlisting}
+@'
+const fs = require('node:fs');
+const path = require('node:path');
+const {Session} = require('./scripts/test-support/session.cjs');
+const {compareFirmware} = require('./scripts/test-support/firmware-compare.cjs');
+const project = path.resolve('C:/work/FreeRTOS_Project/debug.toml');
+const elf = path.resolve('C:/work/FreeRTOS_Project/build/app.elf');
+const out = fs.mkdtempSync(path.resolve('artifacts/flash-readback-'));
+const s = new Session(path.resolve('bin/debugtui.exe'), project, out);
+(async () => {
+  try {
+    await s.command('connect');
+    const status = await s.command('status');
+    if (status.state !== 'STOPPED') throw Error('Target must be stopped');
+    const result = await compareFirmware(
+      (method, params) => s.command(method, params),
+      fs.readFileSync(elf), {start:0x08000000, end:0x08200000});
+    fs.writeFileSync(path.join(out, 'sections.json'), JSON.stringify(result, null, 2));
+    console.log('PASS Flash readback:', out);
+  } finally { await s.close(); }
+})().catch(e => { console.error(e); process.exitCode = 1; });
+'@ | node -
+\end{lstlisting}
+每段证据包括名称、地址、长度和 SHA256；失败时先排查 ELF/固件、映射及读取错误，不继续用不匹配符号解释变量。当前辅助脚本有意避开 \code{compare-sections}：所用 OpenOCD 的 qCRC 路径可能在未备份的应用 RAM 中运行校验加载程序。本限制针对当前工具链；历史命令日志保留原样，不将其继续作为本流程推荐。完整硬件驱动 \path{scripts/test-project-hardware.cjs} 的 HW-02 复用该方法，但后续还会执行、暂停和测试其他功能，不能当作仅固件比较的入口。本次文档修订未运行上述连接示例。
 
 \noindent\begin{tabularx}{\linewidth}{@{}P{34mm}P{33mm}Y@{}}\toprule
 已用于对照的寄存器 & 地址 & 读取解释\\\midrule
@@ -1272,8 +1302,28 @@ SVD 文件版本 1.9，含 84 个外设描述，原文件 2118594 字节。其�
 
 MCAL Build 仍依赖工程 GHS，Download 仍调用工程 \path{.vscode/Load.bat} 和厂商 jtag.exe；包内工具不提供 THA Flash 算法。Bao 使用自己的 ELF/构建/烧录和启动策略，不能照搬 MCAL 的复位屏障。THA6206 实测 R52+ 的注入限制见第\ref{sec:system-registers}节；不能以普通 GDB 成功推断扩展系统寄存器已适配。三个 THA SVD 的可获得性须核对实际发布附件。
 
+\subsection{THA5102：单核最小配置与验证边界}\label{sec:tha5102}
+1.3.4 增加 THA5102 的内置芯片描述，使用 THA6 后端、物理 core0 和 GDB 端口 3333。以下保存为工程的 \path{debug.toml}；ELF 和源码根须替换为用户的实际产物，Build/Download 动作按工程另行配置，不能照搬 MCAL 或 Bao 的复位配方。
+\begin{lstlisting}
+version = 3
+[tools]
+profile = "builtin:arm-openocd"
+probe = "cmsis-dap"
+[debug]
+chip = "tha5102"
+cores = [0]
+[program]
+elf = "build/app.elf"
+source_root = "."
+svd = ""
+\end{lstlisting}
+THA5102 未附内置 SVD；留空不影响基础 GDB 调试，也不承诺外设面板或全部系统寄存器可用。需要外设描述时，显式将 \code{program.svd} 指向匹配芯片的外部 SVD。\path{tools/devices/tha5102.toml} 的 \code{[chip]} 元数据参与芯片发现，即使升级时保留的用户 \path{devices.toml} 尚未列出 THA5102，也可从内置描述发现它；已有用户同名扩展仍按配置优先级处理，不覆盖用户文件。
+
+1.3.4 发布的软件记录包含 OpenOCD 离线 31、原生 GDB 11、外部 profile 20、分发 14、便携包 16、npm 包 16 和设备 Rust 测试 14 项通过。原生 GDB 使用本地样例；一次 THA6206 双核首次启动超时后完整重跑通过，不能略去该背景。上述项目属于发布时的软件证据，本次仅核对配置加载和单核端口生成；没有 THA5102 实板连接、AP 访问、复位、烧录或 SVD 验收，不能以端口配置成功代替硬件认证。
+\src{\path{tools/devices/tha5102.toml}、\path{src/devices.rs}；\path{artifacts/release-update-1.3.4-20261202/validation-1.3.4.json}；\path{docs/release-1.3.4.md}。}
+
 \subsection{参考工程、路径与证据边界}
-本节沿用 STM32 章节的“工具、连接、下载、执行、数据、验收”顺序，但采用 THA6206 的板级脚本。芯片为双 Cortex-R52，调试配置使用 Armv8-R、AArch32；不能直接替换 STM32 profile 的芯片名称后使用。
+本节沿用 STM32 章节的“工具、连接、下载、执行、数据、验收”顺序，但采用 THA6206 的板级脚本。当前芯片描述与观测身份为双 Cortex-R52+（D16），调试配置使用 Armv8-R、AArch32；仅验证过 Cortex-R52（D13）的注入协议不能直接用于它。不能直接替换 STM32 profile 的芯片名称后使用。
 
 本文用以下根目录简称，后续路径均相对对应根目录。本机实际 MCAL 目录名称为 \code{THA6XXX_MC_AS440}，用户描述的 \code{THA6XXX/_MC/_AS440} 嵌套路径未找到，应以实际存在目录为准。
 \noindent\begin{tabularx}{\linewidth}{@{}P{35mm}Y@{}}\toprule
@@ -1291,7 +1341,7 @@ M 和 S 是两个独立目录，不应因为名字相同就视为同一份工具
 \subsection{与 STM32F429 适配的关键差异}
 \noindent\begin{tabularx}{\linewidth}{@{}P{25mm}P{49mm}Y@{}}\toprule
 项目 & STM32F429 参考方案 & THA6206 参考方案\\\midrule
-处理器与启动 & 单 Cortex-M4；向量表、MSP、Thumb & 双 Cortex-R52；AArch32，需理解 HYP/SVC、共享初始化及从核等待。\\
+处理器与启动 & 单 Cortex-M4；向量表、MSP、Thumb & 双 Cortex-R52+；AArch32，需理解 HYP/SVC、共享初始化及从核等待。\\
 工具链 & Arm GNU 与对应 STM32 ELF & MCAL 使用 GHS；Bao 使用 GNU。不能把 GHS 的 DWARF workaround 无条件套到 Bao。\\
 OpenOCD & STM32 target/Flash 驱动 & 厂商分发的 0.12.0+dev、\code{armv8r} target、专用复位脚本；不能假设任意上游包等价。\\
 访问路径 & CPU target 与 AHB-AP0 & CPU 调试经 AP1；独立 \code{AHB_3} 经 AP3 读总线。\\
@@ -1687,10 +1737,10 @@ core1-only 在 Setup 直接选 [1]，无需再复制配置并手改端口。前�
 
 真实停止后，DebugTUI 用 PC、ELF 可执行 section 和停止前程序 CPSR 识别执行镜像；选中调用者帧时另识别帧的归属。Bao 与 VM 的符号持续保留，跨 HVC/虚拟中断时无需先移除一个 ELF 再加载另一个。\textbf{浏览另一个镜像只改变显示，不使 CPU 跳转，也不隐式暂停、复位、下载或重连。}运行中显示最后已知身份，不提供逐指令 Trace。
 
-以下为本地已安装版本的日常入口，在 B 根目录执行：
+以下为当前 1.3.4 安装版的日常入口，在用户实际的 B 根目录执行；后续历史验收表保留其原版本：
 \begin{lstlisting}
 debugtui --version
-# debugtui 1.3.2
+# debugtui 1.3.4
 debugtui --project .\debug-multi-images.toml
 \end{lstlisting}
 直接运行 \code{debugtui} 仍读取当前目录默认项目 \code{debug.toml} 并进入 Setup；默认文件若是旧单 ELF 配置，不会自动变成多 ELF 工程。可在 Setup 的 Project 行选择 \code{debug-multi-images.toml}，也可使用上面的显式命令。PowerShell 独立终端即可使用，无需 VS Code、外部 Python 服务或另外安装辅助 GDB。
@@ -2479,7 +2529,7 @@ Apply 传 preview 的 draft；本例 Cancel 不构成写入验收。Headless 无
 \noindent\begin{tabularx}{\linewidth}{@{}P{35mm}Y@{}}\toprule
 移植项 & 验收标准\\\midrule
 连接 & 重复连接/失败/重连行为清楚，外部服务不被误回收。\\
-符号/源码 & PC 所在函数和源行合理，compare-sections 或等效验证一致。\\
+符号/源码 & PC 所在函数和源行合理；按芯片限定范围读回并与同次 ELF 比较，F429 例见第\ref{sec:f429-readback}节。\\
 控制 & 连续 Continue/Pause、长时间运行后暂停、源级/指令单步均正确。\\
 断点 & 代码、硬件、临时、支持的数据模式实际触发；资源耗尽给出错误。\\
 数据 & CPU/GDB 与总线稳定值一致，字节序、宽度、对齐、错误地址均有结果。\\
@@ -2692,12 +2742,16 @@ pwsh -NoProfile -File scripts/cleanup-build.ps1 -Apply
 pwsh -NoProfile -File scripts/cleanup-test-artifacts.ps1
 pwsh -NoProfile -File scripts/cleanup-test-artifacts.ps1 -RestorePath "<original-absolute-path>"
 \end{lstlisting}
-\code{DEBUGTUI_KEEP_TEST_PAYLOADS=1} 保留诊断夹具。共享 \path{artifacts/.fixture-store/manifest.jsonl} 与 gzip 内容、旧归档清单、报告、原上板证据、源码/工具链/会话/附件和正式 Release 资产都保留；归档验证 SHA256 后才删除重复原文件，恢复拒绝覆盖/越界/链接。不能把移动到 C/F/G 的另一盘当作释放；收尾记录实际磁盘可用空间。运行其他测试时不要执行无边界的全目录清理。
+\code{DEBUGTUI_KEEP_TEST_PAYLOADS=1} 保留诊断夹具。按当前 \path{AGENTS.md}，每类任务保留最新一套已验证结果：当前正式版及对应源码、最新完整报告与必要原始证据、最新文档。新结果通过后可淘汰被替代的旧轮次和旧发布附件本地副本，不改动远端 Release。排查中的失败、活跃任务、源码、工具链、用户配置和会话附件仍受保护。
+
+共享 \path{artifacts/.fixture-store/manifest.jsonl} 记录归档原路径，最新保留结果依赖的 gzip 须校验 SHA256。整轮淘汰后，才可同步删除无其他保留轮次引用的归档及索引；不能破坏最新结果的恢复链。归档验证后才删除重复原文件，恢复拒绝覆盖、越界、链接和损坏归档。不能把移至另一磁盘当作释放；清理前校验绝对路径及链接属性，不影响其他运行中任务，收尾报告实际释放空间和保留内容。
 
 \subsection{分发和许可证}
-package.json 的 files 包含 EXE、profiles、docs、内置 tools、说明与许可证，开发脚本及构建缓存不进入 npm 包。TUI 以 Apache-2.0 分发；GDB、OpenOCD、SEGGER 工具及 SVD 遵从各自许可证，不能用应用许可证替代第三方条款。
+package.json 的 files 包含 EXE、profiles、docs 下的 Markdown 说明、内置 tools 与许可证；PDF/TEX 手册作为独立附件，开发脚本及构建缓存不进入 npm 包。TUI 以 Apache-2.0 分发；GDB、OpenOCD、SEGGER 工具及 SVD 遵从各自许可证，不能用应用许可证替代第三方条款。
 
-\path{scripts/package.ps1} 核对 npm/EXE 版本及包内正式文件；\path{scripts/release-assets.ps1} 生成完整 npm/ZIP、独立 EXE、校验和及 OpenOCD 对应源码附件，并验证资源。兼容的独立工具包由 \path{scripts/package-tools.ps1} 生成；工具依赖依据实际文件和来源证明核对，不恢复已删除的依赖锁清单。源码适配器在 \path{third_party/openocd-adapter/}，不作为运行期依赖。
+\path{scripts/package.ps1} 核对 npm/EXE 版本及包内正式文件；\path{scripts/release-assets.ps1} 生成便携 ZIP、独立 EXE、版本化与稳定名 npm 包，验证运行资源并为这些资产计算校验和。指定 \code{-IncludeTools} 时另调用 \path{scripts/package-tools.ps1} 生成工具 ZIP。脚本不自动准备或追加 OpenOCD 对应源码包、独立手册和最终验证摘要。
+
+发布者需另外选择与分发 OpenOCD 匹配的 \path{corresponding-source.zip}，核对 PROVENANCE 中的上游提交、补丁和源码摘要，并加入已验证的手册及 \path{validation-<version>.json}。最后对实际上传的全部附件生成统一资产清单和 \path{SHA256SUMS.txt}，逐项核对版本、来源及哈希；脚本初始校验清单不能自动覆盖后来追加的文件。工具依赖依据实际文件和来源证明核对，不恢复已删除的依赖锁清单。源码适配器在 \path{third_party/openocd-adapter/}，不作为运行期依赖。
 \src{\path{Cargo.toml}、\path{Cargo.lock}、\path{package.json}；\path{scripts/}；\path{scripts/package-tools.ps1}；\path{NOTICE}、\path{THIRD_PARTY_NOTICES.md}、\path{licenses/}。}
 
 \newsection{已知问题、实现限制与维护建议}\label{sec:limits}
