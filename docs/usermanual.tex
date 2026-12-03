@@ -5,8 +5,9 @@
 \usepackage{fontspec}
 \setmainfont{Times New Roman}
 \setsansfont{Arial}
-% Consolas aliases U+002D/U+2010; use distinct ASCII glyphs for copyable commands.
-\setmonofont{Courier New}[Scale=0.81]
+% Preserve ASCII punctuation in PDF text extraction (Courier New aliases ';',
+% Consolas aliases '-'). Latin Modern Mono keeps both characters distinct.
+\setmonofont{Latin Modern Mono}[Scale=0.92]
 \setCJKmainfont{SimSun}[BoldFont=SimHei,ItalicFont=SimSun]
 \setCJKsansfont{Microsoft YaHei}
 \setCJKmonofont{SimSun}
@@ -24,12 +25,15 @@
 \ctexset{section={format=\Large\bfseries\color{ink}},subsection={format=\large\bfseries\color{ink}}}
 \pagestyle{fancy}\fancyhf{}
 \fancyhead[L]{\small\sffamily DebugTUI / User Manual}
-\fancyhead[R]{\small v1.3.4 · 2026-12-02}
+\fancyhead[R]{\small v1.3.4 · 2026-12-03}
 \fancyfoot[L]{\footnotesize 本地源码与测试证据版}
 \fancyfoot[R]{\thepage}
 \renewcommand{\headrulewidth}{0.4pt}
 \setlength{\parindent}{2em}
 \setlength{\parskip}{4pt}
+\clubpenalty=10000
+\widowpenalty=10000
+\displaywidowpenalty=10000
 \setlength{\emergencystretch}{3em}
 \renewcommand{\arraystretch}{1.25}
 \setlength{\tabcolsep}{3pt}
@@ -67,9 +71,9 @@
 \vfill
 \begin{tabular}{@{}ll}
 工程版本 & 1.3.4；工程配置 version = 3\\
-分析基线 & 1.3.4（\code{95213e4}）；历史验收按原版本单列\\
+分析基线 & 产品 1.3.4（\code{95213e4}）；文档工作树 \code{62cf8dc}\\
 修订范围 & 当前操作、芯片配置、发布收尾与整本排版复核\\
-修订日期 & 2026-12-02（Asia/Singapore）\\
+修订日期 & 2026-12-03（Asia/Singapore）\\
 适用平台 & 当前发布及本地验证：Windows x64\\
 文档文件 & \code{docs/usermanual.tex} / \code{docs/usermanual.pdf}
 \end{tabular}
@@ -78,7 +82,7 @@
 \pagenumbering{roman}
 \section*{阅读说明与证据范围}
 \addcontentsline{toc}{section}{阅读说明与证据范围}
-本手册面向使用者、芯片适配人员和维护者。内容以本地工程的 Rust 实现、TOML 配置、板级脚本、测试脚本和实际日志为依据，覆盖从终端操作到探针、芯片的完整链路。第三方 OpenOCD/GDB 二进制按可见版本、配置及接口分析，不将二进制分发目录误当作 DebugTUI 自研代码。
+本手册面向使用者、芯片适配人员和维护者，以本地 Rust 实现、TOML、板级脚本和测试证据说明调试链路。第三方 OpenOCD/GDB 按实际版本及接口分析，不属于 DebugTUI 自研代码。
 
 本次以本地 1.3.4（\code{95213e4}）核对当前操作、芯片描述、发布脚本及清理规则，并检查整本 PDF 排版；离线配置验证不连接目标。此前 1.3.2 已更新 Symbol images 的直接保存、Source root 继承、高级设置折叠和主 ELF 联动。Bao 与每核 VM 的实板结论继续引用 2026-10-28 的 1.3.0 安装版验收。各专题保留原日期与证据范围，并非对全部功能重做回归；远端发布状态以 GitHub Release 为准，实板结论以当次 EXE、固件哈希和日期为准。
 
@@ -96,7 +100,7 @@
 外部资料 & 核对 MI/RSP、探针协议、CoreSight/ADI、Trace 和芯片接口；通用架构能力不等于本地已实现或已验证。\\\bottomrule
 \end{tabularx}
 
-本次文档修订的工程根为 \path{G:/Data/GitFiles/DebugTUI}。文中保留的 \path{D:/LiBo/Files/DATA/FreeRTOS/vscodegdb/debugtui} 是旧版本分析环境，不是新工程必须采用的安装路径。STM32 历史记录来自 \path{G:/Data/GitFiles/DebugTUI} 与关联固件 \path{G:/Data/GitFiles/Keil/STM32_CubeIDE/FreeRTOS_Project}，这些旧路径表示当时的测试环境。THA6206/Bao 当前参考目录见第\ref{sec:tha6206}节，均不随 DebugTUI 分发。迁移时须核对实际路径、工具版本与同次构建产物。
+本次工程根为 \path{G:/Data/GitFiles/DebugTUI}。文中 \path{D:/LiBo/Files/DATA/FreeRTOS/vscodegdb/debugtui} 是旧环境，不是用户必需路径。STM32 关联固件见第\ref{sec:f429}节，THA6206/Bao 参考目录见第\ref{sec:tha6206}节；外部工程不随 DebugTUI 分发。迁移时核对真实路径、工具版本和同次构建产物。
 
 \notice{本地 J-Link 长会话曾在约 52--53 秒出现底层访问失效；用户怀疑所用探针为 clone，根因尚未确认，见第\ref{sec:jlink-duration}节。下载成功与进度显示正常也是两个独立结论；匿名 tuple 解析、SVD 未知端序和资料差异见第\ref{sec:limits}节。}
 
@@ -130,7 +134,7 @@ SVD 是寄存器描述，不是 Flash 算法，也不建立探针连接。旧式
 
 \subsection{v0.8.3 至 v0.9.3 的修订}
 \label{sec:local-084}
-本小节保留 v0.8.3 至 0.9.3 的历史演进；当前操作以其后 1.0--1.2 修订和当前章节为准。旧的直接单核/显式 cores 配置继续兼容；启用 Chip/Core 选择时使用 version = 3。安装版本通过 EXE 的 --version 核对；实际发布附件和 Latest 状态以 GitHub Release 为准。
+本小节保留 v0.8.3 至 0.9.3 的历史演进；当前操作以其后 1.0--1.2 修订和当前章节为准。旧的直接单核/显式 cores 配置继续兼容；启用 Chip/Core 选择时使用 version = 3。安装版本通过 EXE 的 \code{--version} 核对；实际发布附件和 Latest 状态以 GitHub Release 为准。
 
 \noindent\begin{tabularx}{\linewidth}{@{}P{31mm}Y@{}}\toprule
 变更范围 & 本手册的对应内容与边界\\\midrule
@@ -181,13 +185,18 @@ Symbol images 中的 Save config/Ctrl+S 直接保存工程，包含尚未按 Ent
 准备匹配的 ELF、探针驱动及板级连接；没有专用芯片描述时也可使用 Generic GDB。当前正式安装版本为 1.3.4；安装包、EXE 与校验和应来自同一 Release，工作树修订不自动替换已安装程序。
 \par\noindent\begin{minipage}{\linewidth}
 \begin{lstlisting}
-# Fixed public release:
-npm.cmd install -g --prefer-online --ignore-scripts=false --foreground-scripts "https://github.com/bei-li16/DebugTUI/releases/download/v1.3.4/debugtui-cli.tgz"
+# PowerShell: fixed public release.
+$base = "https://github.com/bei-li16/DebugTUI/releases/"
+$asset = $base + "download/v1.3.4/debugtui-cli.tgz"
+$installArgs = @("install", "-g", "--prefer-online",
+  "--ignore-scripts=false", "--foreground-scripts", $asset)
+npm.cmd @installArgs
 debugtui --version
 # debugtui 1.3.4
 
-# Track the current public release instead of pinning:
-npm.cmd install -g --prefer-online --ignore-scripts=false --foreground-scripts "https://github.com/bei-li16/DebugTUI/releases/latest/download/debugtui-cli.tgz"
+# Alternative: track the current public release.
+$installArgs[-1] = $base + "latest/download/debugtui-cli.tgz"
+npm.cmd @installArgs
 
 # Local archive / removal:
 npm.cmd install -g ./debugtui-cli-1.3.4.tgz
@@ -199,7 +208,7 @@ npm.cmd uninstall -g @debugtui/cli
 用户目录默认是 \path{%LOCALAPPDATA%/debugtui/profiles}，也可用 \code{DEBUGTUI_CONFIG_DIR} 指定根目录。npm 的 postinstall 调用 \code{debugtui --init-profiles} 初始化/校验扩展；已有客户文件保留，不连接板卡。缺少 SVD 时可继续基础调试，外设视图需另行提供匹配文件；可选 THA6 SVD 是否随包以具体 Release 清单为准。本手册 PDF/TeX 与运行包里的 Markdown 文档分别交付。
 
 \subsection{内置工具与工程发现}
-npm 包和便携 ZIP 已内置 GDB/OpenOCD、芯片与探针配置、SVD。工程使用 \code{[tools] profile="builtin:arm-openocd"}；\code{probe="cmsis-dap"} 可在 Setup 的 Probe 字段改为 jlink、stlink 或继承默认值。Chip config 对应 \code{tools.chip\_profile}，可指定工程相对的自定义芯片 TOML。内置模式按工程指定文件、用户 \path{profiles/chips/<chip>.toml}、包内默认文件的顺序选择；用户文件不会写入 npm 安装目录。自定义继承可使用 \code{extends="builtin:devices/tha6206.toml"}，板级 cfg/SVD 相对该文件。
+npm 包和便携 ZIP 已内置 GDB/OpenOCD、芯片与探针配置、SVD。工程使用 \code{[tools] profile="builtin:arm-openocd"}；\code{probe="cmsis-dap"} 可在 Setup 的 Probe 字段改为 jlink、stlink 或继承默认值。Chip config 对应 \code{tools.chip_profile}，可指定工程相对的自定义芯片 TOML。内置模式按工程指定文件、用户 \path{profiles/chips/<chip>.toml}、包内默认文件的顺序选择；用户文件不会写入 npm 安装目录。自定义继承可使用 \code{extends="builtin:devices/tha6206.toml"}，板级 cfg/SVD 相对该文件。
 
 Tools / profile 和 SVD file 按 F2 可选择包内文件或浏览外部文件，列表显示实际安装路径。内置 SVD 引用为 \code{builtin:svd/STM32F429.svd}；Automatic 跟随芯片，Disabled 显式禁用。旧 profile 下切换 Probe 会提供兼容工具选择，选择内置 profile 后应用，Esc 取消保留原配置。切换时只迁移与包内文件完全相同的原始 SVD 副本；客户修改保留，Ctrl+S 才保存工程。
 
@@ -300,8 +309,8 @@ Chip config & Automatic；F2 & tools.chip\_profile 指定客户文件；省略�
 Program / ELF & \code{build/firmware.elf}；F2 & 与目标固件匹配的符号文件，相对项目目录；不是自动烧录命令。无有效调试信息时无法完整进行 C 源码调试。\\
 Symbol images & Enter；镜像编辑器 & 管理常驻 ELF、核心和域；Advanced settings 展开源码根覆盖等选项。Ctrl+S 直接保存，Apply to draft 仅更新草稿，Start 才建立新会话，见第\ref{sec:bao-image-config}节。\\
 Source root & \code{.}；F2 & 本地源码定位根及 Build/Download 工作目录；相对项目目录。\\
-Build command & \code{.\build.bat} & 可选构建命令；在 Source root 执行。保存或单纯启动 Setup 不会执行它。\\
-Download command & \code{.\flash.bat} & 可选下载命令；在 Source root 执行，使用工程自己的烧录脚本或工具。先核对输入产物和目标。\\
+Build command & \code{./build.bat} & 可选构建命令；在 Source root 执行。保存或单纯启动 Setup 不会执行它。\\
+Download command & \code{./flash.bat} & 可选下载命令；在 Source root 执行，使用工程自己的烧录脚本或工具。先核对输入产物和目标。\\
 On exit & detach / resume / disconnect & detach 脱离；resume 对远程目标先 Continue 再 Disconnect，对本地进程暂停后 Detach；disconnect 只关闭连接。最终运行状态仍受 Server 和板级配置影响。\\
 Log directory & 默认 not set；F2 & 空值关闭会话文件日志，Console 仍可用。左右键切换关闭或 \code{debug-logs}；Enter 输入自定义路径，F2 选文件夹、Space 确认。相对项目目录解析。\\
 SVD file & Automatic；F2 & 跟随芯片、Disabled 或选择内置/外部 SVD；包内保存 builtin: 逻辑引用。\\
@@ -555,7 +564,7 @@ interval_ms = 0
 \subsection{从 GDB 基础列表到芯片专用目录}
 System Regs 和 Peripherals 是两套视图。GDB target description 提供服务器暴露的 CPU regfile；系统 TOML 补充 SCB/NVIC、MPU、FPU 配置及调试组件等定义、位域、条件和访问来源；CMSIS-SVD 提供外设元数据。选择 STM32F429、CPU registers 保持 Automatic，并且没有显式 CPU/catalogue 覆盖时，1.2.0 起自动加载 F429 专用目录。Generic GDB 只依赖服务器，不要求存在系统 TOML。
 
-F429 的 617 项是展开后定义数量，包含别名和架构容量位置，SCB 有 31 项；它不是 617 个独立硬件寄存器，也不是全部可读/可写。仅看到 R0--PC/xPSR 等基础项时，先检查 CPU/catalogue 的有效来源，再检查 Target/All、分组折叠、Find 和滚动位置，最后查看 Probe、Status 与通道；不要先用原始命令强行遍历全部地址。
+F429 的 617 项是展开后定义数量，包含别名和架构容量位置；按 \code{scb.} ID 前缀计 31 项，其中 CPACR 位于 FPU 分组，SCB 分组本身为 30 项。它不是 617 个独立硬件寄存器，也不是全部可读/可写。仅看到 R0--PC/xPSR 等基础项时，先检查 CPU/catalogue 的有效来源，再检查 Target/All、分组折叠、Find 和滚动位置，最后查看 Probe、Status 与通道；不要先用原始命令强行遍历全部地址。
 
 \subsection{目录选择、优先级和可安装芯片}
 \label{sec:um-register-config}
@@ -1086,8 +1095,10 @@ executable = "./bin/gdb/bin/arm-none-eabi-gdb.exe"
 args = [
   "--data-directory=${profile_dir}/bin/gdb/arm-none-eabi/share/gdb",
   "-iex", "set debug-file-directory ${profile_dir}/bin/gdb/lib/debug",
-  "-iex", "set auto-load scripts-directory ${profile_dir}/bin/gdb/arm-none-eabi/share/gdb/auto-load",
-  "-iex", "set auto-load safe-path ${profile_dir}/bin/gdb/arm-none-eabi/share/gdb/auto-load"
+  "-iex", """set auto-load scripts-directory \
+${profile_dir}/bin/gdb/arm-none-eabi/share/gdb/auto-load""",
+  "-iex", """set auto-load safe-path \
+${profile_dir}/bin/gdb/arm-none-eabi/share/gdb/auto-load"""
 ]
 unset_env = ["PYTHONHOME", "PYTHONPATH"]
 init = ["set remotetimeout 5", "set tcp connect-timeout 5"]
@@ -1149,10 +1160,14 @@ timeout_ms = 15000
 \begin{lstlisting}
 # Terminal 1: replace with the actual installed tools directory.
 $toolRoot = "<DebugTUI-installation>/tools"
-& "$toolRoot/bin/openocd/bin/openocd.exe" -s "$toolRoot/bin/openocd/scripts" -f "$toolRoot/openocd/probes/cmsis-dap.cfg" -f "$toolRoot/openocd/stm32f429.cfg"
+$openocdArgs = @("-s", "$toolRoot/bin/openocd/scripts",
+  "-f", "$toolRoot/openocd/probes/cmsis-dap.cfg",
+  "-f", "$toolRoot/openocd/stm32f429.cfg")
+& "$toolRoot/bin/openocd/bin/openocd.exe" @openocdArgs
 
 # Terminal 2: debug.toml contains builtin:generic-gdb.
-debugtui --project ./debug.toml --connect 127.0.0.1:3333 --elf ./Debug/FreeRTOS_Project.elf
+debugtui --project ./debug.toml --connect 127.0.0.1:3333 `
+  --elf ./Debug/FreeRTOS_Project.elf
 \end{lstlisting}
 \end{minipage}\par
 外部启动的服务由启动者管理。TUI 的工作区重建、任务执行或退出只终止自己启动的服务/GDB/子任务。OpenOCD 在 GDB 断开后继续运行，由启动者用 Ctrl+C 结束。
@@ -1194,8 +1209,10 @@ elf = "Debug/FreeRTOS_Project.elf"
 source_root = "."
 # SVD, CPU/catalogue and PPB/DBGMCU follow Chip/Automatic.
 [tasks]
-build = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./debug-task.ps1 -Action Build"
-download = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./debug-task.ps1 -Action Download"
+build = """powershell.exe -NoProfile -ExecutionPolicy Bypass \
+-File ./debug-task.ps1 -Action Build"""
+download = """powershell.exe -NoProfile -ExecutionPolicy Bypass \
+-File ./debug-task.ps1 -Action Download"""
 timeout_ms = 300000
 [session]
 log_dir = "debug-logs"
@@ -1258,9 +1275,10 @@ while_running = false
 \end{enumerate}
 
 \subsection{F429 固件一致性：限定 Flash 读回}\label{sec:f429-readback}
-当前测试驱动使用 \path{scripts/test-support/firmware-compare.cjs} 的 \code{compareFirmware}。它解析 ARM 小端 ELF32 的已分配、非可写、有文件内容的 section，要求其地址全部位于调用者指定的 Flash 范围，再按最多 4096 字节调用 JSONL \code{memory_dump} 比较；无有效段、越界、短读或任一字节不同都判失败。下例沿用驱动的允许范围 \code{[0x08000000,0x08200000)}，只读 ELF 实际选中的区间，不遍历整个范围；该边界不证明板卡具有 2 MiB Flash。本节关联固件的链接区为 1024 KiB，应按真实容量和映射缩紧边界，不扩展至外设或 RAM。通过表示这些选中 section 一致，不包含可写 section 的 Flash 加载镜像或运行时 RAM 状态。
+当前测试驱动使用 \path{scripts/test-support/firmware-compare.cjs} 的 \code{compareFirmware}。它解析 ARM 小端 ELF32 的已分配、非可写、有文件内容的 section，要求其地址全部位于调用者指定的 Flash 范围，再按最多 4096 字节调用 JSONL \code{memory_dump} 比较；无有效段、越界、短读或任一字节不同都判失败。驱动允许范围为 \code{[0x08000000,0x08200000)}，不证明板卡具有 2 MiB Flash。下例按本节关联固件的 1024 KiB 链接区缩紧为 \code{[0x08000000,0x08100000)}，只读 ELF 实际选中的区间，不遍历整个范围。其他工程须按真实容量与映射调整，不扩展至外设或 RAM。通过表示这些选中 section 一致，不包含可写 section 的 Flash 加载镜像或运行时 RAM 状态。
 
 以下在 DebugTUI 仓库根目录的 PowerShell 执行，仅连接并比较；先替换工程、ELF 路径并检查该工程的连接和退出动作。目标应处于 STOPPED，ELF 与板上固件属于同次构建，工程中的 GDB、探针和芯片配置已核实。连接本身可能执行 profile 的初始化动作，不能将本例理解为无条件无副作用的附加。
+\par\noindent\begin{minipage}{\linewidth}
 \begin{lstlisting}
 @'
 const fs = require('node:fs');
@@ -1278,13 +1296,14 @@ const s = new Session(path.resolve('bin/debugtui.exe'), project, out);
     if (status.state !== 'STOPPED') throw Error('Target must be stopped');
     const result = await compareFirmware(
       (method, params) => s.command(method, params),
-      fs.readFileSync(elf), {start:0x08000000, end:0x08200000});
+      fs.readFileSync(elf), {start:0x08000000, end:0x08100000});
     fs.writeFileSync(path.join(out, 'sections.json'), JSON.stringify(result, null, 2));
     console.log('PASS Flash readback:', out);
   } finally { await s.close(); }
 })().catch(e => { console.error(e); process.exitCode = 1; });
 '@ | node -
 \end{lstlisting}
+\end{minipage}\par
 每段证据包括名称、地址、长度和 SHA256；失败时先排查 ELF/固件、映射及读取错误，不继续用不匹配符号解释变量。当前辅助脚本有意避开 \code{compare-sections}：所用 OpenOCD 的 qCRC 路径可能在未备份的应用 RAM 中运行校验加载程序。本限制针对当前工具链；历史命令日志保留原样，不将其继续作为本流程推荐。完整硬件驱动 \path{scripts/test-project-hardware.cjs} 的 HW-02 复用该方法，但后续还会执行、暂停和测试其他功能，不能当作仅固件比较的入口。本次文档修订未运行上述连接示例。
 
 \noindent\begin{tabularx}{\linewidth}{@{}P{34mm}P{33mm}Y@{}}\toprule
@@ -1302,6 +1321,7 @@ SVD 文件版本 1.9，含 84 个外设描述，原文件 2118594 字节。其�
 
 MCAL Build 仍依赖工程 GHS，Download 仍调用工程 \path{.vscode/Load.bat} 和厂商 jtag.exe；包内工具不提供 THA Flash 算法。Bao 使用自己的 ELF/构建/烧录和启动策略，不能照搬 MCAL 的复位屏障。THA6206 实测 R52+ 的注入限制见第\ref{sec:system-registers}节；不能以普通 GDB 成功推断扩展系统寄存器已适配。三个 THA SVD 的可获得性须核对实际发布附件。
 
+\Needspace{26\baselineskip}
 \subsection{THA5102：单核最小配置与验证边界}\label{sec:tha5102}
 1.3.4 增加 THA5102 的内置芯片描述，使用 THA6 后端、物理 core0 和 GDB 端口 3333。以下保存为工程的 \path{debug.toml}；ELF 和源码根须替换为用户的实际产物，Build/Download 动作按工程另行配置，不能照搬 MCAL 或 Bao 的复位配方。
 \begin{lstlisting}
@@ -1621,14 +1641,14 @@ M 的旧式 \code{[live_watch]} 使用当前 MCAL ELF、TCL 6666、\code{bus_tar
 
 \notice{同组附加 Reset/Run 检查未在 8 秒内到达 \code{_main}，出现等待组停止超时和 DSCR.ERR；另行 compare-sections EX\_CODE 返回 target memory fault。因此只能确认上述源码操作用例通过，不能声称当前固件完整启动链路通过。此次没有下载固件，也未以这些记录完成新 CSE 写值的实板验收。}
 
-\noindent\begin{tabularx}{\linewidth}{@{}P{40mm}Y@{}}\toprule
-现象 & 优先检查\\\midrule
-core1 连不上/一直等待 & DEBUGCORE=2/3、3334、主核初始化与从核释放；不要改连 APB/AHB target 的端口。\\
-复位后 PC/寄存器像旧值 & 芯片复位是否成功、其他 GDB 是否重新同步、寄存器缓存是否刷新。\\
-Flash 下载失败 & 是否误用 load；实际执行的 HEX、下载器、工作目录与退出码；是否仍有进程占探针。\\
-Console 有变化而 Watch 没变 & 是旧 Live Watch 还是逐项通道；符号是否同一对象，通道是否 ahb，间隔是否为零，采样错误是否被忽略。\\
+\begin{longtable}{@{}P{47mm}P{114mm}@{}}\toprule
+现象 & 优先检查\\\midrule\endhead
+core1 连不上/一直等待 & DEBUGCORE=2/3、3334、主核初始化与从核释放；不要改连 APB/AHB target 的端口。\\[3pt]
+复位后 PC/寄存器像旧值 & 芯片复位是否成功、其他 GDB 是否重新同步、寄存器缓存是否刷新。\\[3pt]
+Flash 下载失败 & 是否误用 load；实际执行的 HEX、下载器、工作目录与退出码；是否仍有进程占探针。\\[3pt]
+Console 有变化而 Watch 没变 & 是旧 Live Watch 还是逐项通道；符号是否同一对象，通道是否 ahb，间隔是否为零，采样错误是否被忽略。\\[3pt]
 C 行号错位或打不开 & HEX/ELF/源码提交是否匹配；Source root 与 source\_map 是否正确，参见附录\ref{sec:ci-source}。\\\bottomrule
-\end{tabularx}
+\end{longtable}
 \src{M：\path{debug-core0.toml}、\path{debug-core1.toml}、\path{debug-multi.toml}、\path{.vscode/debug-env.toml}、\path{.vscode/Load.bat}；T：\path{src/coordinator.rs}、\path{src/coordinator/control.rs}、\path{src/coordinator/breakpoints.rs}。}
 
 \newsection{THA6206 上的 Bao Hypervisor 调试}\label{sec:bao-tha6206}
@@ -1683,8 +1703,10 @@ GIC / Timer & GICD 0xF0000000；GICR 0xF0100000 & 平台描述的计数器频率
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\tha6206-build.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\tha6206-download.ps1
 
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\tha6206-build.ps1 -Config tha6206-dual
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\tha6206-download.ps1 -Config tha6206-dual
+powershell -NoProfile -ExecutionPolicy Bypass `
+  -File .\scripts\tha6206-build.ps1 -Config tha6206-dual
+powershell -NoProfile -ExecutionPolicy Bypass `
+  -File .\scripts\tha6206-download.ps1 -Config tha6206-dual
 
 debugtui --project .\debug.toml
 # Or use the dual firmware project and select Debug cores in Setup:
@@ -1696,9 +1718,11 @@ Build 在开始时删除旧 \code{bao.sha256}，仅当 Guest、Bao ELF/BIN/HEX �
 
 无需占用探针的产物检查可单独执行：
 \begin{lstlisting}
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\tha6206-download.ps1 -Config tha6206-smoke -VerifyOnly
+powershell -NoProfile -ExecutionPolicy Bypass `
+  -File .\scripts\tha6206-download.ps1 -Config tha6206-smoke -VerifyOnly
 # Optional build parameters (use your installed distribution):
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\tha6206-build.ps1 -WslDistribution Ubuntu-24.04D -Jobs 2
+powershell -NoProfile -ExecutionPolicy Bypass `
+  -File .\scripts\tha6206-build.ps1 -WslDistribution Ubuntu-24.04D -Jobs 2
 \end{lstlisting}
 VerifyOnly 只比对磁盘文件，不读回 Flash，也不验证源码提交。流水线交付应提供同次构建 ELF/BIN/HEX 及匹配清单；没有可信配套产物时先解决产物问题，不用删掉校验来绕过。该校验是 Bao 工程脚本的约定，DebugTUI 通用 Download 不自动为其他工程生成清单。
 
@@ -1765,6 +1789,7 @@ Cancel & 放弃窗口内未应用的修改，返回原 Setup 草稿；不会撤�
 \textbf{主 ELF 双向关联：}打开编辑器时，按 ELF 路径确定与 Program/ELF 对应的主镜像，不依赖 ID 叫 bao 或域为 hyp。修改该镜像 ELF 后 Apply/Save 会同步 Program/ELF；在首页修改 Program/ELF 也会更新原来对应的镜像路径。修改 VM0 的 ELF 不改主 ELF 或 VM1。路径联动只维护配置一致性，仍须使用同次构建的固件与符号，运行中跨 Bao/VM 浏览使用预先常驻镜像。
 
 以下片段应\textbf{合并到已有、可正常连接的 Bao 工程}，不是完整板级 profile。本地 \path{debug-multi-images.toml} 已包含端口、启动动作、AHB 通道、Build/Download 和下文的 Guest 诊断配置。已有同名 TOML 表不可重复追加。
+\par\noindent\begin{minipage}{\linewidth}
 \begin{lstlisting}
 version = 3
 [tools]
@@ -1776,6 +1801,11 @@ cores = [0, 1]
 [program]
 elf = "bin/tha6xxx/tha6206-dual/bao.elf"
 source_root = "."
+\end{lstlisting}
+\end{minipage}
+\par\noindent\begin{minipage}{\linewidth}
+同一文件继续填写以下镜像与源码映射表；不要重复已有同名条目。
+\begin{lstlisting}
 [[images]]
 id = "bao"
 elf = "bin/tha6xxx/tha6206-dual/bao.elf"
@@ -1801,6 +1831,7 @@ to = "D:/"
 [source_remap]
 enabled = true
 \end{lstlisting}
+\end{minipage}
 Bao 未限制 cores，适用于本项目全部核；VM0/VM1 分别只属于 core.0/core.1。镜像 ID 必须唯一，\code{program.elf} 与主镜像 Bao 对应；旧单 ELF 工程可不声明 images。这里的核心名是会话名，与 \code{[debug].cores} 的物理索引分开。双 VM 不是 SMP Guest，也没有因此支持迁移/复用 vCPU 的自动调度发现。
 
 此示例省略三份镜像的 Source root 覆盖，因此都继承首页的 \code{source_root="."}；若首页改为另一目录，三份镜像会随之变化。外部已有参考工程可能仍显式填写 \code{"."}，不自动迁移或改写。ELF、显式 Source root 和映射目标的相对路径以工程 TOML 为基准。参考 Guest 按 RAM 运行地址链接，\code{offset} 默认 0，不填 Flash 的嵌入位置；其他布局可显式配置 offset/sections，主 ELF 保持其链接地址。先核对同次构建的 Bao ELF、Guest ELF、HEX、源码提交及 SHA 清单，源码映射不能修正错误的固件或重定位。
@@ -1965,7 +1996,7 @@ UART & VM0 77 字节、VM1 0 字节，原始串口记录可复核；不等于 RX
 \src{A：\path{tha6206-dual-board/verification.json}、\path{first-functional.json}、\path{final-functional.json}、\path{final-healthy-start.json}、\path{isolation-*.json}、\path{artifact-sha256.json}（后五项在同一 dual-board 目录）；\path{tha6206-board-debug/} 的 2026-09-21 记录。}
 
 \subsection{9 月 29 日编译下载故障与历史证据}\label{sec:bao-current-evidence}
-\path{session-20260929-134940-542.log} 的失败发生在 WSL 启动/路径转换阶段，编译器尚未运行，Download 也未执行。独立 \code{/bin/true} 同样返回 \code{Wsl/Service/E_UNEXPECTED}，Windows 同时段有虚拟内存不足记录。确认发行版停止后执行 wsl --shutdown，再启动后恢复；这是当次宿主故障的证据与恢复步骤，不是所有编译错误的统一根因，也不能在有运行作业时盲目关闭全部 WSL。
+\path{session-20260929-134940-542.log} 的失败发生在 WSL 启动/路径转换阶段，编译器尚未运行，Download 也未执行。独立 \code{/bin/true} 同样返回 \code{Wsl/Service/E_UNEXPECTED}，Windows 同时段有虚拟内存不足记录。确认发行版停止后执行 \code{wsl --shutdown}，再启动后恢复；这是当次宿主故障的证据与恢复步骤，不是所有编译错误的统一根因，也不能在有运行作业时盲目关闭全部 WSL。
 
 另修复了包装脚本吞掉原始 WSL 错误、编码不一致和烧录器退出码的判断。诊断顺序是：先看 Console/会话任务输出定位宿主或编译器，再看 bao.sha256 的产物校验，最后看独立 flash 日志；不要把构建失败后留下的旧镜像继续作为新结果调试。
 
@@ -2246,7 +2277,7 @@ __DEBUGTUI_RPC__0:1234
 \begin{tikzpicture}[x=1cm,y=1cm,font=\small]
 \foreach \x/\t in {0/UI,4/Session,8/GDB,12/{Server/芯片}}{\node[align=center] at (\x,0) {\t};\draw[dashed,line] (\x,-0.5)--(\x,-8.0);}
 \draw[arr] (0,-1)--node[tag,above]{Pause Request id}(4,-1);
-\draw[arr] (4,-1.8)--node[tag,above]{token-exec-interrupt --all}(8,-1.8);
+\draw[arr] (4,-1.8)--node[tag,above]{\code{token-exec-interrupt --all}}(8,-1.8);
 \draw[arr] (8,-2.6)--node[tag,above]{远程中断}(12,-2.6);
 \draw[data] (12,-3.4)--node[tag,above]{停止回复}(8,-3.4);
 \draw[data] (8,-4.2)--node[tag,above]{*stopped}(4,-4.2);
@@ -2469,18 +2500,41 @@ write\_preview & context、target、selection、input，返回一次性 draft �
 write\_apply & draft；重新核对上下文并消费一次，回执保留实际发送、结果及验证范围。\\
 write\_cancel & draft；取消尚未发送的草稿；已发送写入不能撤回。\\\bottomrule
 \end{longtable}
+以下 PowerShell 示例只构造请求文本，不连接目标。\code{JsonLine} 将可读的多行 JSON 压缩为单行；把输出按请求/响应顺序交给同一个活跃 JSONL 进程，不把展示用换行作为协议分隔。后续示例在同一 PowerShell 会话复用该函数。
+\par\noindent\begin{minipage}{\linewidth}
 \begin{lstlisting}
-{"id":10,"method":"registers_list","params":{}}
-{"id":11,"method":"registers_read","params":{"ids":["r0","pc","scb.cpuid"]}}
-{"id":12,"method":"registers_probe","params":{"context":{"session":1,"generation":2,"core":"core.0","frame":0}}}
+function JsonLine([string]$json) {
+  $json | ConvertFrom-Json | ConvertTo-Json -Depth 16 -Compress
+}
+JsonLine '{"id":10,"method":"registers_list","params":{}}'
+JsonLine @'
+{"id":11,"method":"registers_read",
+ "params":{"ids":["r0","pc","scb.cpuid"]}}
+'@
+JsonLine @'
+{"id":12,"method":"registers_probe","params":{
+ "context":{"session":1,"generation":2,"core":"core.0","frame":0}}}
+'@
 \end{lstlisting}
+\end{minipage}\par
 ID 必须来自当前 registers\_list；不同 CPU/自定义目录不保证存在同名条目。第 12 条的 context 数值仅演示结构，须替换为第 10 条实时返回的 context。Probe/Write/MPU/cache 应使用当前物理核和实时 context，不能复制另一会话的 session/generation/frame。
 
 示意写请求如下，数值 context 仅演示结构，执行前替换为实际返回值；只有目标 writer 已适配才成功。
+\par\noindent\begin{minipage}{\linewidth}
 \begin{lstlisting}
-{"id":20,"method":"write_preview","params":{"context":{"session":1,"generation":2,"core":"core.0","frame":0},"target":{"kind":"register","id":"r0"},"selection":{"kind":"register"},"input":{"kind":"unsigned","text":"0x1"}}}
-{"id":21,"method":"write_cancel","params":{"draft":"<draft-from-preview>"}}
+JsonLine @'
+{"id":20,"method":"write_preview","params":{
+ "context":{"session":1,"generation":2,"core":"core.0","frame":0},
+ "target":{"kind":"register","id":"r0"},
+ "selection":{"kind":"register"},
+ "input":{"kind":"unsigned","text":"0x1"}}}
+'@
+JsonLine @'
+{"id":21,"method":"write_cancel",
+ "params":{"draft":"<draft-from-preview>"}}
+'@
 \end{lstlisting}
+\end{minipage}\par
 Apply 传 preview 的 draft；本例 Cancel 不构成写入验收。Headless 无跨进程寄存器取消 API；TUI Cancel read / Rust Request::cancel\_read 只在进程内取消，无 \code{registers_cancel}。
 
 
@@ -2488,19 +2542,37 @@ Apply 传 preview 的 draft；本例 Cancel 不构成写入验收。Headless 无
 \subsection{内存、成员展开与写入的请求实例}
 \label{sec:api-examples-complete}
 以下请求按同一活进程的响应逐步提交；不能把绑定、context 或 draft 固定复制到下一次会话。独立数值读取允许省略可选 context；需要类型证明的 Watch 客户端应从实时 \code{watch_resolve} 复制绑定和实际参数。
+\par\noindent\begin{minipage}{\linewidth}
 \begin{lstlisting}
-{"id":30,"method":"symbols","params":{"query":"Task"}}
-{"id":31,"method":"local_expand","params":{"expression":"object","path":[],"expanded":true}}
-{"id":32,"method":"memory_channels","params":{}}
-{"id":33,"method":"memory_dump","params":{"address":"0x20000000","count":16,"channel":""}}
+JsonLine '{"id":30,"method":"symbols","params":{"query":"Task"}}'
+JsonLine @'
+{"id":31,"method":"local_expand",
+ "params":{"expression":"object","path":[],"expanded":true}}
+'@
+JsonLine '{"id":32,"method":"memory_channels","params":{}}'
+JsonLine @'
+{"id":33,"method":"memory_dump",
+ "params":{"address":"0x20000000","count":16,"channel":""}}
+'@
+JsonLine @'
 {"id":34,"method":"watch_resolve","params":{"expression":"xTickCount"}}
+'@
 \end{lstlisting}
+\end{minipage}\par
 第 31 条需要当前 Locals 中确有 object；第 33 条地址须在目标可读区域。\code{memory_dump} 返回 bytes 数组，不改变目标，也不写宿主文件。标量 \code{memory_read} 返回精确值/位宽等，channel 为空走 GDB；显式通道须存在且适用当前核，RUNNING 还要求 while\_running。watch\_binding 句柄来自第 34 条，不是地址访问权限令牌。
 
+\par\noindent\begin{minipage}{\linewidth}
 \begin{lstlisting}
-{"id":40,"method":"write_preview","params":{"context":{"session":1,"generation":2,"core":"core.0","frame":0},"target":{"kind":"memory","address":"0x20000000","bits":32,"channel":""},"selection":{"kind":"register"},"input":{"kind":"unsigned","text":"0x12345678"}}}
-{"id":41,"method":"write_cancel","params":{"draft":"<draft-from-40>"}}
+JsonLine @'
+{"id":40,"method":"write_preview","params":{
+ "context":{"session":1,"generation":2,"core":"core.0","frame":0},
+ "target":{"kind":"memory","address":"0x20000000","bits":32,"channel":""},
+ "selection":{"kind":"register"},
+ "input":{"kind":"unsigned","text":"0x12345678"}}}
+'@
+JsonLine '{"id":41,"method":"write_cancel","params":{"draft":"<draft-from-40>"}}'
 \end{lstlisting}
+\end{minipage}\par
 该例只演示 Preview/Cancel，地址和 context 是结构样例，要求已有真实 RAM 声明；不会因为例子出现就写入。实际 Apply 将第 41 条 method 改为 write\_apply 并使用第 40 条真实返回 draft；检查实际回执与恢复方案后执行。JSONL 的 response.ok 表示请求处理结果，写入是否发送/核验须以 outcome 等字段为准，见第\ref{sec:write-contract-complete}节。
 
 
@@ -2549,8 +2621,8 @@ Apply 传 preview 的 draft；本例 Cancel 不构成写入验收。Headless 无
 
 \begin{longtable}{@{}P{35mm}P{67mm}P{59mm}@{}}\toprule
 现象 & 先查什么 & 处理方向\\\midrule\endhead
-无法找到 GDB / DLL & executable、data-directory、PATH、工具包完整性 & 单独运行 --version；按定义文件核对相对路径。\\
-Server 启动超时 & server 输出、ready 文本、USB 驱动、端口 & 确认真实监听文本；已运行服务用 --connect。\\
+无法找到 GDB / DLL & executable、data-directory、PATH、工具包完整性 & 单独运行 \code{--version}；按定义文件核对相对路径。\\
+Server 启动超时 & server 输出、ready 文本、USB 驱动、端口 & 确认真实监听文本；已运行服务用 \code{--connect}。\\
 Could not connect to J-Link & 探针驱动是否为 SEGGER 或 WinUSB/libwdi & 历史本机存在驱动不匹配；用已验证的 OpenOCD profile 或正确安装相应驱动。\\
 J-Link 约 52--53 秒后失效 & 首个异常时间、monitor 读取、Server/DLL/固件与探针身份 & 已有绕过 TUI 的历史复现；clone 是待验证线索。详见第\ref{sec:jlink-duration}节，勿仅增加超时或反复自动重连。\\
 源码/变量与实际不符 & ELF、Flash 校验、优化、路径映射 & 先确认镜像一致，再修 source\_map；不要只换源码。\\
@@ -2650,16 +2722,17 @@ Rust 单元/集成 & 各模块内联 tests、tests/project\_tasks.rs；解析、
 模拟 GDB & tests/mock-gdb.cjs；test-gdb-environment、test-pause、test-lifecycle 等覆盖异常时序、架构边界和进程清理。\\
 真实本机 GDB & test-native-gdb、completion、watch-tree、breakpoints、logs、svd；多核脚本启动多个真实 GDB。\\
 内存路由 & test-memory-access-gdb；本机测试使用真实 GDB + 模拟 TCL，可测试协议但不是 AP 硬件验收。\\
-实板 & test-hardware、test-pause-hardware、test-step-hardware、带 --hardware 的内存/断点/SVD 测试，要求明确 ELF/profile。\\
+实板 & test-hardware、test-pause-hardware、test-step-hardware、带 \code{--hardware} 的内存/断点/SVD 测试，要求明确 ELF/profile。\\
 打包/发布 & test-npm、test-release、release-assets、package；独立 tools/package 校验工具依赖哈希。\\\bottomrule
 \end{tabularx}
 
 \subsection{近期新增测试入口与验收方法}
-统一入口 \path{scripts/test-functional.cjs} 当前默认定义 20 个套件，显式硬件模式另加 3 个。可以用 --only 选择本轮要验证的功能；未执行、跳过、失败与通过分别记录，不能把选择性运行当作所有功能通过。\path{tests/functional-coverage.json} 维护功能到源码/套件的对应，\path{tests/README.md} 给出参数和夹具前提。
+统一入口 \path{scripts/test-functional.cjs} 当前默认定义 20 个套件，显式硬件模式另加 3 个。可以用 \code{--only} 选择本轮要验证的功能；未执行、跳过、失败与通过分别记录，不能把选择性运行当作所有功能通过。\path{tests/functional-coverage.json} 维护功能到源码/套件的对应，\path{tests/README.md} 给出参数和夹具前提。
 \par\noindent\begin{minipage}{\linewidth}
 \begin{lstlisting}
 # Read-only host/isolated fixture acceptance; no --hardware.
-node ./scripts/test-functional.cjs --binary ./target/release/debugtui.exe --only cli,devices-tui,devices-gdb,source-remap
+node ./scripts/test-functional.cjs --binary ./target/release/debugtui.exe `
+  --only cli,devices-tui,devices-gdb,source-remap
 # Real native GDB / GCC are required for devices-gdb and source-remap.
 # Supply --gdb and --cc if they are not discoverable.
 \end{lstlisting}
@@ -2705,7 +2778,7 @@ v0.8.3 初版源码 & 137 项单元测试、1 项 CLI 集成测试通过，0 失
 
 硬件测试可通过环境变量 \code{DEBUGTUI_TEST_PROFILE} 选择工具配置，未设置时沿用 OpenOCD 默认 profile。此覆盖入口适用于 \path{test-breakpoints-gdb.cjs} 和 \path{test-memory-access-gdb.cjs}。源码选区实板用例在 \path{src/ui/source_text/hardware_tests.rs} 中显式忽略，需专门配置项目及日志环境后调用；普通测试通过不等于这类用例已执行。THA6206/Bao 历史结果见第\ref{sec:tha6206}、\ref{sec:bao-tha6206}节，J-Link 长会话故障见第\ref{sec:jlink-duration}节。
 
-\begin{longtable}{@{}P{40mm}P{71mm}P{50mm}@{}}\toprule
+\begin{longtable}{@{}P{50mm}P{66mm}P{45mm}@{}}\toprule
 本地证据（artifacts 下） & 历史结果 & 本次核对方式\\\midrule\endhead
 \path{dap-full-1789916855036/verification.json} & 122 请求，Build、DAP 实际下载/可加载段校验、寄存器、外设、栈、Watch、90 s 运行后恢复。 & 读取 JSON、project.toml 和总报告。\\
 \path{breakpoints-stm32-1789916988826/verification.json} & 75 请求，代码/硬件/临时/三类数据断点、启停和恢复。 & 读取 JSON，与脚本语义核对。\\
@@ -2715,6 +2788,7 @@ v0.8.3 初版源码 & 137 项单元测试、1 项 CLI 集成测试通过，0 失
 \path{dap-ui-20260920-2307/raw-openocd.stderr.log} & CMSIS-DAP、1 MHz、Cortex-M4、AP0、6/4 断点资源、1024 KiB Flash。 & 直接核对设备识别文本。\\
 \path{memory-stm32-1789825648786/verification.json} & 较早 OpenOCD + J-Link/F429 内存通道回归。 & 结合 TESTING.md 历史范围。\\\bottomrule
 \end{longtable}
+\Needspace{4\baselineskip}
 401=122+75+70+93+41，是请求数而非独立功能数。历史实板报告的源码 SHA 为 \path{8c74f72e4139d62cc3b3034266d22bbfe1a2a14e}，与当前文档基线不同；本次以源码确认相关实现，不能声称历史二进制就是当前重新构建的 EXE。
 
 
@@ -2883,23 +2957,23 @@ tools 自动发现 & Setup 有工程目录发现逻辑；“完全不会自动�
 \begin{longtable}{@{}P{45mm}P{116mm}@{}}\toprule
 CLI 参数 & 行为\\\midrule\endhead
 无参数 & 进入 Setup，不启动调试链路。\\
---project PATH & 工程目录或配置文件；显式启动选项。\\
---setup & 强制先检查启动表单。\\
---chip ID / --cores IDS & 覆盖芯片及物理核心子集，例如 --chip tha6206 --cores 0,1；切换为格式 3，仍需匹配 profile/端口。\\
---init-profiles & 初始化/校验用户芯片与寄存器扩展目录，不连接板卡。\\
---init-project & 从当前目录发现/创建最简调试工程后退出，不连接板卡。\\
---probe / --chip-profile & 选择独立 Probe / 客户芯片入口；同 Setup 工程字段。\\
---gdb PATH / --gdb-arg ARG & 指定 GDB/追加参数；gdb-arg 可重复。\\
---environment FILE & 指定工具环境 TOML。\\
---tools-dir PATH & 简写为 PATH/debug-env.toml。\\
---connect ENDPOINT & 指向外部服务并禁用自有 service。\\
---target-mode MODE / --local & remote/extended-remote/local；local 禁用 service。\\
---elf FILE / --svd FILE & 可选程序符号文件 / 外设描述。\\
---log-dir PATH & 会话日志目录。\\
---headless / --stdio & 使用 JSONL，任一均启用 headless。\\
---script FILE & 串行执行 JSONL 并退出，隐含 headless。\\
---demo / --snapshot FILE & 无 GDB 的 UI 演示 / 导出演示文本快照。\\
---version / -V；--help / -h & 版本或帮助。未知选项报错。\\\bottomrule
+\code{--project PATH} & 工程目录或配置文件；显式启动选项。\\
+\code{--setup} & 强制先检查启动表单。\\
+\code{--chip ID} / \code{--cores IDS} & 覆盖芯片及物理核心子集，例如 \code{--chip tha6206 --cores 0,1}；切换为格式 3，仍需匹配 profile/端口。\\
+\code{--init-profiles} & 初始化/校验用户芯片与寄存器扩展目录，不连接板卡。\\
+\code{--init-project} & 从当前目录发现/创建最简调试工程后退出，不连接板卡。\\
+\code{--probe} / \code{--chip-profile} & 选择独立 Probe / 客户芯片入口；同 Setup 工程字段。\\
+\code{--gdb PATH} / \code{--gdb-arg ARG} & 指定 GDB/追加参数；gdb-arg 可重复。\\
+\code{--environment FILE} & 指定工具环境 TOML。\\
+\code{--tools-dir PATH} & 简写为 PATH/debug-env.toml。\\
+\code{--connect ENDPOINT} & 指向外部服务并禁用自有 service。\\
+\code{--target-mode MODE} / \code{--local} & remote/extended-remote/local；local 禁用 service。\\
+\code{--elf FILE} / \code{--svd FILE} & 可选程序符号文件 / 外设描述。\\
+\code{--log-dir PATH} & 会话日志目录。\\
+\code{--headless} / \code{--stdio} & 使用 JSONL，任一均启用 headless。\\
+\code{--script FILE} & 串行执行 JSONL 并退出，隐含 headless。\\
+\code{--demo} / \code{--snapshot FILE} & 无 GDB 的 UI 演示 / 导出演示文本快照。\\
+\code{--version} / \code{-V}；\code{--help} / \code{-h} & 版本或帮助。未知选项报错。\\\bottomrule
 \end{longtable}
 
 \begin{longtable}{@{}P{32mm}P{129mm}@{}}\toprule
@@ -2997,7 +3071,7 @@ G:/Data/GitFiles/ARM/File/ARM Architecture Reference Manual Supplement - ARMv8, 
 \end{enumerate}
 
 \subsection{从 LaTeX 重建 PDF}
-本文是单一、可独立编译的 LaTeX 源文件，流程图全部使用 TikZ 矢量绘制，不依赖本地 artifacts 截图。需要 XeLaTeX、ctex、fontspec、TikZ、listings 等包，字体为 Windows 的 SimSun、SimHei、Microsoft YaHei、Times New Roman、Arial、Courier New。等宽字体选用可区分 ASCII 连字符的 Courier New，避免复制命令后参数中的减号变成 Unicode 连字符。其他平台需替换字体设置并核对命令复制结果。
+本文是单一、可独立编译的 LaTeX 源文件，流程图全部使用 TikZ 矢量绘制，不依赖本地 artifacts 截图。需要 XeLaTeX、ctex、fontspec、TikZ、listings 等包，正文使用 Windows 的 SimSun、SimHei、Microsoft YaHei、Times New Roman 和 Arial，等宽字体使用 TeX 发行版提供的 Latin Modern Mono。本地复制检查发现 Courier New 的分号、Consolas 的连字符会出现字符映射差异，因此使用能保留 ASCII 标点的等宽字体。其他平台需替换字体设置并重新核对命令复制结果。
 \par\noindent\begin{minipage}{\linewidth}
 \begin{lstlisting}
 # From repository root:
@@ -3305,7 +3379,7 @@ M MPU/cache & 总览打开仅缓存；Read 执行临时 selector、读取、恢�
 \subsection{文档、描述生成、打包与测试入口}
 寄存器说明在 \path{docs/register-*.md} 和 \path{docs/registers-*.md}，设备/目录在 tools/devices 与 profiles/registers，参考审计在 reference。\path{scripts/generate-register-catalogues.py}、CMSIS 解析及各 register\_\ldots\_metadata.py 从固定资料生成模型；它们是开发入口，不在用户每次启动时生成目录。修改源资料后同步生成、验证继承/字段/策略，不能只改安装副本。
 
-\path{scripts/test-functional.cjs} 汇总选定软件套件，Cargo 和真实本机 GDB、终端、分发、硬件驱动分层执行；默认 skipped 的硬件 case 不会因脚本存在变成通过。硬件驱动只在明确 --run 及真实工程/固件/owner 条件下使用。FreeRTOS 的构建/下载脚本来自固件工程，DebugTUI 只调用命令；不将用户工程复制到 npm 包。
+\path{scripts/test-functional.cjs} 汇总选定软件套件，Cargo 和真实本机 GDB、终端、分发、硬件驱动分层执行；默认 skipped 的硬件 case 不会因脚本存在变成通过。硬件驱动只在明确 \code{--run} 及真实工程/固件/owner 条件下使用。FreeRTOS 的构建/下载脚本来自固件工程，DebugTUI 只调用命令；不将用户工程复制到 npm 包。
 
 npm 启动/安装脚本、Windows 便携包、EXE、许可证、修改 OpenOCD 对应源码和校验清单按发布流程交付。工具路径随安装定位，程序运行不依赖 Node 常驻。1.3.3 的源码、标签与正式包成套发布，软件基线、实板与最终分发结果分别记录，见第\ref{sec:evidence}节及发布附件。会话、客户配置和测试原始证据按收尾规则保留。
 
