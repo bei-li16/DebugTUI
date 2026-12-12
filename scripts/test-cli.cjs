@@ -85,5 +85,21 @@ const runScript = (name, text, file = project) => {
       const result = invoke(args, ''); assert.equal(result.status, 1); assert.match(result.stderr, /debugtui:/);
     }
   });
+  await suite.test('CLI-13', 'Environment download action surfaces anonymous-tuple progress records', () => {
+    // The mock GDB answers `load` with real ARM GDB async status records
+    // (`5+download,{section=...}`); the session must parse them (F-01) and
+    // publish percent progress instead of dropping the records.
+    const file = path.join(out, 'download-action.toml');
+    fs.writeFileSync(file, `version=2\nwatch=[]\n[gdb]\nexecutable=${quote(process.execPath)}\nargs=[${quote(path.join(root, 'tests/mock-gdb.cjs'))}]\n[gdb.env]\nDEBUGTUI_TEST_REGISTERS='["pc","sp"]'\nDEBUGTUI_TEST_TRANSCRIPT=${quote(path.join(out, 'download-action.mi.txt'))}\n[target]\nmode='remote'\nendpoint='localhost:1234'\n[actions]\ndownload=['load']\n[session]\non_exit='detach'\n`);
+    const {result, events} = runScript('download-action', '{"id":1,"method":"connect"}\n{"id":2,"method":"download"}\n', file);
+    assert.equal(result.status, 0);
+    const response = events.find(e => e.event === 'response' && e.id === 2);
+    assert(response && response.ok, `download failed: ${JSON.stringify(response)}`);
+    const progress = events.filter(e => e.event === 'log' && e.channel === 'progress');
+    // The first record announces a section without total-sent (transfer not
+    // started: no percentage exists yet); the final record reports completion.
+    assert.deepEqual(progress.map(e => JSON.parse(e.text).percent), [100], 'The completed anonymous-tuple download record must reach progress');
+    assert(!events.some(e => e.event === 'log' && e.channel === 'protocol' && /expected identifier/.test(e.text)), 'Anonymous tuples must not be rejected as protocol errors');
+  });
   suite.finish();
 })().catch(error => { console.error(error); process.exitCode = 1; });

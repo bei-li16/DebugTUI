@@ -2832,16 +2832,16 @@ package.json 的 files 包含 EXE、profiles、docs 下的 Markdown 说明、内
 环境侧另有尚未关闭的 J-Link 长会话故障，见第\ref{sec:jlink-duration}节。它与下述已确认的 UI/解析实现问题分开管理；当前手册未把“疑似 clone”作为已证实的软件定时限制，也没有以其他探针的通过记录关闭该故障。
 以下旧专题保留 0.9.3 手册当时的缺陷、设计限制和历史资料偏差，未在本次多 ELF 文档增补中逐项重新验收。1.3.0 多 ELF 的当前边界集中于第\ref{sec:bao-multigdb}节，不能用旧专题推定后来功能仍未实现；本文只更新手册，不改动产品行为。
 
-\subsection{已确认的下载进度解析缺陷}
+\subsection{下载进度解析缺陷（已修复）}
 本地原始 GDB 报文含匿名 tuple：
 \par\noindent\begin{minipage}{\linewidth}
 \begin{lstlisting}
 5+download,{section=".isr_vector",section-size="428",total-size="1311248"}
-5+download,{section=".isr_vector",section-sent="428",section-size="428",total-sent="428",total-size="1311248"}
+5+download,{section=".isr_vector",section-sent="428",section-size="428",total-sent="1311248",total-size="1311248"}
 5^done,address="0x0800604c",load-size="27396",transfer-rate="120952",write-rate="3424"
 \end{lstlisting}
 \end{minipage}\par
-当前 \code{mi::parse} 在 class 后遇逗号直接调用 result，期待 identifier=value，因此拒绝 \texttt{\{...\}} 并记录 expected identifier。Session 虽有 download 进度处理分支，但这些状态记录无法抵达它。后续 token 匹配的 \code{^done} 仍可成功，历史所有加载段 matched。修复应增加这类实际状态记录的兼容解析和回归测试，同时保持拒绝截断报文的边界。
+2026-12 修复（1.4.0 开发分支）：\code{mi::parse} 现在兼容 class 后的匿名结果 tuple，将其中的键值对合并进记录顶层，Session 的 download 进度分支因此可以消费 \code{total-sent}/\code{total-size} 并发布百分比。首个只含 \code{section-size} 的记录（传输尚未开始）不产生百分比；完成记录按整字节数计算。截断、越界与非法转义报文仍被拒绝；匿名 tuple 仅在顶层 class 之后接受，裸 \code{\{} 开头的行仍不是 MI 记录。回归覆盖 \code{src/mi.rs} 单元测试与 \code{scripts/test-cli.cjs} 的 CLI-13（mock GDB 回放真实报文）。
 
 \subsection{当前代码与旧说明的差异}
 \noindent\begin{tabularx}{\linewidth}{@{}P{36mm}Y@{}}\toprule

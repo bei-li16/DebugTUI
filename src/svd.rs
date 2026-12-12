@@ -372,10 +372,14 @@ mod tests {
     fn bundled_tha_svd_describes_chip_reset_and_peripherals() {
         for chip in ["THA6104", "THA6206", "THA6412"] {
             let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tools/svd/{chip}.svd"));
-            // Vendor SVDs are local packaging inputs, deliberately absent in Git.
+            // Vendor SVDs are declared bundled runtime assets (tools/README.md);
+            // a missing file means the packaging input was lost, which must fail
+            // loudly instead of shipping a package without that chip's peripheral view.
             if !path.is_file() {
-                eprintln!("{chip}: optional local SVD absent; parsing check skipped");
-                continue;
+                panic!(
+                    "{chip}: declared bundled SVD missing from tools/svd/; \
+                     restore it per tools/svd/README.md before building"
+                );
             }
             let device = Device::load(&path).unwrap();
             assert_eq!(device.name, chip);

@@ -113,9 +113,13 @@ function f429(exe,directory,templates) {
   return {definitions:617,writers:16,sha256:hash(file),source:shipped.source};
 }
 function extract(file,destination) {
-  const entries=success('tar.exe',['-tzf',file]).split(/\r?\n/).filter(Boolean);
+  // A POSIX tar (e.g. Git for Windows GNU tar) earlier on PATH treats
+  // `G:/...` drive paths as remote host specifications and fails. Always use
+  // the Windows bundled bsdtar, which understands drive-letter paths.
+  const tar = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe');
+  const entries=success(tar,['-tzf',file]).split(/\r?\n/).filter(Boolean);
   for(const entry of entries) assert(!entry.startsWith('/')&&!entry.includes('\\')&&!entry.split('/').includes('..')&&!/^[A-Za-z]:/.test(entry),'Unsafe package archive path');
-  fs.mkdirSync(destination,{recursive:true}); success('tar.exe',['-xzf',file,'-C',destination]);
+  fs.mkdirSync(destination,{recursive:true}); success(tar,['-xzf',file,'-C',destination]);
   return path.join(destination,'package');
 }
 function copyProject(destination) {

@@ -52,13 +52,13 @@ RW 表示架构描述中的访问属性，v0.9.4 至 v0.11.1 的前期界面仍�
 
 ## GitHub 开放 Issues 与计划对应
 
-核对时间：2026-10-04 12:03，时区 Asia/Shanghai。通过 GitHub API 查询全部 Issue、开放状态、正文和评论，当前有 3 个开放 Issue，三项评论数均为 0；没有已设置的负责人、标签或里程碑。相较此前记录，新增 #3；#1、#2 仍开放，本次未发现新的评论补充。以下优先级、版本和任务拆分均为本计划建议，后续更新需重新核对 GitHub 状态。[仓库 Issues](https://github.com/bei-li16/DebugTUI/issues)
+核对时间：2026-12-12 更新（原核对 2026-10-04 12:03，时区 Asia/Shanghai）。2026-10-04 经 GitHub API 查询有 3 个开放 Issue、三项评论数均为 0、无负责人/标签/里程碑。2026-12-12 三个 Issue 均经代码核对后关闭（关闭评论附实现证据与边界）：#1 关闭于 2026-12-12 10:12:02 UTC，交付对应 BUS-001..008 及既有 UI 通道配置/provenance 显示；#2 关闭于 2026-12-12 10:12:17 UTC，交付对应 REG 系列（System Regs 面板/目录/位域/归属/选择，悬停为可选项）；#3 关闭于 2026-12-12 10:12:35 UTC，交付对应 WRITE 已交付子集（变量/内存/通用寄存器/SVD 外设/位域权限），系统寄存器写入为只读设计决定。BUS-H01–H03 实板证据仍待板卡窗口（1.4.1 批次），Issue 关闭不冒充完整实板验收。以下优先级、版本和任务拆分均为本计划建议，后续更新需重新核对 GitHub 状态。[仓库 Issues](https://github.com/bei-li16/DebugTUI/issues)
 
 | Issue | 原标题 | 核对状态 | 建议优先级 | 纳入方式 |
 | --- | --- | --- | --- | --- |
-| [#1](https://github.com/bei-li16/DebugTUI/issues/1) | watch/peripheral选择的target静默入口不可见 | Open，2026-10-04 创建 | P1 | 新增 BUS-001 至 BUS-008，覆盖变量、外设、内存和其他 MMIO 的访问入口 |
-| [#2](https://github.com/bei-li16/DebugTUI/issues/2) | 系统寄存器显示缺失 | Open，2026-10-04 创建 | P0 为基础模型与界面，扩展读取按各阶段优先级 | 关联现有 REG 任务，补充目录选择、cluster 归属和说明展示 |
-| [#3](https://github.com/bei-li16/DebugTUI/issues/3) | 支持调试界面修改变量或者寄存器 | Open，2026-10-04 11:40:53 创建及更新（Asia/Shanghai） | P1，建立独立写入能力及验收 | 新增 WRITE-001 至 WRITE-012，覆盖变量、内存、寄存器和字段权限；建议 v0.12.0/v0.12.1 分批 |
+| [#1](https://github.com/bei-li16/DebugTUI/issues/1) | watch/peripheral选择的target静默入口不可见 | Closed，2026-10-04 创建，2026-12-12 关闭并附证据评论 | P1 | 新增 BUS-001 至 BUS-008，覆盖变量、外设、内存和其他 MMIO 的访问入口；软件已交付，BUS-H01–H03 实板项随板卡窗口 |
+| [#2](https://github.com/bei-li16/DebugTUI/issues/2) | 系统寄存器显示缺失 | Closed，2026-10-04 创建，2026-12-12 关闭并附证据评论 | P0 为基础模型与界面，扩展读取按各阶段优先级 | 关联现有 REG 任务，补充目录选择、cluster 归属和说明展示；R52+ 注入式读取适配见 1.4.0 规划 F-04 |
+| [#3](https://github.com/bei-li16/DebugTUI/issues/3) | 支持调试界面修改变量或者寄存器 | Closed，2026-10-04 创建，2026-12-12 关闭并附证据评论 | P1，建立独立写入能力及验收 | 新增 WRITE-001 至 WRITE-012，覆盖变量、内存、寄存器和字段权限；已交付子集见 v0.12.x 记录，系统寄存器 writer 仍为只读设计 |
 
 ### Issue 1 总线访问入口
 

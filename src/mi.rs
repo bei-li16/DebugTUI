@@ -94,6 +94,16 @@ pub fn parse(line: &str) -> Result<Option<Record>, String> {
     let mut fields = Vec::new();
     while p.peek() == Some(b',') {
         p.i += 1;
+        // GDB/MI async status records use an anonymous result tuple after the
+        // class, e.g. `5+download,{section=".text",section-size="428"}`. The
+        // tuple carries the record's own pairs, so merge them into the top
+        // level; existing field/string consumers then see them unchanged.
+        if p.peek() == Some(b'{') {
+            if let Value::Tuple(pairs) = p.value(0)? {
+                fields.extend(pairs);
+            }
+            continue;
+        }
         fields.push(p.result(0)?);
     }
     if p.i != p.b.len() {
@@ -269,5 +279,29 @@ mod tests {
             assert!(parse(s).is_err(), "{s}");
         }
         assert!(parse("(gdb) ").unwrap().is_none());
+    }
+    #[test]
+    fn anonymous_tuple_status_records_keep_manual_samples() {
+        // Recorded from a real ARM GDB `load`; see docs/usermanual.tex
+        // "已确认的下载进度解析缺陷". The tuple carries no key before `{`.
+        let r =
+            parse(r#"5+download,{section=".isr_vector",section-size="428",total-size="1311248"}"#)
+                .unwrap()
+                .unwrap();
+        assert_eq!(r.token, Some(5));
+        assert_eq!(r.kind, '+');
+        assert_eq!(r.class, "download");
+        assert_eq!(r.data.string("total-size"), "1311248");
+        let r = parse(r#"5+download,{section=".isr_vector",section-sent="428",section-size="428",total-sent="428",total-size="1311248"}"#)
+            .unwrap()
+            .unwrap();
+        assert_eq!(r.data.string("total-sent"), "428");
+        assert_eq!(r.data.string("total-size"), "1311248");
+        // Truncated anonymous tuples stay rejected, matching the existing boundary.
+        assert!(parse("5+download,{section=\".isr_vector\"").is_err());
+        assert!(parse("5+download,{section=\".isr_vector\"}garbage").is_err());
+        // An anonymous tuple is only accepted at the top level after a class;
+        // a bare leading `{` without a record kind still is not an MI record.
+        assert!(parse("{section=\"x\"}").is_err());
     }
 }

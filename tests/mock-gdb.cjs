@@ -197,6 +197,15 @@ readline.createInterface({ input: process.stdin }).on('line', input => {
   }
   // The coordinator refreshes each core after connecting; the fixture has no register cache.
   if (cmd === '-interpreter-exec console "maintenance flush register-cache"') return done();
+  if (cmd === '-interpreter-exec console "load"') {
+    // Mirror a real ARM GDB `load`: async +download status records with an
+    // anonymous result tuple, then the final token-matched ^done. The last
+    // record carries the completed totals (total-sent == total-size), as a
+    // real loader emits once every section has been written.
+    send(`5+download,{section=".isr_vector",section-size="428",total-size="1311248"}`);
+    send(`5+download,{section=".isr_vector",section-sent="428",section-size="428",total-sent="1311248",total-size="1311248"}`);
+    return done('address="0x0800604c",load-size="27396",transfer-rate="120952",write-rate="3424"');
+  }
   if (cmd === '-exec-interrupt --all' && pauseMode) {
     interrupts++;
     if (pauseMode === 'running' || (pauseMode === 'retry' && interrupts === 1)) return done();

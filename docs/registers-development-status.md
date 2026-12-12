@@ -1,5 +1,11 @@
 # 寄存器功能实现进度
 
+## 2026-12-12：v1.4.0 固定回归基线（F-00）
+
+在 main @ `5914c3c`（工作树含 F-01/F-03 修复，提交前核定）上执行 `pwsh -NoProfile -File scripts/test-and-clean.ps1 test --locked --offline`：**23 个测试批 914 通过、0 失败、3 既有 ignored**（lib 单元 619 通过/3 ignored；含 selector_access 139、write_access 42、distribution 14/14 等集成）；严格 Clippy `-D warnings`、`cargo fmt --check` 通过；`--demo` 快照经时间戳归一化后哈希 `d5eae0c928020d4cb9f4c9cb564ad6cce21c8714f5ec3263ec3a979020dd3602`（`tests/demo-snapshot.txt`，门禁脚本 `scripts/check-demo-snapshot.ps1`）。**此为 v1.4.0 期间每个功能项的 F-00 零退化对比基准**；测试数下降低于 914、Clippy/fmt 报警或快照漂移即构成回归。
+
+本轮同时完成（详见 v1.4.0 规划 F-01/F-02/F-03）：MI 匿名 tuple 解析修复（`5+download,{...}` 顶层合并，CLI-13 回放验证）；THA6104/6206/6412 三份 SVD 自 1.3.4 发布附件按 SHA-256 恢复，`package.ps1` 打包守卫与 `bundled_tha` 不再静默 skip；`test-register-distribution.cjs` 的 `tar.exe` 改用 System32 绝对路径（GNU tar 会把 `G:/` 当远程主机）；Issue #1/#2/#3 关闭状态同步入账本。硬件 case 维持 SKIPPED 不计 passed。
+
 ## 2026-10-06：R52 EDSCR 位定义与前置证明修正
 
 已有 Banked/VFP/Timer/PMU/GIC 的 host 与生产 C 证明将 bit16 当成 Hyp 调试限制，会拒绝真实 R-profile RES1 状态。现按 DDI0568A.c G2.1.8 改用 HDD[15]，统一 host 当前 Debug EL 解码，并补齐事务状态保存掩码。实际 worker 接受带 RES1 的 EDSCR，PMU/GIC 的 HDD 拒绝保留旧值及来源；较低 EL/Guest 的原支持边界保持。见 [状态修正](register-r52-debug-state.md)。

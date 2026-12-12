@@ -1,0 +1,36 @@
+ ◈ DebugTUI v1.3.4  /  PREVIEW                                                                         ● DEMO / STOPPED 
+ sample.c:18 · update_value  breakpoint-hit                                                                    remote · 
+         ╭───────╮ ╭───────╮ ╭──────────╮     ╭ Symbols ───────────────────────────────────────────────────────────────╮
+ Project │← Setup│ │◆ Build│ │↓ Download│     │ Ctrl+K / click: function, variable, type...                            │
+         ╰───────╯ ╰───────╯ ╰──────────╯     ╰────────────────────────────────────────────────────────────────────────╯
+╭──────╮ ╭───╮ ╭─────╮ ╭───╮                          ╭────╮ ╭────────────╮       ╭────╮ ╭──────╮ ╭─────╮ ╭──────╮      
+│Source│ │Asm│ │Files│ │Log│                          │Copy│ │Add to Watch│       │Regs│ │Periph│ │Stack│ │Memory│      
+╰──────╯ ╰───╯ ╰─────╯ ╰───╯                          ╰────╯ ╰────────────╯       ╰────╯ ╰──────╯ ╰─────╯ ╰──────╯      
+╭─────╮ ╭──────────╮ ╭───────╮ ╭───────╮ ╭───────────╮ ╭─────────╮ ╭───────────╮  ╭──────╮                              
+│▶ Run│ │▷ Continue│ │Ⅱ Pause│ │↺ Reset│ │↔ Reconnect│ │↓ Step In│ │→ Step Over│  │Breaks│                              
+╰─────╯ ╰──────────╯ ╰───────╯ ╰───────╯ ╰───────────╯ ╰─────────╯ ╰───────────╯  ╰──────╯                              
+╭──────────╮ ╭──────╮ ╭──────╮                                                     System registers ────────────────────
+│↑ Step Out│ │× Exit│ │? Help│                                                      pc       0x800068c  hex            │
+╰──────────╯ ╰──────╯ ╰──────╯                                                      sp       0x20001868  hex           │
+│▶sample.c×│                                                    │‹│ │›│ │Files 1│                                      │
+     9 │ {                                                                      │                                      │
+    10 │     for (unsigned i = 0; i < 100; ++i) {                               │                                      │
+    11 │         update_value("sample\n");                                      │ ──────────────────────────────────────
+    12 │         counter++;                                                     │ │Watch│ │Locals│          │Del Remove│
+    13 │     }                                                                  │ │Memory access│ │Edit value│  configur
+    14 │ }                                                                      ┃   counter  12345  dec              × │
+    15 │                                                                        ┃   flag     1  • dec                × │
+    16 │ void update_value(const char *format)                                  ┃   checksum 15679512  dec           × │
+    17 │ {                                                                      ┃                                      │
+▶   18 │     uint8_t ret = 0;                                                   ┃                                      │
+    19 │     flag = 0;                                                          ┃ ╭ Watch expression ─────────╮╭───────╮
+    20 │     /* Place a data breakpoint on flag. */                             ┃ │ Variable / expression...  ││ + Add │
+    21 │ }                                                                      ┃ ╰───────────────────────────╯╰───────╯
+  ›_ Console  ──GDB / :commands · Shift+PgUp history──────────────────────────────────────────────────── LIVE · Latest ─
+ [22:09:04.706] [demo] Terminal UI preview; commands will not access hardware.                                         │
+                                                                                                                       │
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ gdb> GDB command or :action…                                                              Tab complete · Enter send  │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ DEMO — Tab switches panels; Ctrl+P opens commands; q exits                                                             
+ F2 Setup  ? Help  Ctrl+Q Exit  Tab Views  / Console  z Zoom  f Format  F5 Continue  F6 Pause  F10 Step Over            

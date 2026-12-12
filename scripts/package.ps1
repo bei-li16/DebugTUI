@@ -27,6 +27,11 @@ try {
     foreach ($required in $toolFiles) {
         if ($paths -cnotcontains $required) { throw "Bundled tool asset omitted from npm package: $required" }
     }
+    # Bundled chip SVDs are declared runtime assets (tools/README.md); a silent
+    # missing file would ship a package without the peripheral view for that chip.
+    foreach ($svdGuard in @('tools/svd/STM32F429.svd','tools/svd/THA6104.svd','tools/svd/THA6206.svd','tools/svd/THA6412.svd')) {
+        if ($paths -cnotcontains $svdGuard) { throw "Declared bundled SVD missing from npm package: $svdGuard (restore it before packaging)" }
+    }
     $output | Set-Content artifacts\npm-pack.json -Encoding utf8
     Write-Output "Package: $($package.filename), packed $($package.size) bytes, unpacked $($package.unpackedSize) bytes"
 } finally { Pop-Location }
