@@ -1,0 +1,41 @@
+{
+  "schema": "debugtui-runtime-baseline-1",
+  "purpose": "F-16R optimization comparison basis",
+  "timestamp_utc": "2026-12-12T14:46:48.2982167Z",
+  "board_tests_executed": false,
+  "machine_note": "single-user Windows workstation; numbers are machine-relative, compare runs of the same machine only",
+  "binary": "G:\\Data\\GitFiles\\DebugTUI\\target\\debug\\debugtui.exe",
+  "binary_sha256": "ad50455f54e81c8fe916ec2ac589f0d9155d3d114bd12e93d0f8d028c2eff109",
+  "os_version": "Microsoft Windows NT 10.0.26300.0",
+  "snapshot_render": {
+    "run_1": {
+      "wall_ms": 159.9,
+      "peak_working_set_bytes": 6139904
+    },
+    "run_2": {
+      "wall_ms": 117.6,
+      "peak_working_set_bytes": 12472320
+    },
+    "run_3": {
+      "wall_ms": 102.0,
+      "peak_working_set_bytes": 11866112
+    }
+  },
+  "headless_replay": {
+    "run_1": {
+      "wall_ms": 324.1,
+      "cpu_seconds": 0.125,
+      "peak_working_set_bytes": 14487552
+    },
+    "run_2": {
+      "wall_ms": 340.4,
+      "cpu_seconds": 0.031,
+      "peak_working_set_bytes": 14577664
+    },
+    "run_3": {
+      "wall_ms": 343.4,
+      "cpu_seconds": 0.078,
+      "peak_working_set_bytes": 14528512
+    }
+  }
+}

@@ -414,3 +414,7 @@ GDB writer 的依据为 [GDB 14 MI 实现](https://gnu.googlesource.com/binutils
 2026-10-04 后续回归：220 项单元测试和 3 项本地集成测试通过，2 项既有测试 ignored；严格 Clippy 通过。新增检查覆盖 Setup 通道草稿取消／保存、核心限制和窄窗口操作、换芯片／会话／栈帧后旧监视绑定失效、总线 64 位高位精确输出，以及寄存器读取途中收到异步 RUNNING 时停止批次并丢弃新值。
 
 2026-10-04 Memory 面板回归：230 项单元测试和 5 项本地集成测试通过，2 项既有测试 ignored；严格 Clippy 通过。新增 TCP 夹具验证明确核心路由、64 位地址、地址顺序及拒绝无效范围／上下文；MI 管道夹具验证多块连续内存响应、读取中 RUNNING 通知，以及 Scope All 下仅读取当前核并拒绝另一核的旧上下文。界面测试覆盖窄窗口、草稿取消、逐芯片／核心设置、单个在途读取、各类迟到响应失效和失败不重试／不回退。功能覆盖矩阵已关联目录与跨面板通道软件证据。未连接板卡，未升版、安装或发布。
+
+### F-16R 基准（2026-12-12，同文档基线轮次）
+
+`scripts/measure-runtime.ps1` 建立可重复基准：`--snapshot` 渲染（~160/96/102 ms，峰值 WS ~6-12 MiB）与 headless JSONL 回放（connect/refresh/download/disconnect/reconnect/quit，mock-gdb fixture，wall ~324-343 ms、CPU ~0.03-0.13 s、峰值 WS 13.8-13.9 MiB）。数字为机器相对值，仅同机对比；脚本输出已存 `docs/runtime-baseline-1.4.0.json`（debug EXE SHA-256 `ad50455f…`）。后续每项优化按"改前基准→改后对比→快照哈希不变"验收，≥15% 可量化改进为 F-16R 目标（≥2 项）。
