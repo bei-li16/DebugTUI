@@ -251,9 +251,9 @@ impl Engine {
             if region.kind != MemoryKind::Mmio {
                 return Err("SVD writes require a declared MMIO region".into());
             }
-            if channel.is_empty() {
+            if channel.is_empty() && !matches!(bits, 8 | 16 | 32) {
                 return Err(
-                    "SVD MMIO needs a declared TCL channel with a single word writer".into(),
+                    "GDB-channel MMIO writers cover one aligned 8/16/32-bit word; declare a TCL channel for 64-bit words".into(),
                 );
             }
             if !matches!(bits, 8 | 16 | 32 | 64)
@@ -317,7 +317,14 @@ impl Engine {
                 plan,
                 little,
                 spec,
-                native_little: self.native_endian(channel, &bus_target)?,
+                // A GDB-channel write is a byte stream over the target's own
+                // memory order (the same order read_memory_dump reports for
+                // the empty channel), so the bus order is the logical order.
+                native_little: if channel.is_empty() {
+                    true
+                } else {
+                    self.native_endian(channel, &bus_target)?
+                },
             },
             payload => payload,
         };
@@ -362,6 +369,28 @@ impl Engine {
         little: bool,
         native_little: bool,
     ) -> Result<RawValue, String> {
+        // A GDB channel verifies through the same memory-dump byte order the
+        // write used; no TCL word transfer or endian translation applies.
+        if draft.region.channel.is_empty() {
+            let count = usize::from(bits / 8);
+            let read = self.read_memory_dump(&json!({
+                "address": format!("0x{:x}", draft.address),
+                "count": count,
+                "channel": "",
+                "context": draft.context
+            }))?;
+            let bytes: Vec<u8> = read["bytes"]
+                .as_array()
+                .ok_or("GDB MMIO readback lacks a byte array")?
+                .iter()
+                .map(|b| {
+                    b.as_u64()
+                        .and_then(|v| u8::try_from(v).ok())
+                        .ok_or_else(|| "Invalid byte".to_string())
+                })
+                .collect::<Result<_, _>>()?;
+            return RawValue::from_bytes(&bytes, bits, little);
+        }
         // 64-bit values use two 32-bit bus transactions (matching the read
         // side), never an unsupported AP width; the result is not atomic.
         let width = bits.min(32);
@@ -447,7 +476,10 @@ impl Engine {
                 {
                     return Err("SVD write metadata changed; preview again".into());
                 }
-                if self.native_endian(&draft.region.channel, &draft.bus_target)? != *native_little {
+                if !draft.region.channel.is_empty()
+                    && self.native_endian(&draft.region.channel, &draft.bus_target)?
+                        != *native_little
+                {
                     return Err("Bus target byte order changed".into());
                 }
                 let fresh = if plan.needs_fresh_read {
@@ -463,44 +495,54 @@ impl Engine {
                 let resolved = plan.resolve(fresh.as_ref())?;
                 result["command_value"] = json!(resolved.command);
                 result["verification_mask"] = json!(resolved.verification_mask);
-                let native = RawValue::from_bytes(
-                    &resolved.command.bytes(*little)?,
-                    resolved.command.bits,
-                    *native_little,
-                )?;
-                // A 64-bit word is sent as two native 32-bit transfers in
-                // address order, mirroring the read side; not atomic. The
-                // logical value is laid out once in the target's native byte
-                // order: little-endian buses stream the low word first,
-                // big-endian buses stream the high word first.
-                let command = if native.bits <= 32 {
+                // TCL channel: the word goes out as one native transfer,
+                // or two native 32-bit transfers for 64-bit words in
+                // address order (little-endian buses stream the low word
+                // first, big-endian buses the high word); not atomic. A GDB
+                // channel writes the logical byte string directly, matching
+                // read_memory_dump's byte order for the empty channel.
+                let command = if draft.region.channel.is_empty() {
+                    let bytes = resolved.command.bytes(*little)?;
                     format!(
-                        "{} write_memory 0x{:x} {} {{{}}}",
-                        word(&draft.bus_target),
+                        "-data-write-memory-bytes 0x{:x} {}",
                         draft.address,
-                        native.bits,
-                        native.hex
+                        bytes.iter().map(|b| format!("{b:02x}")).collect::<String>()
                     )
                 } else {
-                    let value = resolved.command.integer()?;
-                    let (lo, hi) = if *native_little {
-                        (
-                            (value & 0xffff_ffff) as u32,
-                            ((value >> 32) & 0xffff_ffff) as u32,
+                    let native = RawValue::from_bytes(
+                        &resolved.command.bytes(*little)?,
+                        resolved.command.bits,
+                        *native_little,
+                    )?;
+                    if native.bits <= 32 {
+                        format!(
+                            "{} write_memory 0x{:x} {} {{{}}}",
+                            word(&draft.bus_target),
+                            draft.address,
+                            native.bits,
+                            native.hex
                         )
                     } else {
-                        (
-                            ((value >> 32) & 0xffff_ffff) as u32,
-                            (value & 0xffff_ffff) as u32,
+                        let value = resolved.command.integer()?;
+                        let (lo, hi) = if *native_little {
+                            (
+                                (value & 0xffff_ffff) as u32,
+                                ((value >> 32) & 0xffff_ffff) as u32,
+                            )
+                        } else {
+                            (
+                                ((value >> 32) & 0xffff_ffff) as u32,
+                                (value & 0xffff_ffff) as u32,
+                            )
+                        };
+                        format!(
+                            "{} write_memory 0x{:x} 32 {{{} {}}}",
+                            word(&draft.bus_target),
+                            draft.address,
+                            lo,
+                            hi
                         )
-                    };
-                    format!(
-                        "{} write_memory 0x{:x} 32 {{{} {}}}",
-                        word(&draft.bus_target),
-                        draft.address,
-                        lo,
-                        hi
-                    )
+                    }
                 };
                 Ok((command, Some(resolved)))
             } else if let Payload::Ram(bytes) = &draft.payload {

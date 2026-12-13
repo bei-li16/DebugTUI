@@ -1582,3 +1582,67 @@ fn mmio_wide_64bit_writes_use_two_native_32bit_transfers_and_verify_as_one_word(
         worker.join().unwrap();
     }
 }
+
+#[test]
+fn mmio_gdb_channel_writes_declared_words_and_verifies_via_memory_dump() {
+    // F-09: an SVD MMIO register with no declared TCL channel writes through
+    // the GDB memory path (-data-write-memory-bytes) after the existing
+    // may-write-memory/MI-probe checks, and verifies with the same GDB
+    // memory-dump byte order the write used. W1C and reserved handling come
+    // from the shared SVD plan, so the GDB branch only changes the transport.
+    let (mut project, transcript) = fixture("mmio gdb channel", &[]);
+    project
+        .gdb
+        .env
+        .insert("DEBUGTUI_TEST_RAM".into(), "1".into());
+    project.program.svd =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/write-mmio.svd");
+    // MMIO region without a channel; the GDB branch supplies the transport.
+    project.writes = toml::from_str(
+        "[[regions]]\nid='peripherals'\nkind='mmio'\nstart='0x40000000'\nend='0x40000100'\nwidths=[8,16,32]\nlittle_endian=true\n[[svd_overrides]]\nregister='PORT.MIXED'\nreserved='preserve'\nread_only_write='ignored'\n",
+    )
+    .unwrap();
+    let engine = session::spawn(project);
+    ok(&engine, 1, "connect", json!({}));
+    let context = ok(&engine, 2, "registers_list", json!({}))["context"].clone();
+    let (success, draft, error) = {
+        engine
+            .send(Request::new(
+                3,
+                "write_preview",
+                json!({"target":{"kind":"peripheral","peripheral":"PORT","register":"MIXED","channel":""},"selection":{"kind":"field","name":"RW"},"context":context,"input":{"kind":"unsigned","text":"5"}}),
+            ))
+            .unwrap();
+        loop {
+            if let Event::Response {
+                id,
+                ok,
+                result,
+                error,
+                ..
+            } = engine.events.recv().unwrap()
+                && id == 3
+            {
+                break (ok, result, error);
+            }
+        }
+    };
+    assert!(success, "{error:?}");
+    assert_eq!(draft["channel"], "gdb");
+    let result = ok(&engine, 4, "write_apply", json!({"draft":draft["draft"]}));
+    assert_eq!(result["outcome"], "verified", "{result}");
+    assert_eq!(result["command_value"]["hex"], "0xaa000005");
+    // The transport is the GDB memory writer, not a TCL word writer.
+    let written: Vec<String> = fs::read_to_string(&transcript)
+        .unwrap()
+        .lines()
+        .filter(|l| l.starts_with("-data-write-memory-bytes "))
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(
+        written,
+        ["-data-write-memory-bytes 0x40000000 050000aa"],
+        "the GDB channel writes the logical little-endian byte string"
+    );
+    ok(&engine, 5, "quit", json!({}));
+}
