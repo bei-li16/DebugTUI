@@ -415,6 +415,10 @@ GDB writer 的依据为 [GDB 14 MI 实现](https://gnu.googlesource.com/binutils
 
 2026-10-04 Memory 面板回归：230 项单元测试和 5 项本地集成测试通过，2 项既有测试 ignored；严格 Clippy 通过。新增 TCP 夹具验证明确核心路由、64 位地址、地址顺序及拒绝无效范围／上下文；MI 管道夹具验证多块连续内存响应、读取中 RUNNING 通知，以及 Scope All 下仅读取当前核并拒绝另一核的旧上下文。界面测试覆盖窄窗口、草稿取消、逐芯片／核心设置、单个在途读取、各类迟到响应失效和失败不重试／不回退。功能覆盖矩阵已关联目录与跨面板通道软件证据。未连接板卡，未升版、安装或发布。
 
+### F-07/F-08/F-09 交付（2026-12-13，提交 c00fa92 / e9cdfc0）
+
+M4 浮点 writer（d0-d15/FPSCR 目录声明 + S 别名待硬件具名记录）、64 位 MMIO 双 32 位传输写入（BE/LE 模型对齐）、GDB 通道 MMIO writer（8/16/32 位，-data-write-memory-bytes 传输 + 同字节序回读验证）。全量回归 **917 通过 / 0 失败 / 3 既有 ignored**（F-00 基线 914 + 3 项新测试，零退化）；Clippy `-D warnings`、`cargo fmt --check`、`--demo` 快照哈希 `d5eae0c9…` 全部通过。硬件 case 维持 SKIPPED。
+
 ### F-16R 基准（2026-12-12，同文档基线轮次）
 
 `scripts/measure-runtime.ps1` 建立可重复基准：`--snapshot` 渲染（~160/96/102 ms，峰值 WS ~6-12 MiB）与 headless JSONL 回放（connect/refresh/download/disconnect/reconnect/quit，mock-gdb fixture，wall ~324-343 ms、CPU ~0.03-0.13 s、峰值 WS 13.8-13.9 MiB）。数字为机器相对值，仅同机对比；脚本输出已存 `docs/runtime-baseline-1.4.0.json`（debug EXE SHA-256 `ad50455f…`）。后续每项优化按"改前基准→改后对比→快照哈希不变"验收，≥15% 可量化改进为 F-16R 目标（≥2 项）。
