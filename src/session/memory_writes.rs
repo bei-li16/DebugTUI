@@ -256,11 +256,11 @@ impl Engine {
                     "SVD MMIO needs a declared TCL channel with a single word writer".into(),
                 );
             }
-            if !matches!(bits, 8 | 16 | 32)
+            if !matches!(bits, 8 | 16 | 32 | 64)
                 || !region.widths.contains(&bits)
                 || !address.is_multiple_of(u64::from(bits / 8))
             {
-                return Err("MMIO writer requires one declared aligned 8/16/32-bit word".into());
+                return Err("MMIO writer requires one declared aligned 8/16/32/64-bit word".into());
             }
             let little = region
                 .little_endian
@@ -362,21 +362,42 @@ impl Engine {
         little: bool,
         native_little: bool,
     ) -> Result<RawValue, String> {
+        // 64-bit values use two 32-bit bus transactions (matching the read
+        // side), never an unsupported AP width; the result is not atomic.
+        let width = bits.min(32);
+        let count = usize::from(bits / width);
         let response = self.write_tcl(
             &draft.region.channel,
             &format!(
-                "{} read_memory 0x{:x} {bits} 1",
+                "{} read_memory 0x{:x} {width} {count}",
                 word(&draft.bus_target),
                 draft.address
             ),
             false,
         )?;
         let tokens: Vec<_> = response.split_whitespace().collect();
-        if tokens.len() != 1 {
-            return Err("MMIO response must contain exactly one word".into());
+        if tokens.len() != count {
+            return Err("MMIO response must contain exactly one word per access".into());
         }
-        let native = RawValue::parse(tokens[0], bits)?;
-        RawValue::from_bytes(&native.bytes(native_little)?, bits, little)
+        if count == 1 {
+            let native = RawValue::parse(tokens[0], bits)?;
+            return RawValue::from_bytes(&native.bytes(native_little)?, bits, little);
+        }
+        // Two native 32-bit words in address order (the inverse of the
+        // write-side split): little-endian buses stream the low word first,
+        // big-endian buses stream the high word first. Reassembly yields the
+        // logical value directly, matching the write-side split source.
+        let words: Result<Vec<u64>, String> = tokens
+            .iter()
+            .map(|t| Ok(RawValue::parse(t, 32)?.integer()? as u64))
+            .collect();
+        let words = words?;
+        let value = if native_little {
+            words[0] | (words[1] << 32)
+        } else {
+            (words[0] << 32) | words[1]
+        };
+        RawValue::from_integer(u128::from(value), bits)
     }
     pub(super) fn apply_memory_write(&mut self, token: &str) -> Result<Json, String> {
         let draft = self
@@ -447,16 +468,41 @@ impl Engine {
                     resolved.command.bits,
                     *native_little,
                 )?;
-                Ok((
+                // A 64-bit word is sent as two native 32-bit transfers in
+                // address order, mirroring the read side; not atomic. The
+                // logical value is laid out once in the target's native byte
+                // order: little-endian buses stream the low word first,
+                // big-endian buses stream the high word first.
+                let command = if native.bits <= 32 {
                     format!(
                         "{} write_memory 0x{:x} {} {{{}}}",
                         word(&draft.bus_target),
                         draft.address,
                         native.bits,
                         native.hex
-                    ),
-                    Some(resolved),
-                ))
+                    )
+                } else {
+                    let value = resolved.command.integer()?;
+                    let (lo, hi) = if *native_little {
+                        (
+                            (value & 0xffff_ffff) as u32,
+                            ((value >> 32) & 0xffff_ffff) as u32,
+                        )
+                    } else {
+                        (
+                            ((value >> 32) & 0xffff_ffff) as u32,
+                            (value & 0xffff_ffff) as u32,
+                        )
+                    };
+                    format!(
+                        "{} write_memory 0x{:x} 32 {{{} {}}}",
+                        word(&draft.bus_target),
+                        draft.address,
+                        lo,
+                        hi
+                    )
+                };
+                Ok((command, Some(resolved)))
             } else if let Payload::Ram(bytes) = &draft.payload {
                 result["bytes"] = json!(bytes);
                 let command = if draft.region.channel.is_empty() {

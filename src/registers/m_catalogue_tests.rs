@@ -1,4 +1,5 @@
 use super::*;
+use crate::registers::Writer;
 
 #[test]
 fn m4_debug_instances_follow_observed_capacity_enable_and_read_effects() {
@@ -132,7 +133,21 @@ fn m4_debug_instances_follow_observed_capacity_enable_and_read_effects() {
                 .is_none()
         );
     }
-    for id in ["d0", "s0", "fpscr"] {
+    // F-07 (v1.4.0): the FP storage view (d0-d15) and FPSCR now declare
+    // gdb_integer writers; the S aliases have no independent GDB name in this
+    // delivery and stay read-only pending the real register-name recording.
+    for id in ["d0", "d15", "fpscr"] {
+        let register = catalogue.register(id).unwrap();
+        assert!(
+            matches!(register.writer, Some(Writer::GdbInteger { ref name }) if name == id),
+            "{id} must declare its gdb_integer writer"
+        );
+        assert!(
+            register.write.is_some(),
+            "{id} must declare write semantics"
+        );
+    }
+    for id in ["s0", "s15"] {
         let register = catalogue.register(id).unwrap();
         assert!(register.writer.is_none() && register.write.is_none());
     }

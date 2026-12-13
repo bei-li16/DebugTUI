@@ -724,6 +724,7 @@ fn bus_fixture(
             .set_read_timeout(Some(Duration::from_secs(5)))
             .unwrap();
         let mut storage = 0xaa112201u32;
+        let mut wide = 0x0011_2233_4455_6677u64;
         let mut ram = vec![0xaau8; 4098];
         let mut written = false;
         let mut endian_queries = 0;
@@ -767,6 +768,16 @@ fn bus_fixture(
                         .map(u8::to_string)
                         .collect::<Vec<_>>()
                         .join(" ")
+                } else if command == "\"ap\" read_memory 0x40000010 32 2" {
+                    // WIDE (64-bit) readback: two native 32-bit words in
+                    // address order, each in the bus's native byte order.
+                    let lo = wide as u32;
+                    let hi = (wide >> 32) as u32;
+                    if big {
+                        format!("0x{:x} 0x{:x}", hi, lo)
+                    } else {
+                        format!("0x{:x} 0x{:x}", lo, hi)
+                    }
                 } else {
                     assert!(command == "\"ap\" read_memory 0x40000000 32 1");
                     if failure == "verify-error" && written {
@@ -787,6 +798,23 @@ fn bus_fixture(
                         .map(|w| w.trim_matches(['{', '}']).parse::<u8>().unwrap())
                         .collect::<Vec<_>>();
                     ram[start..start + values.len()].copy_from_slice(&values);
+                    String::new()
+                } else if words[2] == "0x40000010" && words[3] == "32" {
+                    assert_eq!(words.len(), 6);
+                    fn strip(w: &str) -> &str {
+                        w.trim_matches(['{', '}']).trim_start_matches("0x")
+                    }
+                    // The command words are decimal u32 transfers (u32::to_string).
+                    // Word0 arrives first in address order; on a
+                    // big-endian bus the high word streams first.
+                    let word0 = strip(words[4]).parse::<u32>().unwrap();
+                    let word1 = strip(words[5]).parse::<u32>().unwrap();
+                    wide = if big {
+                        (u64::from(word0) << 32) | u64::from(word1)
+                    } else {
+                        u64::from(word0) | (u64::from(word1) << 32)
+                    };
+                    written = true;
                     String::new()
                 } else {
                     assert_eq!(words[3], "32");
@@ -960,15 +988,17 @@ fn tcl_ram_bulk_write_verifies_4096_bytes_and_keeps_address_order_and_sentinels(
     worker.join().unwrap();
 }
 #[test]
-fn mmio_rejects_unknown_reserved_ro_effect_wide_writer_and_physical_running_cpu() {
+fn mmio_rejects_unknown_reserved_ro_effect_and_physical_running_cpu() {
     let (mut project, commands, worker) = bus_fixture("mmio refused", false, "");
     project.writes.svd_overrides.clear();
     let engine = session::spawn(project);
     ok(&engine, 1, "connect", json!({}));
+    // F-08 made the declared 64-bit WIDE register writable (covered by
+    // mmio_wide_64bit_writes...); only unknown/reserved/RO metadata is
+    // rejected here.
     for (register, selection) in [
         ("MIXED", json!({"kind":"field","name":"RW"})),
         ("MIXED", json!({"kind":"field","name":"RO"})),
-        ("WIDE", json!({"kind":"register"})),
     ] {
         let (success, _, error) = bus_preview(&engine, 2, register, selection, "5");
         assert!(!success, "{register}: {error:?}");
@@ -1355,4 +1385,200 @@ fn deferred_ram_board_case_runs_actual_binary_on_software_fixture_and_restores_r
             "-data-write-memory-bytes 0x100000004 aaaaaaaa"
         ]
     );
+}
+
+#[test]
+fn m4_floating_point_gdb_writers_cover_d_and_fpscr_and_reject_s_alias() {
+    // F-07: the cortex-m4 catalogue declares gdb_integer writers for the FP
+    // storage view (d0-d15, 64-bit) and fpscr (32-bit). S views are aliases
+    // without an independent GDB name and stay read-only in this delivery;
+    // recording the real -data-list-register-names set happens on hardware
+    // (F-12), so this software test pins the mock fixture's named set.
+    let (mut project, transcript) = fixture("m4 fp writers", &[]);
+    project.gdb.env.insert(
+        "DEBUGTUI_TEST_REGISTERS".into(),
+        json!(["", "r0", "d0", "d15", "fpscr"]).to_string(),
+    );
+    project.registers.cpu = "cortex-m4".into();
+    project.registers.component_owners.insert(
+        "ppb".into(),
+        std::collections::BTreeMap::from([(
+            "core:default".into(),
+            debugtui::registers::Component {
+                base: 0,
+                channel: String::new(),
+                little_endian: true,
+            },
+        )]),
+    );
+    // The FP entries are gated on observed MVFR0.SIMDReg, and M-profile ID
+    // probes must first establish the CPU model via SCB.CPUID. The real F429
+    // target supplies both through the register probe; the software fixture
+    // seeds the PPB bytes so the same observation path runs end to end
+    // (CPUID 0x410FC240 = cortex-m4; MVFR0 0x00000021 = SIMDReg 1, FPSP 2).
+    project
+        .gdb
+        .env
+        .insert("DEBUGTUI_TEST_RAM".into(), "1".into());
+    project.gdb.env.insert(
+        "DEBUGTUI_TEST_MEMORY_VALUES".into(),
+        json!({
+            "0xe000ed00":64,"0xe000ed01":194,"0xe000ed02":15,"0xe000ed03":65,
+            "0xe000ef40":33,"0xe000ef41":0,"0xe000ef42":0,"0xe000ef43":0
+        })
+        .to_string(),
+    );
+    let engine = session::spawn(project);
+    ok(&engine, 1, "connect", json!({}));
+    // CPUID establishes the adapted M4 model; MVFR0 then seeds the SIMDReg
+    // field observation the FP entries gate on. One batch reads both.
+    let seeded = ok(
+        &engine,
+        2,
+        "registers_read",
+        json!({"ids":["scb.cpuid","fpu.mvfr0"],"manual":true}),
+    );
+    assert_eq!(seeded["samples"].as_array().map(Vec::len), Some(2));
+    for sample in seeded["samples"].as_array().unwrap() {
+        assert_eq!(
+            sample["state"],
+            "valid",
+            "id probe read failed: {}",
+            serde_json::to_string(sample).unwrap_or_default()
+        );
+    }
+    assert_eq!(
+        seeded["samples"][0]["state"],
+        "valid",
+        "mvfr0 read failed: {}",
+        serde_json::to_string(&seeded["samples"][0]).unwrap_or_default()
+    );
+    // Each apply invalidates drafts, samples and the generation, so every
+    // preview refreshes the context AND re-seeds the MVFR0 observation the
+    // FP presence gates on (the write may have changed any storage).
+    let preview = |id: u64, register: &str, text: &str| {
+        let seeded = ok(
+            &engine,
+            id,
+            "registers_read",
+            json!({"ids":["scb.cpuid","fpu.mvfr0"],"manual":true}),
+        );
+        for sample in seeded["samples"].as_array().unwrap() {
+            assert_eq!(
+                sample["state"], "valid",
+                "post-write ID probe re-read failed"
+            );
+        }
+        let listed = ok(&engine, id + 1, "registers_list", json!({}));
+        ok(
+            &engine,
+            id + 2,
+            "write_preview",
+            json!({"target":{"kind":"register","id":register},"context":listed["context"],"selection":{"kind":"register"},"input":{"kind":"unsigned","text":text}}),
+        )
+    };
+    // Each apply invalidates every outstanding draft (written views are
+    // re-proven), so previews are issued one at a time.
+    let apply =
+        |id: u64, draft: &Value| ok(&engine, id, "write_apply", json!({"draft":draft["draft"]}));
+    let d0 = preview(3, "d0", "0x1122334455667788");
+    assert_eq!(d0["plan"]["value"]["hex"], "0x1122334455667788");
+    assert_eq!(apply(5, &d0)["outcome"], "verified");
+    let d15 = preview(6, "d15", "18446744073709551615");
+    assert_eq!(d15["plan"]["value"]["hex"], "0xffffffffffffffff");
+    assert_eq!(apply(8, &d15)["outcome"], "verified");
+    let fpscr = preview(9, "fpscr", "0x07000000");
+    assert_eq!(fpscr["plan"]["value"]["hex"], "0x07000000");
+    assert_eq!(apply(11, &fpscr)["outcome"], "verified");
+    // The S alias has no independent GDB name in this delivery; it must be
+    // rejected with the catalogue's declared-writer reason, not fall back.
+    // (Re-seed the ID probes first: the last apply invalidated the samples.)
+    let (success, _, error) = {
+        engine
+            .send(Request::new(
+                12,
+                "write_preview",
+                json!({"target":{"kind":"register","id":"s0"},"context":preview(14, "d0", "0").get("context").cloned().unwrap_or_else(|| ok(&engine, 15, "registers_list", json!({}))["context"].clone()),"selection":{"kind":"register"},"input":{"kind":"unsigned","text":"1.0"}}),
+            ))
+            .unwrap();
+        loop {
+            if let Event::Response {
+                id,
+                ok,
+                result,
+                error,
+                ..
+            } = engine.events.recv().unwrap()
+                && id == 12
+            {
+                break (ok, result, error);
+            }
+        }
+    };
+    assert!(
+        !success,
+        "S aliases must not be writable without a named GDB register"
+    );
+    let rejection = error.unwrap();
+    assert!(
+        rejection.contains("No independent writer") || rejection.contains("Alias"),
+        "the rejection must come from the missing writer declaration: {rejection}"
+    );
+    assert_eq!(
+        writes(&transcript),
+        [
+            "-data-write-register-values x 2 0x1122334455667788",
+            "-data-write-register-values x 3 0xffffffffffffffff",
+            "-data-write-register-values x 4 0x07000000",
+        ]
+    );
+    ok(&engine, 10, "quit", json!({}));
+}
+
+#[test]
+fn mmio_wide_64bit_writes_use_two_native_32bit_transfers_and_verify_as_one_word() {
+    // F-08: a declared 64-bit SVD MMIO write is applied as two 32-bit bus
+    // transactions in address order (atomic=false), then verified by one
+    // two-transfer read reassembled into the logical 64-bit value.
+    for big in [false, true] {
+        let (project, commands, worker) = bus_fixture(&format!("mmio wide {big}"), big, "");
+        let engine = session::spawn(project);
+        ok(&engine, 1, "connect", json!({}));
+        let (success, draft, error) = bus_preview(
+            &engine,
+            2,
+            "WIDE",
+            json!({"kind":"register"}),
+            "0x8877665544332211",
+        );
+        assert!(success, "{error:?}");
+        let result = ok(&engine, 4, "write_apply", json!({"draft":draft["draft"]}));
+        assert_eq!(result["outcome"], "verified", "{result}");
+        assert_eq!(result["command_value"]["hex"], "0x8877665544332211");
+        assert_eq!(result["observed"]["hex"], "0x8877665544332211");
+        assert_eq!(result["atomic"], false);
+        let writes: Vec<_> = commands
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|c| c.contains("write_memory"))
+            .cloned()
+            .collect();
+        assert_eq!(
+            writes,
+            [if big {
+                // Big-endian bus: high word streams first.
+                // 0x88776655, 0x44332211.
+                "\"ap\" write_memory 0x40000010 32 {2289526357 1144201745}".to_string()
+            } else {
+                // Little-endian bus: low word streams first.
+                // 0x44332211, 0x88776655.
+                "\"ap\" write_memory 0x40000010 32 {1144201745 2289526357}".to_string()
+            }],
+            "the 64-bit word must be two native 32-bit halves in address order"
+        );
+        ok(&engine, 5, "quit", json!({}));
+        drop(engine);
+        worker.join().unwrap();
+    }
 }

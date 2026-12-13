@@ -24,6 +24,9 @@ const variables = process.env.DEBUGTUI_TEST_WATCH_RESOLVE ? require('./mock-watc
 const memory = new Map();
 const memoryBase = BigInt(process.env.DEBUGTUI_TEST_RAM_BASE || '0x20000000');
 for (let i = 0; i < 4098; i++) memory.set(memoryBase + BigInt(i), 0xaa);
+// Optional address->byte map for MMIO/PPB reads outside the RAM window
+// (e.g. MVFR0 at 0xE000EF40). Keys are decimal or 0x address strings.
+for (const [address, byte] of Object.entries(JSON.parse(process.env.DEBUGTUI_TEST_MEMORY_VALUES || '{}'))) memory.set(BigInt(address), Number(byte));
 variables?.initialize(memory);
 const frame = () => {
   if (process.env.DEBUGTUI_TEST_IMAGE_FRAME_FILE) {
@@ -103,9 +106,9 @@ readline.createInterface({ input: process.stdin }).on('line', input => {
   }
   if (cmd.startsWith('-data-read-memory-bytes ') && process.env.DEBUGTUI_TEST_RAM) {
     if (memoryWritten && process.env.DEBUGTUI_TEST_MEMORY_VERIFY_ERROR) return send(`${token}^error,msg="Memory readback unavailable"`);
-    const read=/^-data-read-memory-bytes "(0x[0-9a-f]+)" (\d+)$/.exec(cmd);
+    const read=/^-data-read-memory-bytes ("?)(0x[0-9a-f]+)\1 (\d+)$/.exec(cmd);
     if (!read) return send(`${token}^error,msg="Invalid fixture memory read"`);
-    const base=BigInt(read[1]), count=Number(read[2]);
+    const base=BigInt(read[2]), count=Number(read[3]);
     if (!count || count>4096) return send(`${token}^error,msg="Invalid fixture byte count"`);
     const contents=Array.from({length:count},(_,i)=>(memory.get(base+BigInt(i)) ?? 0xaa).toString(16).padStart(2,'0')).join('');
     return done(`memory=[{begin="0x${base.toString(16)}",offset="0x0",end="0x${(base+BigInt(count)).toString(16)}",contents="${contents}"}]`);

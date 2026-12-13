@@ -156,6 +156,8 @@ bits = 64
 access = "rw"
 description = "Floating-point storage view; aliases use the same source sample. Availability depends on the implemented extension."
 reader = { kind = "gdb", name = "d0" }
+writer = { kind = "gdb_integer", name = "d0" }
+write = { bits = 64, access = "read_write", effect = "modify", constraint = { kind = "none" }, read_side_effect = false, fields = [], reserved = "unknown", read_only_write = "unknown", verification = { kind = "modified" } }
 conditions = [{ fact = "vfp.d_registers", min = 1 }]
 present_if = { reg = "fpu.mvfr0", field = "SIMDReg", op = "eq", value = 1 }
 
@@ -167,6 +169,8 @@ bits = 64
 access = "rw"
 description = "Floating-point storage view; aliases use the same source sample. Availability depends on the implemented extension."
 reader = { kind = "gdb", name = "d1" }
+writer = { kind = "gdb_integer", name = "d1" }
+write = { bits = 64, access = "read_write", effect = "modify", constraint = { kind = "none" }, read_side_effect = false, fields = [], reserved = "unknown", read_only_write = "unknown", verification = { kind = "modified" } }
 conditions = [{ fact = "vfp.d_registers", min = 2 }]
 present_if = { reg = "fpu.mvfr0", field = "SIMDReg", op = "eq", value = 1 }
 
@@ -178,6 +182,8 @@ bits = 64
 access = "rw"
 description = "Floating-point storage view; aliases use the same source sample. Availability depends on the implemented extension."
 reader = { kind = "gdb", name = "d2" }
+writer = { kind = "gdb_integer", name = "d2" }
+write = { bits = 64, access = "read_write", effect = "modify", constraint = { kind = "none" }, read_side_effect = false, fields = [], reserved = "unknown", read_only_write = "unknown", verification = { kind = "modified" } }
 conditions = [{ fact = "vfp.d_registers", min = 3 }]
 present_if = { reg = "fpu.mvfr0", field = "SIMDReg", op = "eq", value = 1 }
 
@@ -189,6 +195,8 @@ bits = 64
 access = "rw"
 description = "Floating-point storage view; aliases use the same source sample. Availability depends on the implemented extension."
 reader = { kind = "gdb", name = "d3" }
+writer = { kind = "gdb_integer", name = "d3" }
+write = { bits = 64, access = "read_write", effect = "modify", constraint = { kind = "none" }, read_side_effect = false, fields = [], reserved = "unknown", read_only_write = "unknown", verification = { kind = "modified" } }
 conditions = [{ fact = "vfp.d_registers", min = 4 }]
 present_if = { reg = "fpu.mvfr0", field = "SIMDReg", op = "eq", value = 1 }
 
@@ -200,6 +208,8 @@ bits = 64
 access = "rw"
 description = "Floating-point storage view; aliases use the same source sample. Availability depends on the implemented extension."
 reader = { kind = "gdb", name = "d4" }
+writer = { kind = "gdb_integer", name = "d4" }
+write = { bits = 64, access = "read_write", effect = "modify", constraint = { kind = "none" }, read_side_effect = false, fields = [], reserved = "unknown", read_only_write = "unknown", verification = { kind = "modified" } }
 conditions = [{ fact = "vfp.d_registers", min = 5 }]
 present_if = { reg = "fpu.mvfr0", field = "SIMDReg", op = "eq", value = 1 }
 
@@ -211,6 +221,8 @@ bits = 64
 access = "rw"
 description = "Floating-point storage view; aliases use the same source sample. Availability depends on the implemented extension."
 reader = { kind = "gdb", name = "d5" }
+writer = { kind = "gdb_integer", name = "d5" }
+write = { bits = 64, access = "read_write", effect = "modify", constraint = { kind = "none" }, read_side_effect = false, fields = [], reserved = "unknown", read_only_write = "unknown", verification = { kind = "modified" } }
 conditions = [{ fact = "vfp.d_registers", min = 6 }]
 present_if = { reg = "fpu.mvfr0", field = "SIMDReg", op = "eq", value = 1 }
 
@@ -222,6 +234,8 @@ bits = 64
 access = "rw"
 description = "Floating-point storage view; aliases use the same source sample. Availability depends on the implemented extension."
 reader = { kind = "gdb", name = "d6" }
+writer = { kind = "gdb_integer", name = "d6" }
+write = { bits = 64, access = "read_write", effect = "modify", constraint = { kind = "none" }, read_side_effect = false, fields = [], reserved = "unknown", read_only_write = "unknown", verification = { kind = "modified" } }
 conditions = [{ fact = "vfp.d_registers", min = 7 }]
 present_if = { reg = "fpu.mvfr0", field = "SIMDReg", op = "eq", value = 1 }
 
@@ -233,6 +247,8 @@ bits = 64
 access = "rw"
 description = "Floating-point storage view; aliases use the same source sample. Availability depends on the implemented extension."
 reader = { kind = "gdb", name = "d7" }
+writer = { kind = "gdb_integer", name = "d7" }
+write = { bits = 64, access = "read_write", effect = "modify", constraint = { kind = "none" }, read_side_effect = false, fields = [], reserved = "unknown", read_only_write = "unknown", verification = { kind = "modified" } }
 conditions = [{ fact = "vfp.d_registers", min = 8 }]
 present_if = { reg = "fpu.mvfr0", field = "SIMDReg", op = "eq", value = 1 }
 
@@ -244,6 +260,8 @@ bits = 64
 access = "rw"
 description = "Floating-point storage view; aliases use the same source sample. Availability depends on the implemented extension."
 reader = { kind = "gdb", name = "d8" }
+writer = { kind = "gdb_integer", name = "d8" }
+write = { bits = 64, access = "read_write", effect = "modify", constraint = { kind = "none" }, read_side_effect = false, fields = [], reserved = "unknown", read_only_write = "unknown", verification = { kind = "modified" } }
 conditions = [{ fact = "vfp.d_registers", min = 9 }]
 present_if = { reg = "fpu.mvfr0", field = "SIMDReg", op = "eq", value = 1 }
 
@@ -255,6 +273,8 @@ bits = 64
 access = "rw"
 description = "Floating-point storage view; aliases use the same source sample. Availability depends on the implemented extension."
 reader = { kind = "gdb", name = "d9" }
+writer = { kind = "gdb_integer", name = "d9" }
+write = { bits = 64, access = "read_write", effect = "modify", constraint = { kind = "none" }, read_side_effect = false, fields = [], reserved = "unknown", read_only_write = "unknown", verification = { kind = "modified" } }
 conditions = [{ fact = "vfp.d_registers", min = 10 }]
 present_if = { reg = "fpu.mvfr0", field = "SIMDReg", op = "eq", value = 1 }
 
@@ -266,6 +286,8 @@ bits = 64
 access = "rw"
 description = "Floating-point storage view; aliases use the same source sample. Availability depends on the implemented extension."
 reader = { kind = "gdb", name = "d10" }
+writer = { kind = "gdb_integer", name = "d10" }
+write = { bits = 64, access = "read_write", effect = "modify", constraint = { kind = "none" }, read_side_effect = false, fields = [], reserved = "unknown", read_only_write = "unknown", verification = { kind = "modified" } }
 conditions = [{ fact = "vfp.d_registers", min = 11 }]
 present_if = { reg = "fpu.mvfr0", field = "SIMDReg", op = "eq", value = 1 }
 
@@ -277,6 +299,8 @@ bits = 64
 access = "rw"
 description = "Floating-point storage view; aliases use the same source sample. Availability depends on the implemented extension."
 reader = { kind = "gdb", name = "d11" }
+writer = { kind = "gdb_integer", name = "d11" }
+write = { bits = 64, access = "read_write", effect = "modify", constraint = { kind = "none" }, read_side_effect = false, fields = [], reserved = "unknown", read_only_write = "unknown", verification = { kind = "modified" } }
 conditions = [{ fact = "vfp.d_registers", min = 12 }]
 present_if = { reg = "fpu.mvfr0", field = "SIMDReg", op = "eq", value = 1 }
 
@@ -288,6 +312,8 @@ bits = 64
 access = "rw"
 description = "Floating-point storage view; aliases use the same source sample. Availability depends on the implemented extension."
 reader = { kind = "gdb", name = "d12" }
+writer = { kind = "gdb_integer", name = "d12" }
+write = { bits = 64, access = "read_write", effect = "modify", constraint = { kind = "none" }, read_side_effect = false, fields = [], reserved = "unknown", read_only_write = "unknown", verification = { kind = "modified" } }
 conditions = [{ fact = "vfp.d_registers", min = 13 }]
 present_if = { reg = "fpu.mvfr0", field = "SIMDReg", op = "eq", value = 1 }
 
@@ -299,6 +325,8 @@ bits = 64
 access = "rw"
 description = "Floating-point storage view; aliases use the same source sample. Availability depends on the implemented extension."
 reader = { kind = "gdb", name = "d13" }
+writer = { kind = "gdb_integer", name = "d13" }
+write = { bits = 64, access = "read_write", effect = "modify", constraint = { kind = "none" }, read_side_effect = false, fields = [], reserved = "unknown", read_only_write = "unknown", verification = { kind = "modified" } }
 conditions = [{ fact = "vfp.d_registers", min = 14 }]
 present_if = { reg = "fpu.mvfr0", field = "SIMDReg", op = "eq", value = 1 }
 
@@ -310,6 +338,8 @@ bits = 64
 access = "rw"
 description = "Floating-point storage view; aliases use the same source sample. Availability depends on the implemented extension."
 reader = { kind = "gdb", name = "d14" }
+writer = { kind = "gdb_integer", name = "d14" }
+write = { bits = 64, access = "read_write", effect = "modify", constraint = { kind = "none" }, read_side_effect = false, fields = [], reserved = "unknown", read_only_write = "unknown", verification = { kind = "modified" } }
 conditions = [{ fact = "vfp.d_registers", min = 15 }]
 present_if = { reg = "fpu.mvfr0", field = "SIMDReg", op = "eq", value = 1 }
 
@@ -321,6 +351,8 @@ bits = 64
 access = "rw"
 description = "Floating-point storage view; aliases use the same source sample. Availability depends on the implemented extension."
 reader = { kind = "gdb", name = "d15" }
+writer = { kind = "gdb_integer", name = "d15" }
+write = { bits = 64, access = "read_write", effect = "modify", constraint = { kind = "none" }, read_side_effect = false, fields = [], reserved = "unknown", read_only_write = "unknown", verification = { kind = "modified" } }
 conditions = [{ fact = "vfp.d_registers", min = 16 }]
 present_if = { reg = "fpu.mvfr0", field = "SIMDReg", op = "eq", value = 1 }
 
@@ -684,6 +716,8 @@ bits = 32
 access = "rw"
 description = "Floating-point status, exceptions and control."
 reader = { kind = "gdb", name = "fpscr" }
+writer = { kind = "gdb_integer", name = "fpscr" }
+write = { bits = 32, access = "read_write", effect = "modify", constraint = { kind = "none" }, read_side_effect = false, fields = [], reserved = "unknown", read_only_write = "unknown", verification = { kind = "modified" } }
 conditions = [{ fact = "vfp.present", min = 1 }]
 present_if = { reg = "fpu.mvfr0", field = "SIMDReg", op = "eq", value = 1 }
 
