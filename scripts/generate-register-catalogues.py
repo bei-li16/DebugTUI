@@ -75,9 +75,16 @@ def generate(cpu, m_profile=False, root=ROOT):
             lines.append(f'confidence = {q(core["confidence"])}')
             if core['reset'] is not None:
                 lines.append(f'reset = {core["reset"]}')
-        if group == "core" and kind == "gdb" and not fields and (id in ("sp", "lr", "pc") or id.startswith("r") and id[1:].isdigit()):
+        def gdb_integer_writer(width):
             lines.append(f'writer = {{ kind = "gdb_integer", name = {q(id)} }}')
-            lines.append('write = { bits = 32, access = "read_write", effect = "modify", constraint = { kind = "none" }, read_side_effect = false, fields = [], reserved = "unknown", read_only_write = "unknown", verification = { kind = "modified" } }')
+            lines.append(f'write = {{ bits = {width}, access = "read_write", effect = "modify", constraint = {{ kind = "none" }}, read_side_effect = false, fields = [], reserved = "unknown", read_only_write = "unknown", verification = {{ kind = "modified" }} }}')
+        if group == "core" and kind == "gdb" and not fields and (id in ("sp", "lr", "pc") or id.startswith("r") and id[1:].isdigit()):
+            gdb_integer_writer(32)
+        elif m_profile and group == "vfp" and kind == "gdb" and (id == "fpscr" or id.startswith("d") and id[1:].isdigit()):
+            # F-07: the M-profile FP storage view (d0-d15) and FPSCR expose
+            # GDB-named registers; declare the gdb_integer writer for them.
+            # S aliases have no independent GDB name and stay read-only.
+            gdb_integer_writer(64 if id.startswith("d") else 32)
         elif not m_profile and group in ("single", "double", "quad"):
             lines.append(f'writer = {{ kind = "vfp", name = {q(id)} }}')
             lines.append(f'write = {{ bits = {bits}, access = "read_write", effect = "modify", constraint = {{ kind = "none" }}, read_side_effect = false, fields = [], reserved = "unknown", read_only_write = "unknown", verification = {{ kind = "modified" }} }}')

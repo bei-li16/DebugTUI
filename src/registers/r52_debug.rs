@@ -7,7 +7,7 @@ pub fn current_el(midr: u128, dscr: u128) -> Option<u8> {
     let el = ((dscr >> 8) & 3) as u8;
     (midr <= u128::from(u32::MAX)
         && dscr <= u128::from(u32::MAX)
-        && midr & 0xff0ffff0 == 0x410fd130
+        && super::r52_identity::is_adapted_r52(midr)
         && el <= 2
         && dscr & 0x1c0000c0 == 0
         && dscr & (1 << 24) != 0

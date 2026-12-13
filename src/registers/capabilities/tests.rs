@@ -55,7 +55,18 @@ fn identity_decodes_actual_midr_and_keeps_other_parts_unknown() {
         (identity.implementer, identity.architecture, identity.part),
         (0x41, 15, 0xd13)
     );
-    for raw in [0x411fd164, 0x421fd134, 0x411ed134] {
+    // 0xd16 is the Cortex-R52+ family member: recognized as a model label
+    // since F-04, while every capability gate still requires the audited
+    // original R52 until the R52+ TRM audit opens chip-specific values.
+    assert_eq!(
+        probe(&[("midr", 0x411fd164)])
+            .identity
+            .unwrap()
+            .model
+            .as_deref(),
+        Some("Cortex-R52+")
+    );
+    for raw in [0x421fd134, 0x411ed134] {
         assert!(probe(&[("midr", raw)]).identity.unwrap().model.is_none());
     }
 }
@@ -70,7 +81,16 @@ fn unadapted_or_unreadable_cpu_identity_cannot_enable_optional_capabilities() {
             ("icc_ctlr", 0x400),
             ("id_pfr1", 0x10111001),
         ]);
-        assert!(p.identity.as_ref().unwrap().model.is_none());
+        // R52+ is labeled but not authorized: optional capability decoding
+        // stays unknown until its TRM audit opens the specific values.
+        let model = p.identity.as_ref().unwrap().model.as_deref();
+        assert!(model.is_none() || model == Some("Cortex-R52+"));
+        assert!(
+            p.identity
+                .as_ref()
+                .and_then(|i| i.model.as_deref())
+                .is_none_or(|m| m != "Cortex-R52")
+        );
         assert_eq!(p.facts.len(), 1);
         assert_eq!(p.facts["cpu.mode"].value, 0x1a);
         assert!(p.notes.iter().any(|n| n.contains("not an adapted")));

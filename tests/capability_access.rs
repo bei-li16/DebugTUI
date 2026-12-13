@@ -487,7 +487,9 @@ fn unadapted_midr_preserves_raw_identity_and_never_runs_selected_catalogue_probe
         "registers_probe",
         json!({"context":listed["context"]}),
     );
-    assert!(result["probe"]["identity"]["model"].is_null());
+    // F-04: the R52+ MIDR is labeled as its family model, but labeling
+    // authorizes nothing - the later assertions prove no probe ran.
+    assert_eq!(result["probe"]["identity"]["model"], "Cortex-R52+");
     assert_eq!(result["probe"]["samples"][1]["value"]["hex"], "0x411fd164");
     assert!(
         result["probe"]["samples"].as_array().unwrap()[2..]

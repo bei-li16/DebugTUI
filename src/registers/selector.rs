@@ -285,7 +285,7 @@ impl Plan {
         };
         Ok(format!(
             "set __dts_changed 0; set __dts_saved 0; set __dts_rc [catch {{\
-            set __dts_midr [{mrc} 15 0 0 0 0]; if {{($__dts_midr & 0xff0ffff0) != 0x410fd130}} {{error \"Physical MIDR is not an adapted R52\"}}; \
+            set __dts_midr [{mrc} 15 0 0 0 0]; if {{($__dts_midr & {mask}) != {r52_midr}}} {{error \"Physical MIDR is not an adapted R52\"}}; \
             set __dts_n [expr {{([{mrc} {c}] >> {count_shift}) & {count_mask}}}]; if {{$__dts_n != {count}}} {{error \"Physical capability count changed\"}}; \
             {guard}; \
             set __dts_old [{mrc} {s}]; if {{($__dts_old & ~{selector_mask}) != 0 || {original_limit}}} {{error \"Original selector is outside the known restoration range\"}}; set __dts_saved 1; \
@@ -299,7 +299,9 @@ impl Plan {
             }} __dts_restore_error]; if {{$__dts_restore}} {{error \"Selector restoration failed: $__dts_restore_error\"}}}}; \
             if {{$__dts_rc}} {{error $__dts_value}}; \
             if {{[[target current] curstate] ne \"halted\"}} {{error \"Selector restoration failed: physical core changed after restore\"}}; \
-            format \"%08x %08x %08x %08x\" $__dts_old $__dts_now $__dts_a $__dts_b"
+            format \"%08x %08x %08x %08x\" $__dts_old $__dts_now $__dts_a $__dts_b",
+            mask = format_args!("0x{:x}", super::r52_identity::R52_MIDR_MASK),
+            r52_midr = format_args!("0x{:x}", super::r52_identity::R52_MIDR),
         ))
     }
     pub fn parse(&self, response: &str) -> Result<Evidence, String> {

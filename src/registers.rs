@@ -39,6 +39,7 @@ pub mod policy;
 pub mod provenance;
 pub mod r52_core;
 pub mod r52_debug;
+pub mod r52_identity;
 pub mod selector;
 pub mod statistics;
 pub mod stm;

@@ -206,7 +206,9 @@ pub fn guard(probe: &Probe, d: &Descriptor) -> Result<(), String> {
     let n = raw(probe, d.id, false)?;
     let expected = match d.id {
         "ed_midr" => {
-            if n & 0xff0ffff0 != 0x410fd130 || probe.raw("midr").is_some_and(|m| m != n) {
+            if !super::r52_identity::is_adapted_r52(n.into())
+                || probe.raw("midr").is_some_and(|m| m != n)
+            {
                 return Err("External MIDR is unadapted or conflicts with CPU MIDR".into());
             }
             None
@@ -237,7 +239,7 @@ pub fn guard(probe: &Probe, d: &Descriptor) -> Result<(), String> {
 /// Stage guard, before any optional capacity address is read.
 pub fn identity(probe: &Probe, component: &str) -> Result<(), String> {
     let midr = raw(probe, "ed_midr", false)?;
-    if midr & 0xff0ffff0 != 0x410fd130 {
+    if !super::r52_identity::is_adapted_r52(u128::from(midr)) {
         return Err("External MIDR is not an adapted Arm/D13 R52".into());
     }
     if probe.raw("midr").is_some_and(|n| n != midr) {

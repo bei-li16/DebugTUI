@@ -96,8 +96,8 @@ impl Probe {
                 architecture,
                 part,
                 revision,
-                model: (implementer == 0x41 && part == 0xd13 && architecture == 15)
-                    .then(|| "Cortex-R52".into()),
+                model: super::r52_identity::midr_family(n.into())
+                    .map(|family| family.label().into()),
                 revision_name: format!("r{variant}p{revision}"),
             }
         });
@@ -118,7 +118,8 @@ impl Probe {
         if !self
             .identity
             .as_ref()
-            .is_some_and(|i| i.model.as_deref() == Some("Cortex-R52"))
+            .and_then(|i| i.model.as_deref())
+            .is_some_and(|model| model == super::r52_identity::R52Family::R52.label())
         {
             if self.samples.iter().any(|s| s.id == "midr") {
                 self.notes.push("Decode: Actual MIDR is unreadable or not an adapted Cortex-R52 identity; optional capability decoding remains unknown".into());

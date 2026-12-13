@@ -193,7 +193,7 @@ impl Engine {
                 &mut raw,
             )
             .map_err(|(_, e)| e)?;
-            if raw["midr"].integer()? & 0xff0ffff0 != 0x410fd130
+            if !crate::registers::r52_identity::is_adapted_r52(raw["midr"].integer()?)
                 || (native && probe.raw("midr").map(u128::from) != Some(raw["midr"].integer()?))
             {
                 return Err("Physical MIDR changed; probe again before optional MPU reads".into());
