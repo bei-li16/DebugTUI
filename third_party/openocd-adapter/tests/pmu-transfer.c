@@ -160,7 +160,7 @@ int main(void)
 			const uint32_t states[] = {0x01000300, 0x01001200, 0x00000200, 0x01008200, 0x01000240};
 			f.dscr = states[variant];
 			if (variant == 3) expected = DEBUGTUI_PMU_RESTRICTED;
-		} else if (variant == 5) f.midr = 0x411fd164;
+		} else if (variant == 5) f.midr = 0x411fd0d0; /* Cortex-M7: outside the R52 family */
 		else if (variant < 10) f.proof[2] = (variant - 6) << 24; /* 0/1/2/3 */
 		else if (variant == 10) f.proof[3] ^= 0x10000;
 		else f.proof[5] = 32;
@@ -190,6 +190,15 @@ int main(void)
 	for (unsigned int control = 0; control < 4; control++) {
 		struct fixture f = fresh(22); f.proof[3] = 0x41132000 | (control & 1) | ((control & 2) << 5);
 		struct armv8_debugtui_pmu_result result; bool uncertain;
+		assert(transfer(&f, &result, &uncertain) == 0 && !uncertain);
+		assert(result.value == UINT64_C(0xfedcba9876543210) && result.pmcr == f.proof[3]);
+	}
+	/* F-04: the R52+ (D16) is a family member; its MIDR passes the identity
+	 * gate and the four-counter capacity is identical (audit, TRM 13.1 p.436). */
+	{
+		struct fixture f = fresh(22); struct armv8_debugtui_pmu_result result; bool uncertain;
+		f.midr = 0x410fd161; /* Cortex-R52+ r0p1 reset per TRM Table 4-2 p.55 */
+		f.proof[3] = 0x41162000; /* R52+ PMCR reset (IDCODE 0x16), TRM Table 13-1 p.438 */
 		assert(transfer(&f, &result, &uncertain) == 0 && !uncertain);
 		assert(result.value == UINT64_C(0xfedcba9876543210) && result.pmcr == f.proof[3]);
 	}

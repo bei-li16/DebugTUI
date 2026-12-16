@@ -184,7 +184,7 @@ int main(void)
 		}
 	for (unsigned int variant = 0; variant < 9; variant++) {
 		struct fixture f = fresh(25); bool uncertain;
-		if (variant == 0) f.midr = 0x411fd164;
+		if (variant == 0) f.midr = 0x411fd0d0; /* Cortex-M7: outside the R52 family */
 		else if (variant == 1) f.dscr = 0x01001200;
 		else if (variant == 2) f.dscr = 0x00000200;
 		else if (variant == 3) f.dscr = 0x01008200;
@@ -198,6 +198,14 @@ int main(void)
 		assert(uncertain == (variant == 4) && !f.data_reads && memcmp(&result, &sentinel, sizeof(result)) == 0); refused++;
 	}
 	assert(valid == 29);
+	/* F-04: the R52+ (D16) is a family member; its MIDR passes the identity
+	 * gate and reads run like an R52. */
+	{
+		struct fixture f = fresh(11); struct armv8_debugtui_gic_result result; bool uncertain;
+		f.midr = 0x410fd161; /* Cortex-R52+ r0p1 reset per TRM Table 4-2 p.55 */
+		assert(transfer(&f, &result, &uncertain) == 0 && !uncertain);
+		assert(result.value == data_value(&f) && result.icc_ctlr == 0x403);
+	}
 	printf("PASS: 43 fixed GIC routes, 29 observational reads, %u transport failures, %u safe refusals, %u proof/scratch changes; no acknowledge, enable or control writes\n", failures, refused, changed);
 	return 0;
 }

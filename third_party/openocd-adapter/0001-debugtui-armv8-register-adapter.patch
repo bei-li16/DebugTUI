@@ -650,7 +650,7 @@ new file mode 100644
 index 0000000..9e0dde2
 --- /dev/null
 +++ b/src/target/armv8_debugtui.h
-@@ -0,0 +1,96 @@
+@@ -0,0 +1,107 @@
 +/* SPDX-License-Identifier: GPL-2.0-or-later */
 +#ifndef OPENOCD_TARGET_ARMV8_DEBUGTUI_H
 +#define OPENOCD_TARGET_ARMV8_DEBUGTUI_H
@@ -673,6 +673,17 @@ index 0000000..9e0dde2
 +	unsigned int op1, unsigned int crm)
 +{
 +	return cp <= 15 && op1 <= 15 && crm <= 15;
++}
++
++/* R52-family identity: D13 (Cortex-R52, TRM 100026_0104_01_en) and D16
++ * (Cortex-R52+, TRM 102199_0001_03_en). The F-04 audit found no encoding,
++ * bit-layout, capacity or access-semantics differences between the two
++ * manuals, so the family shares these adapted protocols; chip-specific
++ * identity values are validated separately by the host. */
++static inline bool armv8_debugtui_r52_family(uint32_t midr)
++{
++	const uint32_t masked = midr & UINT32_C(0xff0ffff0);
++	return masked == UINT32_C(0x410fd130) || masked == UINT32_C(0x410fd160);
 +}
 +
 +static inline int armv8_debugtui_mrc_mcr_transfer(const struct armv8_debugtui_io *io,
@@ -867,7 +878,7 @@ index 0000000..482c564
 +	retval = io->read_debug(io->core.context, DEBUGTUI_BANKED_MIDR, &sample.midr);
 +	if (retval != 0)
 +		goto fault;
-+	if ((sample.midr & UINT32_C(0xff0ffff0)) != UINT32_C(0x410fd130))
++	if (!armv8_debugtui_r52_family(sample.midr))
 +		return DEBUGTUI_BANKED_UNSUPPORTED;
 +	/* DDI0487 M.b H2.4.8.2: direct current PSTATE reads are CONSTRAINED
 +	 * UNPREDICTABLE in Debug state. EDSCR alone proves EL0/User and
@@ -938,7 +949,7 @@ new file mode 100644
 index 0000000..7250938
 --- /dev/null
 +++ b/src/target/armv8_debugtui_gic.h
-@@ -0,0 +1,188 @@
+@@ -0,0 +1,187 @@
 +/* SPDX-License-Identifier: GPL-2.0-or-later */
 +#ifndef OPENOCD_TARGET_ARMV8_DEBUGTUI_GIC_H
 +#define OPENOCD_TARGET_ARMV8_DEBUGTUI_GIC_H
@@ -1049,8 +1060,7 @@ index 0000000..7250938
 +	retval = io->read_debug(io->core.context, DEBUGTUI_TIMER_MIDR, &sample.midr);
 +	if (retval != 0)
 +		goto fault;
-+	if ((sample.midr >> 24) != 0x41 || ((sample.midr >> 16) & 15) != 15 ||
-+		((sample.midr >> 4) & 0xfff) != 0xd13)
++	if (!armv8_debugtui_r52_family(sample.midr))
 +		return DEBUGTUI_GIC_UNSUPPORTED;
 +	/* At EL1 HCR.IMO/FMO redirects ICC to ICV and HSTR/ICH_HCR can trap.
 +	 * Below EL2 their permissions cannot be proven without changing EL. */
@@ -1132,7 +1142,7 @@ new file mode 100644
 index 0000000..3438d53
 --- /dev/null
 +++ b/src/target/armv8_debugtui_pmu.h
-@@ -0,0 +1,152 @@
+@@ -0,0 +1,155 @@
 +/* SPDX-License-Identifier: GPL-2.0-or-later */
 +#ifndef OPENOCD_TARGET_ARMV8_DEBUGTUI_PMU_H
 +#define OPENOCD_TARGET_ARMV8_DEBUGTUI_PMU_H
@@ -1205,8 +1215,7 @@ index 0000000..3438d53
 +	retval = io->read_debug(io->core.context, DEBUGTUI_TIMER_MIDR, &sample.midr);
 +	if (retval != 0)
 +		goto fault;
-+	if ((sample.midr >> 24) != 0x41 || ((sample.midr >> 16) & 15) != 15 ||
-+		((sample.midr >> 4) & 0xfff) != 0xd13)
++	if (!armv8_debugtui_r52_family(sample.midr))
 +		return DEBUGTUI_PMU_UNSUPPORTED;
 +	/* Debug keeps current EL permissions/traps (DDI 0487 M.b H2.4.5/8).
 + * Below EL2 we cannot read HDCR/HSTR without changing EL, so neither
@@ -1227,8 +1236,12 @@ index 0000000..3438d53
 +		if (retval != 0)
 +			goto fault;
 +	}
-+	if (((sample.id_dfr0 >> 24) & 15) != 3 ||
-+		(sample.pmcr & UINT32_C(0xffffff80)) != UINT32_C(0x41132000) || sample.pmselr > 31)
++	if (((sample.id_dfr0 >> 24) & 15) != 3 || sample.pmselr > 31)
++		return DEBUGTUI_PMU_UNSUPPORTED;
++	/* PMCR.IDCODE is chip-specific: 0x13 on R52, 0x16 on R52+
++	 * (R52+ TRM 102199_0001_03_en Table 13-1/13-2 pp.438/440). */
++	if ((sample.pmcr & UINT32_C(0xffffff80)) !=
++		(((sample.midr >> 4) & 0xfff) == 0xd16 ? UINT32_C(0x41162000) : UINT32_C(0x41132000)))
 +		return DEBUGTUI_PMU_UNSUPPORTED;
 +	/* PMXEVTYPER.SEL=31 aliases PMCCFILTR. PMXEVCNTR.SEL=31 is NOT
 +	 * the cycle count; R52 implements the UNDEFINED behavior (TRM p.642).
@@ -1398,7 +1411,7 @@ index 0000000..becf53d
 +	retval = io->read_debug(io->core.context, DEBUGTUI_TIMER_MIDR, &sample.midr);
 +	if (retval != 0)
 +		goto fault;
-+	if ((sample.midr & UINT32_C(0xff0ffff0)) != UINT32_C(0x410fd130))
++	if (!armv8_debugtui_r52_family(sample.midr))
 +		return DEBUGTUI_R52_UNSUPPORTED;
 +	/* DDI 0568A.c: current EL2 has no higher EL trap target on v8-R.
 +	 * HDD[15]=0 and the bounded instruction subset are required before any
@@ -1521,7 +1534,7 @@ index 0000000..becf53d
 +	retval = io->read_debug(io->core.context, DEBUGTUI_TIMER_MIDR, &proof->midr);
 +	if (retval != 0)
 +		goto fault;
-+	if ((proof->midr & UINT32_C(0xff0ffff0)) != UINT32_C(0x410fd130))
++	if (!armv8_debugtui_r52_family(proof->midr))
 +		return DEBUGTUI_R52_UNSUPPORTED;
 +	if ((proof->dscr >> 8 & 3) != 2)
 +		return bank ? DEBUGTUI_R52_RESTRICTED : DEBUGTUI_R52_UNKNOWN;
@@ -1649,7 +1662,7 @@ new file mode 100644
 index 0000000..c1f169b
 --- /dev/null
 +++ b/src/target/armv8_debugtui_timer.h
-@@ -0,0 +1,170 @@
+@@ -0,0 +1,169 @@
 +/* SPDX-License-Identifier: GPL-2.0-or-later */
 +#ifndef OPENOCD_TARGET_ARMV8_DEBUGTUI_TIMER_H
 +#define OPENOCD_TARGET_ARMV8_DEBUGTUI_TIMER_H
@@ -1754,8 +1767,7 @@ index 0000000..c1f169b
 +	retval = io->read_debug(io->core.context, DEBUGTUI_TIMER_MIDR, &sample.midr);
 +	if (retval != 0)
 +		goto fault;
-+	if ((sample.midr >> 24) != 0x41 || ((sample.midr >> 16) & 15) != 15 ||
-+		((sample.midr >> 4) & 0xfff) != 0xd13)
++	if (!armv8_debugtui_r52_family(sample.midr))
 +		return DEBUGTUI_TIMER_UNSUPPORTED;
 +	retval = armv8_debugtui_timer_permission(reg, sample.dscr);
 +	if (retval != 0)
@@ -1923,7 +1935,7 @@ index 0000000..7472475
 +	retval = io->read_debug(io->core.context, DEBUGTUI_BANKED_MIDR, &sample.midr);
 +	if (retval)
 +		goto fault;
-+	if ((sample.midr & UINT32_C(0xff0ffff0)) != UINT32_C(0x410fd130))
++	if (!armv8_debugtui_r52_family(sample.midr))
 +		return DEBUGTUI_VFP_UNSUPPORTED;
 +	/* Only fresh external EDSCR proves current Hyp. Saved DSPSR is not
 +	 * current PSTATE; do not inject MIDR/HCPTR at an unproven lower EL.
