@@ -21,7 +21,7 @@ PMU_METADATA = {
                         field("DP", 5, 1, "Disable cycle counting when event counting is prohibited."),
                         field("LC", 6, 1, "Select bit 31 or bit 63 overflow detection; PMCCNTR storage remains 64 bits for either value."),
                         field("N", 11, 5, "Four event counters at EL2. Lower-EL reads can return the Guest partition; excludes the cycle counter.", access="ro"),
-                        field("IDCODE", 16, 8, "R52 PMU identification code 0x13.", access="ro"),
+                        field("IDCODE", 16, 8, "PMU identification code: 0x13 on Cortex-R52, 0x16 on Cortex-R52+ (TRM Table 13-2).", access="ro"),
                         field("IMP", 24, 8, "Arm implementer 0x41.", access="ro")]},
     "pmselr": {"description": "Selected PMU event index. 0-3 select implemented events; 31 makes PMXEVTYPER access PMCCFILTR but does not make PMXEVCNTR a cycle-count register. Indexed reads preserve this selector.",
                "fields": [field("SEL", 0, 5, "Event index 0-3 or cycle-filter selector 31. No selector write during native PMU reads.")]},

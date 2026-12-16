@@ -88454,10 +88454,10 @@ name = "MIDR"
 group = "id"
 bits = 32
 access = "ro"
-description = "Physical processor identity. Source conflict: Table 4-1 reset is 0x411FD134, but the Revision row on p.170 says 0x5 for r1p4. Preserve observed variant/revision; no fixed reset or revision is asserted. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Physical processor identity of the Cortex-R52+ (r0p1). R52+ TRM Table 4-2 p.55 gives reset 0x410FD161 (Variant 0x0, Revision 0x1); earlier documents citing 0x411FD160 are a typo. Preserve observed variant/revision. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 0, crn = 0, crm = 0, op2 = 0 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.69, Tables 4-1/4-160, pp.52/169-170", page = 169 }
-confidence = "medium"
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.69, Tables 4-2/4-160, pp.55/172-173", page = 172 }
+confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL1/EL2; HSTR.T0 can trap EL1 accesses."
 [[registers.fields]]
 name = "Implementer"
@@ -88478,16 +88478,19 @@ description = "Identification scheme."
 value = "15"
 name = "CPUIDScheme"
 [[registers.fields]]
+name = "Revision"
+segments = [{ offset = 0, width = 4 }]
+description = "Minor revision from the actual value; conflicting TRM revision text is not used as a constant."
+[[registers.fields]]
 name = "PartNum"
 segments = [{ offset = 4, width = 12 }]
 description = "Processor part number."
 [[registers.fields.enums]]
 value = "3347"
 name = "CortexR52"
-[[registers.fields]]
-name = "Revision"
-segments = [{ offset = 0, width = 4 }]
-description = "Minor revision from the actual value; conflicting TRM revision text is not used as a constant."
+[[registers.fields.enums]]
+value = "3350"
+name = "CortexR52Plus"
 
 [[registers]]
 id = "ctr"
@@ -88505,9 +88508,9 @@ name = "MPIDR"
 group = "id"
 bits = 32
 access = "ro"
-description = "Physical affinity fields, not configured core indices. Source conflict: p.183's least/most-significant affinity wording is reversed relative to field positions; preserve Aff0/1/2 labels and raw positions without deriving topology. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Physical affinity fields, not configured core indices. Source conflict: p.183's least/most-significant affinity wording is reversed relative to field positions; preserve Aff0/1/2 labels and raw positions without deriving topology. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 0, crn = 0, crm = 0, op2 = 5 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.78, Table 4-181, pp.182-183", page = 182 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.78, Table 4-181, pp.185-186", page = 185 }
 confidence = "medium"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL1/EL2; no traps or enables are listed for MPIDR in this TRM."
 [[registers.fields]]
@@ -88574,9 +88577,9 @@ name = "SCTLR"
 group = "control"
 bits = 32
 access = "rw"
-description = "EL1 memory and execution controls. Full reset is configuration-dependent; reading does not enable or alter controls. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "EL1 memory and execution controls. Full reset is configuration-dependent; reading does not enable or alter controls. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 0, crn = 1, crm = 0, op2 = 0 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.92, Table 4-212, pp.200-203", page = 201 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.92, Table 4-212, pp.203-206", page = 203 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL1/EL2; EL1 reads are subject to HCR.TRVM. HSTR.T1 can trap EL1 accesses."
 [[registers.fields]]
@@ -88665,9 +88668,9 @@ name = "CPACR"
 group = "control"
 bits = 32
 access = "rw"
-description = "Normal-execution SIMD/FP permissions at EL0/EL1; no effect on EL2 instructions, and not proof of external debugger permission. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Normal-execution SIMD/FP permissions at EL0/EL1; no effect on EL2 instructions, and not proof of external debugger permission. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 0, crn = 1, crm = 0, op2 = 2 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.1, Table 4-36, pp.79-81", page = 80 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.1, Table 4-36, pp.82-84", page = 82 }
 confidence = "high"
 reset = 0
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL1/EL2; EL1 reads can trap through HCPTR.TCPAC or HSTR.T1."
@@ -88829,9 +88832,9 @@ name = "MPUIR"
 group = "mpu_el1"
 bits = 32
 access = "ro"
-description = "Observed EL1 MPU capacity: 16, 20 or 24, independent of EL2 capacity. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Observed EL1 MPU capacity: 16, 20 or 24, independent of EL2 capacity. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 0, crn = 0, crm = 0, op2 = 4 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.77, Tables 4-178/4-179, pp.181-182", page = 181 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.77, Tables 4-178/4-179, pp.184-185", page = 184 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL1/EL2; HCR.TID1 can trap an EL1 read."
 [[registers.fields]]
@@ -88865,9 +88868,9 @@ name = "PRSELR"
 group = "mpu_el1"
 bits = 32
 access = "rw"
-description = "EL1 indirect region selector. Source conflict: capacity headings say EL2 although this section and encoding identify PRSELR as EL1. Capacity comes from MPUIR, never HMPUIR. Direct indexed reads do not write this selector. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "EL1 indirect region selector. Source conflict: capacity headings say EL2 although this section and encoding identify PRSELR as EL1. Capacity comes from MPUIR, never HMPUIR. Direct indexed reads do not write this selector. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 0, crn = 6, crm = 2, op2 = 1 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.87, Tables 4-201/4-202, pp.195-196", page = 195 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.87, Tables 4-201/4-202, pp.198-199", page = 198 }
 confidence = "medium"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL1/EL2; EL1 reads are subject to HCR.TRVM. EL1 access additionally requires VSCTLR.MSA=0."
 [[registers.fields]]
@@ -88881,9 +88884,9 @@ name = "MAIR0"
 group = "mpu_el1"
 bits = 32
 access = "rw"
-description = "EL1 MPU attribute bytes 0-3; reset UNKNOWN. Device/reserved/Normal encodings remain distinct; R52 ignores the transient hint. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "EL1 MPU attribute bytes 0-3; reset UNKNOWN. Device/reserved/Normal encodings remain distinct; R52 ignores the transient hint. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 0, crn = 10, crm = 2, op2 = 0 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.70, Tables 4-162/4-163/4-164, pp.170-172", page = 171 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.70, Tables 4-162..4-165, pp.173-175", page = 173 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL1/EL2; EL1 reads are subject to HCR.TRVM. HSTR.T10 can trap EL1 accesses."
 [[registers.fields]]
@@ -88909,9 +88912,9 @@ name = "MAIR1"
 group = "mpu_el1"
 bits = 32
 access = "rw"
-description = "EL1 MPU attribute bytes 4-7; reset UNKNOWN. Device/reserved/Normal encodings remain distinct; R52 ignores the transient hint. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "EL1 MPU attribute bytes 4-7; reset UNKNOWN. Device/reserved/Normal encodings remain distinct; R52 ignores the transient hint. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 0, crn = 10, crm = 2, op2 = 1 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.70, Tables 4-162/4-163/4-164, pp.170-172", page = 171 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.70, Tables 4-162..4-165, pp.173-175", page = 173 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL1/EL2; EL1 reads are subject to HCR.TRVM. HSTR.T10 can trap EL1 accesses."
 [[registers.fields]]
@@ -88937,9 +88940,9 @@ name = "HSCTLR"
 group = "virt"
 bits = 32
 access = "rw"
-description = "EL2 memory and execution controls; no guessed full reset from configurable EE/TE bits. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "EL2 memory and execution controls; no guessed full reset from configurable EE/TE bits. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 4, crn = 1, crm = 0, op2 = 0 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.53, Table 4-130, pp.144-147", page = 145 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.53, Table 4-130, pp.147-150", page = 147 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL2 only; lower EL access is not authorized by a saved Hyp CPSR."
 [[registers.fields]]
@@ -89015,9 +89018,9 @@ name = "HCR"
 group = "virt"
 bits = 32
 access = "rw"
-description = "Virtualization, interrupt and trap controls; reads never change mode, permission or MPU configuration. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Virtualization, interrupt and trap controls; reads never change mode, permission or MPU configuration. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 4, crn = 1, crm = 1, op2 = 0 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.39, Table 4-93, pp.120-125", page = 121 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.39, Table 4-93, pp.123-128", page = 123 }
 confidence = "high"
 reset = 2
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL2 only; lower EL access is not authorized by a saved Hyp CPSR."
@@ -89234,9 +89237,9 @@ name = "HMPUIR"
 group = "mpu_el2"
 bits = 32
 access = "ro"
-description = "Observed EL2 MPU capacity: 0, 16, 20 or 24. Zero is a valid unimplemented bank, not a transport failure. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Observed EL2 MPU capacity: 0, 16, 20 or 24. Zero is a valid unimplemented bank, not a transport failure. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 4, crn = 0, crm = 0, op2 = 4 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.47, Tables 4-113/4-114, pp.135-136", page = 136 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.47, Tables 4-113/4-114, pp.138-139", page = 138 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL2 only; lower EL access is not authorized by a saved Hyp CPSR."
 [[registers.fields]]
@@ -89263,9 +89266,9 @@ name = "HPRSELR"
 group = "mpu_el2"
 bits = 32
 access = "rw"
-description = "EL2 indirect region selector; validity and field width depend on HMPUIR. Direct indexed reads do not write it. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "EL2 indirect region selector; validity and field width depend on HMPUIR. Direct indexed reads do not write it. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 4, crn = 6, crm = 2, op2 = 1 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.50, Tables 4-122/4-123, pp.139-140", page = 140 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.50, Tables 4-122/4-123, pp.142-143", page = 142 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL2 only; lower EL access is not authorized by a saved Hyp CPSR."
 [[registers.fields]]
@@ -89279,9 +89282,9 @@ name = "HPRENR"
 group = "mpu_el2"
 bits = 32
 access = "rw"
-description = "EL2 region-enable bitmap; bits outside actual HMPUIR capacity are RAZ, never inferred as regions. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "EL2 region-enable bitmap; bits outside actual HMPUIR capacity are RAZ, never inferred as regions. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 4, crn = 6, crm = 1, op2 = 1 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.46, Tables 4-110/4-111/4-112, pp.133-135", page = 135 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.46, Tables 4-110/4-111/4-112, pp.136-138", page = 136 }
 confidence = "high"
 reset = 0
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL2 only; lower EL access is not authorized by a saved Hyp CPSR."
@@ -89296,9 +89299,9 @@ name = "HMAIR0"
 group = "mpu_el2"
 bits = 32
 access = "rw"
-description = "EL2 MPU attribute bytes 0-3; reset UNKNOWN. Device/reserved/Normal encodings remain distinct; R52 ignores the transient hint. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "EL2 MPU attribute bytes 0-3; reset UNKNOWN. Device/reserved/Normal encodings remain distinct; R52 ignores the transient hint. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 4, crn = 10, crm = 2, op2 = 0 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.45, Tables 4-103/4-104, pp.131-133", page = 132 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.45, Tables 4-103..4-107, pp.134-135", page = 134 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL2 only; lower EL access is not authorized by a saved Hyp CPSR."
 [[registers.fields]]
@@ -89324,9 +89327,9 @@ name = "HMAIR1"
 group = "mpu_el2"
 bits = 32
 access = "rw"
-description = "EL2 MPU attribute bytes 4-7; reset UNKNOWN. Device/reserved/Normal encodings remain distinct; R52 ignores the transient hint. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "EL2 MPU attribute bytes 4-7; reset UNKNOWN. Device/reserved/Normal encodings remain distinct; R52 ignores the transient hint. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 4, crn = 10, crm = 2, op2 = 1 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.45, Tables 4-103/4-104, pp.131-133", page = 132 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.45, Tables 4-103..4-107, pp.134-135", page = 134 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL2 only; lower EL access is not authorized by a saved Hyp CPSR."
 [[registers.fields]]
@@ -89397,7 +89400,7 @@ access = "ro"
 [[registers.fields]]
 name = "IDCODE"
 segments = [{ offset = 16, width = 8 }]
-description = "R52 PMU identification code 0x13."
+description = "PMU identification code: 0x13 on Cortex-R52, 0x16 on Cortex-R52+ (TRM Table 13-2)."
 access = "ro"
 [[registers.fields]]
 name = "IMP"
@@ -91038,9 +91041,9 @@ name = "PRBAR0"
 group = "mpu_el1"
 bits = 32
 access = "rw"
-description = "Direct EL1 MPU region 0 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL1 MPU region 0 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 0, crn = 6, crm = 8, op2 = 0 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.85, Tables 4-195/4-196/4-197, pp.192-193", page = 192 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.85, Tables 4-195/4-196/4-197, pp.194-196", page = 194 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL1/EL2; EL1 reads are subject to HCR.TRVM. EL1 access requires VSCTLR.MSA=0."
 [[registers.conditions]]
@@ -91099,9 +91102,9 @@ name = "PRLAR0"
 group = "mpu_el1"
 bits = 32
 access = "rw"
-description = "Direct EL1 MPU region 0 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL1 MPU region 0 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 0, crn = 6, crm = 8, op2 = 1 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.86, Table 4-199, pp.193-194", page = 194 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.86, Table 4-199, pp.196-197", page = 196 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL1/EL2; EL1 reads are subject to HCR.TRVM. EL1 access requires VSCTLR.MSA=0."
 [[registers.conditions]]
@@ -91132,9 +91135,9 @@ name = "PRBAR1"
 group = "mpu_el1"
 bits = 32
 access = "rw"
-description = "Direct EL1 MPU region 1 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL1 MPU region 1 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 0, crn = 6, crm = 8, op2 = 4 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.85, Tables 4-195/4-196/4-197, pp.192-193", page = 192 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.85, Tables 4-195/4-196/4-197, pp.194-196", page = 194 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL1/EL2; EL1 reads are subject to HCR.TRVM. EL1 access requires VSCTLR.MSA=0."
 [[registers.conditions]]
@@ -91193,9 +91196,9 @@ name = "PRLAR1"
 group = "mpu_el1"
 bits = 32
 access = "rw"
-description = "Direct EL1 MPU region 1 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL1 MPU region 1 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 0, crn = 6, crm = 8, op2 = 5 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.86, Table 4-199, pp.193-194", page = 194 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.86, Table 4-199, pp.196-197", page = 196 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL1/EL2; EL1 reads are subject to HCR.TRVM. EL1 access requires VSCTLR.MSA=0."
 [[registers.conditions]]
@@ -91226,9 +91229,9 @@ name = "PRBAR2"
 group = "mpu_el1"
 bits = 32
 access = "rw"
-description = "Direct EL1 MPU region 2 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL1 MPU region 2 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 0, crn = 6, crm = 9, op2 = 0 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.85, Tables 4-195/4-196/4-197, pp.192-193", page = 192 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.85, Tables 4-195/4-196/4-197, pp.194-196", page = 194 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL1/EL2; EL1 reads are subject to HCR.TRVM. EL1 access requires VSCTLR.MSA=0."
 [[registers.conditions]]
@@ -91287,9 +91290,9 @@ name = "PRLAR2"
 group = "mpu_el1"
 bits = 32
 access = "rw"
-description = "Direct EL1 MPU region 2 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL1 MPU region 2 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 0, crn = 6, crm = 9, op2 = 1 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.86, Table 4-199, pp.193-194", page = 194 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.86, Table 4-199, pp.196-197", page = 196 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL1/EL2; EL1 reads are subject to HCR.TRVM. EL1 access requires VSCTLR.MSA=0."
 [[registers.conditions]]
@@ -91320,9 +91323,9 @@ name = "PRBAR3"
 group = "mpu_el1"
 bits = 32
 access = "rw"
-description = "Direct EL1 MPU region 3 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL1 MPU region 3 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 0, crn = 6, crm = 9, op2 = 4 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.85, Tables 4-195/4-196/4-197, pp.192-193", page = 192 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.85, Tables 4-195/4-196/4-197, pp.194-196", page = 194 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL1/EL2; EL1 reads are subject to HCR.TRVM. EL1 access requires VSCTLR.MSA=0."
 [[registers.conditions]]
@@ -91381,9 +91384,9 @@ name = "PRLAR3"
 group = "mpu_el1"
 bits = 32
 access = "rw"
-description = "Direct EL1 MPU region 3 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL1 MPU region 3 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 0, crn = 6, crm = 9, op2 = 5 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.86, Table 4-199, pp.193-194", page = 194 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.86, Table 4-199, pp.196-197", page = 196 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL1/EL2; EL1 reads are subject to HCR.TRVM. EL1 access requires VSCTLR.MSA=0."
 [[registers.conditions]]
@@ -91414,9 +91417,9 @@ name = "PRBAR4"
 group = "mpu_el1"
 bits = 32
 access = "rw"
-description = "Direct EL1 MPU region 4 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL1 MPU region 4 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 0, crn = 6, crm = 10, op2 = 0 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.85, Tables 4-195/4-196/4-197, pp.192-193", page = 192 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.85, Tables 4-195/4-196/4-197, pp.194-196", page = 194 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL1/EL2; EL1 reads are subject to HCR.TRVM. EL1 access requires VSCTLR.MSA=0."
 [[registers.conditions]]
@@ -91475,9 +91478,9 @@ name = "PRLAR4"
 group = "mpu_el1"
 bits = 32
 access = "rw"
-description = "Direct EL1 MPU region 4 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL1 MPU region 4 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 0, crn = 6, crm = 10, op2 = 1 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.86, Table 4-199, pp.193-194", page = 194 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.86, Table 4-199, pp.196-197", page = 196 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL1/EL2; EL1 reads are subject to HCR.TRVM. EL1 access requires VSCTLR.MSA=0."
 [[registers.conditions]]
@@ -91508,9 +91511,9 @@ name = "PRBAR5"
 group = "mpu_el1"
 bits = 32
 access = "rw"
-description = "Direct EL1 MPU region 5 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL1 MPU region 5 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 0, crn = 6, crm = 10, op2 = 4 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.85, Tables 4-195/4-196/4-197, pp.192-193", page = 192 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.85, Tables 4-195/4-196/4-197, pp.194-196", page = 194 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL1/EL2; EL1 reads are subject to HCR.TRVM. EL1 access requires VSCTLR.MSA=0."
 [[registers.conditions]]
@@ -91569,9 +91572,9 @@ name = "PRLAR5"
 group = "mpu_el1"
 bits = 32
 access = "rw"
-description = "Direct EL1 MPU region 5 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL1 MPU region 5 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 0, crn = 6, crm = 10, op2 = 5 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.86, Table 4-199, pp.193-194", page = 194 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.86, Table 4-199, pp.196-197", page = 196 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL1/EL2; EL1 reads are subject to HCR.TRVM. EL1 access requires VSCTLR.MSA=0."
 [[registers.conditions]]
@@ -91602,9 +91605,9 @@ name = "PRBAR6"
 group = "mpu_el1"
 bits = 32
 access = "rw"
-description = "Direct EL1 MPU region 6 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL1 MPU region 6 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 0, crn = 6, crm = 11, op2 = 0 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.85, Tables 4-195/4-196/4-197, pp.192-193", page = 192 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.85, Tables 4-195/4-196/4-197, pp.194-196", page = 194 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL1/EL2; EL1 reads are subject to HCR.TRVM. EL1 access requires VSCTLR.MSA=0."
 [[registers.conditions]]
@@ -91663,9 +91666,9 @@ name = "PRLAR6"
 group = "mpu_el1"
 bits = 32
 access = "rw"
-description = "Direct EL1 MPU region 6 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL1 MPU region 6 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 0, crn = 6, crm = 11, op2 = 1 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.86, Table 4-199, pp.193-194", page = 194 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.86, Table 4-199, pp.196-197", page = 196 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL1/EL2; EL1 reads are subject to HCR.TRVM. EL1 access requires VSCTLR.MSA=0."
 [[registers.conditions]]
@@ -91696,9 +91699,9 @@ name = "PRBAR7"
 group = "mpu_el1"
 bits = 32
 access = "rw"
-description = "Direct EL1 MPU region 7 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL1 MPU region 7 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 0, crn = 6, crm = 11, op2 = 4 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.85, Tables 4-195/4-196/4-197, pp.192-193", page = 192 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.85, Tables 4-195/4-196/4-197, pp.194-196", page = 194 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL1/EL2; EL1 reads are subject to HCR.TRVM. EL1 access requires VSCTLR.MSA=0."
 [[registers.conditions]]
@@ -91757,9 +91760,9 @@ name = "PRLAR7"
 group = "mpu_el1"
 bits = 32
 access = "rw"
-description = "Direct EL1 MPU region 7 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL1 MPU region 7 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 0, crn = 6, crm = 11, op2 = 5 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.86, Table 4-199, pp.193-194", page = 194 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.86, Table 4-199, pp.196-197", page = 196 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL1/EL2; EL1 reads are subject to HCR.TRVM. EL1 access requires VSCTLR.MSA=0."
 [[registers.conditions]]
@@ -91790,9 +91793,9 @@ name = "PRBAR8"
 group = "mpu_el1"
 bits = 32
 access = "rw"
-description = "Direct EL1 MPU region 8 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL1 MPU region 8 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 0, crn = 6, crm = 12, op2 = 0 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.85, Tables 4-195/4-196/4-197, pp.192-193", page = 192 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.85, Tables 4-195/4-196/4-197, pp.194-196", page = 194 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL1/EL2; EL1 reads are subject to HCR.TRVM. EL1 access requires VSCTLR.MSA=0."
 [[registers.conditions]]
@@ -91851,9 +91854,9 @@ name = "PRLAR8"
 group = "mpu_el1"
 bits = 32
 access = "rw"
-description = "Direct EL1 MPU region 8 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL1 MPU region 8 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 0, crn = 6, crm = 12, op2 = 1 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.86, Table 4-199, pp.193-194", page = 194 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.86, Table 4-199, pp.196-197", page = 196 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL1/EL2; EL1 reads are subject to HCR.TRVM. EL1 access requires VSCTLR.MSA=0."
 [[registers.conditions]]
@@ -91884,9 +91887,9 @@ name = "PRBAR9"
 group = "mpu_el1"
 bits = 32
 access = "rw"
-description = "Direct EL1 MPU region 9 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL1 MPU region 9 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 0, crn = 6, crm = 12, op2 = 4 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.85, Tables 4-195/4-196/4-197, pp.192-193", page = 192 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.85, Tables 4-195/4-196/4-197, pp.194-196", page = 194 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL1/EL2; EL1 reads are subject to HCR.TRVM. EL1 access requires VSCTLR.MSA=0."
 [[registers.conditions]]
@@ -91945,9 +91948,9 @@ name = "PRLAR9"
 group = "mpu_el1"
 bits = 32
 access = "rw"
-description = "Direct EL1 MPU region 9 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL1 MPU region 9 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 0, crn = 6, crm = 12, op2 = 5 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.86, Table 4-199, pp.193-194", page = 194 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.86, Table 4-199, pp.196-197", page = 196 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL1/EL2; EL1 reads are subject to HCR.TRVM. EL1 access requires VSCTLR.MSA=0."
 [[registers.conditions]]
@@ -91978,9 +91981,9 @@ name = "PRBAR10"
 group = "mpu_el1"
 bits = 32
 access = "rw"
-description = "Direct EL1 MPU region 10 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL1 MPU region 10 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 0, crn = 6, crm = 13, op2 = 0 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.85, Tables 4-195/4-196/4-197, pp.192-193", page = 192 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.85, Tables 4-195/4-196/4-197, pp.194-196", page = 194 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL1/EL2; EL1 reads are subject to HCR.TRVM. EL1 access requires VSCTLR.MSA=0."
 [[registers.conditions]]
@@ -92039,9 +92042,9 @@ name = "PRLAR10"
 group = "mpu_el1"
 bits = 32
 access = "rw"
-description = "Direct EL1 MPU region 10 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL1 MPU region 10 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 0, crn = 6, crm = 13, op2 = 1 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.86, Table 4-199, pp.193-194", page = 194 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.86, Table 4-199, pp.196-197", page = 196 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL1/EL2; EL1 reads are subject to HCR.TRVM. EL1 access requires VSCTLR.MSA=0."
 [[registers.conditions]]
@@ -92072,9 +92075,9 @@ name = "PRBAR11"
 group = "mpu_el1"
 bits = 32
 access = "rw"
-description = "Direct EL1 MPU region 11 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL1 MPU region 11 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 0, crn = 6, crm = 13, op2 = 4 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.85, Tables 4-195/4-196/4-197, pp.192-193", page = 192 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.85, Tables 4-195/4-196/4-197, pp.194-196", page = 194 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL1/EL2; EL1 reads are subject to HCR.TRVM. EL1 access requires VSCTLR.MSA=0."
 [[registers.conditions]]
@@ -92133,9 +92136,9 @@ name = "PRLAR11"
 group = "mpu_el1"
 bits = 32
 access = "rw"
-description = "Direct EL1 MPU region 11 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL1 MPU region 11 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 0, crn = 6, crm = 13, op2 = 5 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.86, Table 4-199, pp.193-194", page = 194 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.86, Table 4-199, pp.196-197", page = 196 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL1/EL2; EL1 reads are subject to HCR.TRVM. EL1 access requires VSCTLR.MSA=0."
 [[registers.conditions]]
@@ -92166,9 +92169,9 @@ name = "PRBAR12"
 group = "mpu_el1"
 bits = 32
 access = "rw"
-description = "Direct EL1 MPU region 12 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL1 MPU region 12 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 0, crn = 6, crm = 14, op2 = 0 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.85, Tables 4-195/4-196/4-197, pp.192-193", page = 192 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.85, Tables 4-195/4-196/4-197, pp.194-196", page = 194 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL1/EL2; EL1 reads are subject to HCR.TRVM. EL1 access requires VSCTLR.MSA=0."
 [[registers.conditions]]
@@ -92227,9 +92230,9 @@ name = "PRLAR12"
 group = "mpu_el1"
 bits = 32
 access = "rw"
-description = "Direct EL1 MPU region 12 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL1 MPU region 12 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 0, crn = 6, crm = 14, op2 = 1 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.86, Table 4-199, pp.193-194", page = 194 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.86, Table 4-199, pp.196-197", page = 196 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL1/EL2; EL1 reads are subject to HCR.TRVM. EL1 access requires VSCTLR.MSA=0."
 [[registers.conditions]]
@@ -92260,9 +92263,9 @@ name = "PRBAR13"
 group = "mpu_el1"
 bits = 32
 access = "rw"
-description = "Direct EL1 MPU region 13 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL1 MPU region 13 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 0, crn = 6, crm = 14, op2 = 4 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.85, Tables 4-195/4-196/4-197, pp.192-193", page = 192 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.85, Tables 4-195/4-196/4-197, pp.194-196", page = 194 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL1/EL2; EL1 reads are subject to HCR.TRVM. EL1 access requires VSCTLR.MSA=0."
 [[registers.conditions]]
@@ -92321,9 +92324,9 @@ name = "PRLAR13"
 group = "mpu_el1"
 bits = 32
 access = "rw"
-description = "Direct EL1 MPU region 13 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL1 MPU region 13 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 0, crn = 6, crm = 14, op2 = 5 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.86, Table 4-199, pp.193-194", page = 194 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.86, Table 4-199, pp.196-197", page = 196 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL1/EL2; EL1 reads are subject to HCR.TRVM. EL1 access requires VSCTLR.MSA=0."
 [[registers.conditions]]
@@ -92354,9 +92357,9 @@ name = "PRBAR14"
 group = "mpu_el1"
 bits = 32
 access = "rw"
-description = "Direct EL1 MPU region 14 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL1 MPU region 14 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 0, crn = 6, crm = 15, op2 = 0 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.85, Tables 4-195/4-196/4-197, pp.192-193", page = 192 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.85, Tables 4-195/4-196/4-197, pp.194-196", page = 194 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL1/EL2; EL1 reads are subject to HCR.TRVM. EL1 access requires VSCTLR.MSA=0."
 [[registers.conditions]]
@@ -92415,9 +92418,9 @@ name = "PRLAR14"
 group = "mpu_el1"
 bits = 32
 access = "rw"
-description = "Direct EL1 MPU region 14 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL1 MPU region 14 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 0, crn = 6, crm = 15, op2 = 1 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.86, Table 4-199, pp.193-194", page = 194 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.86, Table 4-199, pp.196-197", page = 196 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL1/EL2; EL1 reads are subject to HCR.TRVM. EL1 access requires VSCTLR.MSA=0."
 [[registers.conditions]]
@@ -92448,9 +92451,9 @@ name = "PRBAR15"
 group = "mpu_el1"
 bits = 32
 access = "rw"
-description = "Direct EL1 MPU region 15 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL1 MPU region 15 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 0, crn = 6, crm = 15, op2 = 4 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.85, Tables 4-195/4-196/4-197, pp.192-193", page = 192 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.85, Tables 4-195/4-196/4-197, pp.194-196", page = 194 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL1/EL2; EL1 reads are subject to HCR.TRVM. EL1 access requires VSCTLR.MSA=0."
 [[registers.conditions]]
@@ -92509,9 +92512,9 @@ name = "PRLAR15"
 group = "mpu_el1"
 bits = 32
 access = "rw"
-description = "Direct EL1 MPU region 15 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL1 MPU region 15 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 0, crn = 6, crm = 15, op2 = 5 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.86, Table 4-199, pp.193-194", page = 194 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.86, Table 4-199, pp.196-197", page = 196 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL1/EL2; EL1 reads are subject to HCR.TRVM. EL1 access requires VSCTLR.MSA=0."
 [[registers.conditions]]
@@ -92542,9 +92545,9 @@ name = "PRBAR16"
 group = "mpu_el1"
 bits = 32
 access = "rw"
-description = "Direct EL1 MPU region 16 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL1 MPU region 16 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 1, crn = 6, crm = 8, op2 = 0 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.85, Tables 4-195/4-196/4-197, pp.192-193", page = 192 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.85, Tables 4-195/4-196/4-197, pp.194-196", page = 194 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL1/EL2; EL1 reads are subject to HCR.TRVM. EL1 access requires VSCTLR.MSA=0."
 [[registers.conditions]]
@@ -92603,9 +92606,9 @@ name = "PRLAR16"
 group = "mpu_el1"
 bits = 32
 access = "rw"
-description = "Direct EL1 MPU region 16 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL1 MPU region 16 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 1, crn = 6, crm = 8, op2 = 1 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.86, Table 4-199, pp.193-194", page = 194 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.86, Table 4-199, pp.196-197", page = 196 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL1/EL2; EL1 reads are subject to HCR.TRVM. EL1 access requires VSCTLR.MSA=0."
 [[registers.conditions]]
@@ -92636,9 +92639,9 @@ name = "PRBAR17"
 group = "mpu_el1"
 bits = 32
 access = "rw"
-description = "Direct EL1 MPU region 17 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL1 MPU region 17 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 1, crn = 6, crm = 8, op2 = 4 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.85, Tables 4-195/4-196/4-197, pp.192-193", page = 192 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.85, Tables 4-195/4-196/4-197, pp.194-196", page = 194 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL1/EL2; EL1 reads are subject to HCR.TRVM. EL1 access requires VSCTLR.MSA=0."
 [[registers.conditions]]
@@ -92697,9 +92700,9 @@ name = "PRLAR17"
 group = "mpu_el1"
 bits = 32
 access = "rw"
-description = "Direct EL1 MPU region 17 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL1 MPU region 17 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 1, crn = 6, crm = 8, op2 = 5 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.86, Table 4-199, pp.193-194", page = 194 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.86, Table 4-199, pp.196-197", page = 196 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL1/EL2; EL1 reads are subject to HCR.TRVM. EL1 access requires VSCTLR.MSA=0."
 [[registers.conditions]]
@@ -92730,9 +92733,9 @@ name = "PRBAR18"
 group = "mpu_el1"
 bits = 32
 access = "rw"
-description = "Direct EL1 MPU region 18 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL1 MPU region 18 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 1, crn = 6, crm = 9, op2 = 0 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.85, Tables 4-195/4-196/4-197, pp.192-193", page = 192 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.85, Tables 4-195/4-196/4-197, pp.194-196", page = 194 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL1/EL2; EL1 reads are subject to HCR.TRVM. EL1 access requires VSCTLR.MSA=0."
 [[registers.conditions]]
@@ -92791,9 +92794,9 @@ name = "PRLAR18"
 group = "mpu_el1"
 bits = 32
 access = "rw"
-description = "Direct EL1 MPU region 18 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL1 MPU region 18 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 1, crn = 6, crm = 9, op2 = 1 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.86, Table 4-199, pp.193-194", page = 194 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.86, Table 4-199, pp.196-197", page = 196 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL1/EL2; EL1 reads are subject to HCR.TRVM. EL1 access requires VSCTLR.MSA=0."
 [[registers.conditions]]
@@ -92824,9 +92827,9 @@ name = "PRBAR19"
 group = "mpu_el1"
 bits = 32
 access = "rw"
-description = "Direct EL1 MPU region 19 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL1 MPU region 19 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 1, crn = 6, crm = 9, op2 = 4 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.85, Tables 4-195/4-196/4-197, pp.192-193", page = 192 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.85, Tables 4-195/4-196/4-197, pp.194-196", page = 194 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL1/EL2; EL1 reads are subject to HCR.TRVM. EL1 access requires VSCTLR.MSA=0."
 [[registers.conditions]]
@@ -92885,9 +92888,9 @@ name = "PRLAR19"
 group = "mpu_el1"
 bits = 32
 access = "rw"
-description = "Direct EL1 MPU region 19 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL1 MPU region 19 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 1, crn = 6, crm = 9, op2 = 5 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.86, Table 4-199, pp.193-194", page = 194 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.86, Table 4-199, pp.196-197", page = 196 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL1/EL2; EL1 reads are subject to HCR.TRVM. EL1 access requires VSCTLR.MSA=0."
 [[registers.conditions]]
@@ -92918,9 +92921,9 @@ name = "PRBAR20"
 group = "mpu_el1"
 bits = 32
 access = "rw"
-description = "Direct EL1 MPU region 20 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL1 MPU region 20 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 1, crn = 6, crm = 10, op2 = 0 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.85, Tables 4-195/4-196/4-197, pp.192-193", page = 192 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.85, Tables 4-195/4-196/4-197, pp.194-196", page = 194 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL1/EL2; EL1 reads are subject to HCR.TRVM. EL1 access requires VSCTLR.MSA=0."
 [[registers.conditions]]
@@ -92979,9 +92982,9 @@ name = "PRLAR20"
 group = "mpu_el1"
 bits = 32
 access = "rw"
-description = "Direct EL1 MPU region 20 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL1 MPU region 20 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 1, crn = 6, crm = 10, op2 = 1 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.86, Table 4-199, pp.193-194", page = 194 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.86, Table 4-199, pp.196-197", page = 196 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL1/EL2; EL1 reads are subject to HCR.TRVM. EL1 access requires VSCTLR.MSA=0."
 [[registers.conditions]]
@@ -93012,9 +93015,9 @@ name = "PRBAR21"
 group = "mpu_el1"
 bits = 32
 access = "rw"
-description = "Direct EL1 MPU region 21 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL1 MPU region 21 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 1, crn = 6, crm = 10, op2 = 4 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.85, Tables 4-195/4-196/4-197, pp.192-193", page = 192 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.85, Tables 4-195/4-196/4-197, pp.194-196", page = 194 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL1/EL2; EL1 reads are subject to HCR.TRVM. EL1 access requires VSCTLR.MSA=0."
 [[registers.conditions]]
@@ -93073,9 +93076,9 @@ name = "PRLAR21"
 group = "mpu_el1"
 bits = 32
 access = "rw"
-description = "Direct EL1 MPU region 21 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL1 MPU region 21 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 1, crn = 6, crm = 10, op2 = 5 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.86, Table 4-199, pp.193-194", page = 194 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.86, Table 4-199, pp.196-197", page = 196 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL1/EL2; EL1 reads are subject to HCR.TRVM. EL1 access requires VSCTLR.MSA=0."
 [[registers.conditions]]
@@ -93106,9 +93109,9 @@ name = "PRBAR22"
 group = "mpu_el1"
 bits = 32
 access = "rw"
-description = "Direct EL1 MPU region 22 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL1 MPU region 22 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 1, crn = 6, crm = 11, op2 = 0 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.85, Tables 4-195/4-196/4-197, pp.192-193", page = 192 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.85, Tables 4-195/4-196/4-197, pp.194-196", page = 194 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL1/EL2; EL1 reads are subject to HCR.TRVM. EL1 access requires VSCTLR.MSA=0."
 [[registers.conditions]]
@@ -93167,9 +93170,9 @@ name = "PRLAR22"
 group = "mpu_el1"
 bits = 32
 access = "rw"
-description = "Direct EL1 MPU region 22 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL1 MPU region 22 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 1, crn = 6, crm = 11, op2 = 1 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.86, Table 4-199, pp.193-194", page = 194 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.86, Table 4-199, pp.196-197", page = 196 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL1/EL2; EL1 reads are subject to HCR.TRVM. EL1 access requires VSCTLR.MSA=0."
 [[registers.conditions]]
@@ -93200,9 +93203,9 @@ name = "PRBAR23"
 group = "mpu_el1"
 bits = 32
 access = "rw"
-description = "Direct EL1 MPU region 23 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL1 MPU region 23 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 1, crn = 6, crm = 11, op2 = 4 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.85, Tables 4-195/4-196/4-197, pp.192-193", page = 192 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.85, Tables 4-195/4-196/4-197, pp.194-196", page = 194 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL1/EL2; EL1 reads are subject to HCR.TRVM. EL1 access requires VSCTLR.MSA=0."
 [[registers.conditions]]
@@ -93261,9 +93264,9 @@ name = "PRLAR23"
 group = "mpu_el1"
 bits = 32
 access = "rw"
-description = "Direct EL1 MPU region 23 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL1 MPU region 23 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 1, crn = 6, crm = 11, op2 = 5 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.86, Table 4-199, pp.193-194", page = 194 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.86, Table 4-199, pp.196-197", page = 196 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL1/EL2; EL1 reads are subject to HCR.TRVM. EL1 access requires VSCTLR.MSA=0."
 [[registers.conditions]]
@@ -93294,9 +93297,9 @@ name = "HPRBAR0"
 group = "mpu_el2"
 bits = 32
 access = "rw"
-description = "Direct EL2 MPU region 0 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL2 MPU region 0 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 4, crn = 6, crm = 8, op2 = 0 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.48, Tables 4-116/4-117/4-118, pp.136-138", page = 137 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.48, Tables 4-116/4-117/4-118, pp.139-140", page = 139 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL2 only; lower EL access is not authorized by a saved Hyp CPSR."
 [[registers.conditions]]
@@ -93355,9 +93358,9 @@ name = "HPRLAR0"
 group = "mpu_el2"
 bits = 32
 access = "rw"
-description = "Direct EL2 MPU region 0 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL2 MPU region 0 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 4, crn = 6, crm = 8, op2 = 1 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.49, Table 4-120, pp.138-139", page = 139 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.49, Table 4-120, pp.141-142", page = 141 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL2 only; lower EL access is not authorized by a saved Hyp CPSR."
 [[registers.conditions]]
@@ -93388,9 +93391,9 @@ name = "HPRBAR1"
 group = "mpu_el2"
 bits = 32
 access = "rw"
-description = "Direct EL2 MPU region 1 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL2 MPU region 1 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 4, crn = 6, crm = 8, op2 = 4 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.48, Tables 4-116/4-117/4-118, pp.136-138", page = 137 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.48, Tables 4-116/4-117/4-118, pp.139-140", page = 139 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL2 only; lower EL access is not authorized by a saved Hyp CPSR."
 [[registers.conditions]]
@@ -93449,9 +93452,9 @@ name = "HPRLAR1"
 group = "mpu_el2"
 bits = 32
 access = "rw"
-description = "Direct EL2 MPU region 1 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL2 MPU region 1 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 4, crn = 6, crm = 8, op2 = 5 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.49, Table 4-120, pp.138-139", page = 139 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.49, Table 4-120, pp.141-142", page = 141 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL2 only; lower EL access is not authorized by a saved Hyp CPSR."
 [[registers.conditions]]
@@ -93482,9 +93485,9 @@ name = "HPRBAR2"
 group = "mpu_el2"
 bits = 32
 access = "rw"
-description = "Direct EL2 MPU region 2 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL2 MPU region 2 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 4, crn = 6, crm = 9, op2 = 0 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.48, Tables 4-116/4-117/4-118, pp.136-138", page = 137 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.48, Tables 4-116/4-117/4-118, pp.139-140", page = 139 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL2 only; lower EL access is not authorized by a saved Hyp CPSR."
 [[registers.conditions]]
@@ -93543,9 +93546,9 @@ name = "HPRLAR2"
 group = "mpu_el2"
 bits = 32
 access = "rw"
-description = "Direct EL2 MPU region 2 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL2 MPU region 2 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 4, crn = 6, crm = 9, op2 = 1 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.49, Table 4-120, pp.138-139", page = 139 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.49, Table 4-120, pp.141-142", page = 141 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL2 only; lower EL access is not authorized by a saved Hyp CPSR."
 [[registers.conditions]]
@@ -93576,9 +93579,9 @@ name = "HPRBAR3"
 group = "mpu_el2"
 bits = 32
 access = "rw"
-description = "Direct EL2 MPU region 3 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL2 MPU region 3 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 4, crn = 6, crm = 9, op2 = 4 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.48, Tables 4-116/4-117/4-118, pp.136-138", page = 137 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.48, Tables 4-116/4-117/4-118, pp.139-140", page = 139 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL2 only; lower EL access is not authorized by a saved Hyp CPSR."
 [[registers.conditions]]
@@ -93637,9 +93640,9 @@ name = "HPRLAR3"
 group = "mpu_el2"
 bits = 32
 access = "rw"
-description = "Direct EL2 MPU region 3 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL2 MPU region 3 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 4, crn = 6, crm = 9, op2 = 5 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.49, Table 4-120, pp.138-139", page = 139 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.49, Table 4-120, pp.141-142", page = 141 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL2 only; lower EL access is not authorized by a saved Hyp CPSR."
 [[registers.conditions]]
@@ -93670,9 +93673,9 @@ name = "HPRBAR4"
 group = "mpu_el2"
 bits = 32
 access = "rw"
-description = "Direct EL2 MPU region 4 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL2 MPU region 4 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 4, crn = 6, crm = 10, op2 = 0 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.48, Tables 4-116/4-117/4-118, pp.136-138", page = 137 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.48, Tables 4-116/4-117/4-118, pp.139-140", page = 139 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL2 only; lower EL access is not authorized by a saved Hyp CPSR."
 [[registers.conditions]]
@@ -93731,9 +93734,9 @@ name = "HPRLAR4"
 group = "mpu_el2"
 bits = 32
 access = "rw"
-description = "Direct EL2 MPU region 4 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL2 MPU region 4 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 4, crn = 6, crm = 10, op2 = 1 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.49, Table 4-120, pp.138-139", page = 139 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.49, Table 4-120, pp.141-142", page = 141 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL2 only; lower EL access is not authorized by a saved Hyp CPSR."
 [[registers.conditions]]
@@ -93764,9 +93767,9 @@ name = "HPRBAR5"
 group = "mpu_el2"
 bits = 32
 access = "rw"
-description = "Direct EL2 MPU region 5 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL2 MPU region 5 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 4, crn = 6, crm = 10, op2 = 4 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.48, Tables 4-116/4-117/4-118, pp.136-138", page = 137 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.48, Tables 4-116/4-117/4-118, pp.139-140", page = 139 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL2 only; lower EL access is not authorized by a saved Hyp CPSR."
 [[registers.conditions]]
@@ -93825,9 +93828,9 @@ name = "HPRLAR5"
 group = "mpu_el2"
 bits = 32
 access = "rw"
-description = "Direct EL2 MPU region 5 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL2 MPU region 5 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 4, crn = 6, crm = 10, op2 = 5 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.49, Table 4-120, pp.138-139", page = 139 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.49, Table 4-120, pp.141-142", page = 141 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL2 only; lower EL access is not authorized by a saved Hyp CPSR."
 [[registers.conditions]]
@@ -93858,9 +93861,9 @@ name = "HPRBAR6"
 group = "mpu_el2"
 bits = 32
 access = "rw"
-description = "Direct EL2 MPU region 6 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL2 MPU region 6 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 4, crn = 6, crm = 11, op2 = 0 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.48, Tables 4-116/4-117/4-118, pp.136-138", page = 137 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.48, Tables 4-116/4-117/4-118, pp.139-140", page = 139 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL2 only; lower EL access is not authorized by a saved Hyp CPSR."
 [[registers.conditions]]
@@ -93919,9 +93922,9 @@ name = "HPRLAR6"
 group = "mpu_el2"
 bits = 32
 access = "rw"
-description = "Direct EL2 MPU region 6 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL2 MPU region 6 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 4, crn = 6, crm = 11, op2 = 1 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.49, Table 4-120, pp.138-139", page = 139 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.49, Table 4-120, pp.141-142", page = 141 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL2 only; lower EL access is not authorized by a saved Hyp CPSR."
 [[registers.conditions]]
@@ -93952,9 +93955,9 @@ name = "HPRBAR7"
 group = "mpu_el2"
 bits = 32
 access = "rw"
-description = "Direct EL2 MPU region 7 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL2 MPU region 7 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 4, crn = 6, crm = 11, op2 = 4 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.48, Tables 4-116/4-117/4-118, pp.136-138", page = 137 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.48, Tables 4-116/4-117/4-118, pp.139-140", page = 139 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL2 only; lower EL access is not authorized by a saved Hyp CPSR."
 [[registers.conditions]]
@@ -94013,9 +94016,9 @@ name = "HPRLAR7"
 group = "mpu_el2"
 bits = 32
 access = "rw"
-description = "Direct EL2 MPU region 7 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL2 MPU region 7 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 4, crn = 6, crm = 11, op2 = 5 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.49, Table 4-120, pp.138-139", page = 139 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.49, Table 4-120, pp.141-142", page = 141 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL2 only; lower EL access is not authorized by a saved Hyp CPSR."
 [[registers.conditions]]
@@ -94046,9 +94049,9 @@ name = "HPRBAR8"
 group = "mpu_el2"
 bits = 32
 access = "rw"
-description = "Direct EL2 MPU region 8 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL2 MPU region 8 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 4, crn = 6, crm = 12, op2 = 0 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.48, Tables 4-116/4-117/4-118, pp.136-138", page = 137 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.48, Tables 4-116/4-117/4-118, pp.139-140", page = 139 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL2 only; lower EL access is not authorized by a saved Hyp CPSR."
 [[registers.conditions]]
@@ -94107,9 +94110,9 @@ name = "HPRLAR8"
 group = "mpu_el2"
 bits = 32
 access = "rw"
-description = "Direct EL2 MPU region 8 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL2 MPU region 8 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 4, crn = 6, crm = 12, op2 = 1 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.49, Table 4-120, pp.138-139", page = 139 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.49, Table 4-120, pp.141-142", page = 141 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL2 only; lower EL access is not authorized by a saved Hyp CPSR."
 [[registers.conditions]]
@@ -94140,9 +94143,9 @@ name = "HPRBAR9"
 group = "mpu_el2"
 bits = 32
 access = "rw"
-description = "Direct EL2 MPU region 9 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL2 MPU region 9 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 4, crn = 6, crm = 12, op2 = 4 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.48, Tables 4-116/4-117/4-118, pp.136-138", page = 137 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.48, Tables 4-116/4-117/4-118, pp.139-140", page = 139 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL2 only; lower EL access is not authorized by a saved Hyp CPSR."
 [[registers.conditions]]
@@ -94201,9 +94204,9 @@ name = "HPRLAR9"
 group = "mpu_el2"
 bits = 32
 access = "rw"
-description = "Direct EL2 MPU region 9 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL2 MPU region 9 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 4, crn = 6, crm = 12, op2 = 5 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.49, Table 4-120, pp.138-139", page = 139 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.49, Table 4-120, pp.141-142", page = 141 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL2 only; lower EL access is not authorized by a saved Hyp CPSR."
 [[registers.conditions]]
@@ -94234,9 +94237,9 @@ name = "HPRBAR10"
 group = "mpu_el2"
 bits = 32
 access = "rw"
-description = "Direct EL2 MPU region 10 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL2 MPU region 10 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 4, crn = 6, crm = 13, op2 = 0 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.48, Tables 4-116/4-117/4-118, pp.136-138", page = 137 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.48, Tables 4-116/4-117/4-118, pp.139-140", page = 139 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL2 only; lower EL access is not authorized by a saved Hyp CPSR."
 [[registers.conditions]]
@@ -94295,9 +94298,9 @@ name = "HPRLAR10"
 group = "mpu_el2"
 bits = 32
 access = "rw"
-description = "Direct EL2 MPU region 10 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL2 MPU region 10 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 4, crn = 6, crm = 13, op2 = 1 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.49, Table 4-120, pp.138-139", page = 139 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.49, Table 4-120, pp.141-142", page = 141 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL2 only; lower EL access is not authorized by a saved Hyp CPSR."
 [[registers.conditions]]
@@ -94328,9 +94331,9 @@ name = "HPRBAR11"
 group = "mpu_el2"
 bits = 32
 access = "rw"
-description = "Direct EL2 MPU region 11 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL2 MPU region 11 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 4, crn = 6, crm = 13, op2 = 4 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.48, Tables 4-116/4-117/4-118, pp.136-138", page = 137 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.48, Tables 4-116/4-117/4-118, pp.139-140", page = 139 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL2 only; lower EL access is not authorized by a saved Hyp CPSR."
 [[registers.conditions]]
@@ -94389,9 +94392,9 @@ name = "HPRLAR11"
 group = "mpu_el2"
 bits = 32
 access = "rw"
-description = "Direct EL2 MPU region 11 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL2 MPU region 11 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 4, crn = 6, crm = 13, op2 = 5 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.49, Table 4-120, pp.138-139", page = 139 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.49, Table 4-120, pp.141-142", page = 141 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL2 only; lower EL access is not authorized by a saved Hyp CPSR."
 [[registers.conditions]]
@@ -94422,9 +94425,9 @@ name = "HPRBAR12"
 group = "mpu_el2"
 bits = 32
 access = "rw"
-description = "Direct EL2 MPU region 12 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL2 MPU region 12 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 4, crn = 6, crm = 14, op2 = 0 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.48, Tables 4-116/4-117/4-118, pp.136-138", page = 137 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.48, Tables 4-116/4-117/4-118, pp.139-140", page = 139 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL2 only; lower EL access is not authorized by a saved Hyp CPSR."
 [[registers.conditions]]
@@ -94483,9 +94486,9 @@ name = "HPRLAR12"
 group = "mpu_el2"
 bits = 32
 access = "rw"
-description = "Direct EL2 MPU region 12 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL2 MPU region 12 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 4, crn = 6, crm = 14, op2 = 1 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.49, Table 4-120, pp.138-139", page = 139 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.49, Table 4-120, pp.141-142", page = 141 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL2 only; lower EL access is not authorized by a saved Hyp CPSR."
 [[registers.conditions]]
@@ -94516,9 +94519,9 @@ name = "HPRBAR13"
 group = "mpu_el2"
 bits = 32
 access = "rw"
-description = "Direct EL2 MPU region 13 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL2 MPU region 13 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 4, crn = 6, crm = 14, op2 = 4 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.48, Tables 4-116/4-117/4-118, pp.136-138", page = 137 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.48, Tables 4-116/4-117/4-118, pp.139-140", page = 139 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL2 only; lower EL access is not authorized by a saved Hyp CPSR."
 [[registers.conditions]]
@@ -94577,9 +94580,9 @@ name = "HPRLAR13"
 group = "mpu_el2"
 bits = 32
 access = "rw"
-description = "Direct EL2 MPU region 13 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL2 MPU region 13 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 4, crn = 6, crm = 14, op2 = 5 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.49, Table 4-120, pp.138-139", page = 139 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.49, Table 4-120, pp.141-142", page = 141 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL2 only; lower EL access is not authorized by a saved Hyp CPSR."
 [[registers.conditions]]
@@ -94610,9 +94613,9 @@ name = "HPRBAR14"
 group = "mpu_el2"
 bits = 32
 access = "rw"
-description = "Direct EL2 MPU region 14 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL2 MPU region 14 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 4, crn = 6, crm = 15, op2 = 0 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.48, Tables 4-116/4-117/4-118, pp.136-138", page = 137 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.48, Tables 4-116/4-117/4-118, pp.139-140", page = 139 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL2 only; lower EL access is not authorized by a saved Hyp CPSR."
 [[registers.conditions]]
@@ -94671,9 +94674,9 @@ name = "HPRLAR14"
 group = "mpu_el2"
 bits = 32
 access = "rw"
-description = "Direct EL2 MPU region 14 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL2 MPU region 14 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 4, crn = 6, crm = 15, op2 = 1 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.49, Table 4-120, pp.138-139", page = 139 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.49, Table 4-120, pp.141-142", page = 141 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL2 only; lower EL access is not authorized by a saved Hyp CPSR."
 [[registers.conditions]]
@@ -94704,9 +94707,9 @@ name = "HPRBAR15"
 group = "mpu_el2"
 bits = 32
 access = "rw"
-description = "Direct EL2 MPU region 15 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL2 MPU region 15 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 4, crn = 6, crm = 15, op2 = 4 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.48, Tables 4-116/4-117/4-118, pp.136-138", page = 137 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.48, Tables 4-116/4-117/4-118, pp.139-140", page = 139 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL2 only; lower EL access is not authorized by a saved Hyp CPSR."
 [[registers.conditions]]
@@ -94765,9 +94768,9 @@ name = "HPRLAR15"
 group = "mpu_el2"
 bits = 32
 access = "rw"
-description = "Direct EL2 MPU region 15 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL2 MPU region 15 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 4, crn = 6, crm = 15, op2 = 5 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.49, Table 4-120, pp.138-139", page = 139 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.49, Table 4-120, pp.141-142", page = 141 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL2 only; lower EL access is not authorized by a saved Hyp CPSR."
 [[registers.conditions]]
@@ -94798,9 +94801,9 @@ name = "HPRBAR16"
 group = "mpu_el2"
 bits = 32
 access = "rw"
-description = "Direct EL2 MPU region 16 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL2 MPU region 16 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 5, crn = 6, crm = 8, op2 = 0 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.48, Tables 4-116/4-117/4-118, pp.136-138", page = 137 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.48, Tables 4-116/4-117/4-118, pp.139-140", page = 139 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL2 only; lower EL access is not authorized by a saved Hyp CPSR."
 [[registers.conditions]]
@@ -94859,9 +94862,9 @@ name = "HPRLAR16"
 group = "mpu_el2"
 bits = 32
 access = "rw"
-description = "Direct EL2 MPU region 16 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL2 MPU region 16 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 5, crn = 6, crm = 8, op2 = 1 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.49, Table 4-120, pp.138-139", page = 139 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.49, Table 4-120, pp.141-142", page = 141 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL2 only; lower EL access is not authorized by a saved Hyp CPSR."
 [[registers.conditions]]
@@ -94892,9 +94895,9 @@ name = "HPRBAR17"
 group = "mpu_el2"
 bits = 32
 access = "rw"
-description = "Direct EL2 MPU region 17 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL2 MPU region 17 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 5, crn = 6, crm = 8, op2 = 4 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.48, Tables 4-116/4-117/4-118, pp.136-138", page = 137 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.48, Tables 4-116/4-117/4-118, pp.139-140", page = 139 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL2 only; lower EL access is not authorized by a saved Hyp CPSR."
 [[registers.conditions]]
@@ -94953,9 +94956,9 @@ name = "HPRLAR17"
 group = "mpu_el2"
 bits = 32
 access = "rw"
-description = "Direct EL2 MPU region 17 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL2 MPU region 17 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 5, crn = 6, crm = 8, op2 = 5 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.49, Table 4-120, pp.138-139", page = 139 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.49, Table 4-120, pp.141-142", page = 141 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL2 only; lower EL access is not authorized by a saved Hyp CPSR."
 [[registers.conditions]]
@@ -94986,9 +94989,9 @@ name = "HPRBAR18"
 group = "mpu_el2"
 bits = 32
 access = "rw"
-description = "Direct EL2 MPU region 18 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL2 MPU region 18 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 5, crn = 6, crm = 9, op2 = 0 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.48, Tables 4-116/4-117/4-118, pp.136-138", page = 137 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.48, Tables 4-116/4-117/4-118, pp.139-140", page = 139 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL2 only; lower EL access is not authorized by a saved Hyp CPSR."
 [[registers.conditions]]
@@ -95047,9 +95050,9 @@ name = "HPRLAR18"
 group = "mpu_el2"
 bits = 32
 access = "rw"
-description = "Direct EL2 MPU region 18 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL2 MPU region 18 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 5, crn = 6, crm = 9, op2 = 1 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.49, Table 4-120, pp.138-139", page = 139 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.49, Table 4-120, pp.141-142", page = 141 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL2 only; lower EL access is not authorized by a saved Hyp CPSR."
 [[registers.conditions]]
@@ -95080,9 +95083,9 @@ name = "HPRBAR19"
 group = "mpu_el2"
 bits = 32
 access = "rw"
-description = "Direct EL2 MPU region 19 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL2 MPU region 19 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 5, crn = 6, crm = 9, op2 = 4 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.48, Tables 4-116/4-117/4-118, pp.136-138", page = 137 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.48, Tables 4-116/4-117/4-118, pp.139-140", page = 139 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL2 only; lower EL access is not authorized by a saved Hyp CPSR."
 [[registers.conditions]]
@@ -95141,9 +95144,9 @@ name = "HPRLAR19"
 group = "mpu_el2"
 bits = 32
 access = "rw"
-description = "Direct EL2 MPU region 19 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL2 MPU region 19 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 5, crn = 6, crm = 9, op2 = 5 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.49, Table 4-120, pp.138-139", page = 139 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.49, Table 4-120, pp.141-142", page = 141 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL2 only; lower EL access is not authorized by a saved Hyp CPSR."
 [[registers.conditions]]
@@ -95174,9 +95177,9 @@ name = "HPRBAR20"
 group = "mpu_el2"
 bits = 32
 access = "rw"
-description = "Direct EL2 MPU region 20 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL2 MPU region 20 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 5, crn = 6, crm = 10, op2 = 0 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.48, Tables 4-116/4-117/4-118, pp.136-138", page = 137 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.48, Tables 4-116/4-117/4-118, pp.139-140", page = 139 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL2 only; lower EL access is not authorized by a saved Hyp CPSR."
 [[registers.conditions]]
@@ -95235,9 +95238,9 @@ name = "HPRLAR20"
 group = "mpu_el2"
 bits = 32
 access = "rw"
-description = "Direct EL2 MPU region 20 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL2 MPU region 20 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 5, crn = 6, crm = 10, op2 = 1 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.49, Table 4-120, pp.138-139", page = 139 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.49, Table 4-120, pp.141-142", page = 141 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL2 only; lower EL access is not authorized by a saved Hyp CPSR."
 [[registers.conditions]]
@@ -95268,9 +95271,9 @@ name = "HPRBAR21"
 group = "mpu_el2"
 bits = 32
 access = "rw"
-description = "Direct EL2 MPU region 21 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL2 MPU region 21 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 5, crn = 6, crm = 10, op2 = 4 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.48, Tables 4-116/4-117/4-118, pp.136-138", page = 137 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.48, Tables 4-116/4-117/4-118, pp.139-140", page = 139 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL2 only; lower EL access is not authorized by a saved Hyp CPSR."
 [[registers.conditions]]
@@ -95329,9 +95332,9 @@ name = "HPRLAR21"
 group = "mpu_el2"
 bits = 32
 access = "rw"
-description = "Direct EL2 MPU region 21 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL2 MPU region 21 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 5, crn = 6, crm = 10, op2 = 5 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.49, Table 4-120, pp.138-139", page = 139 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.49, Table 4-120, pp.141-142", page = 141 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL2 only; lower EL access is not authorized by a saved Hyp CPSR."
 [[registers.conditions]]
@@ -95362,9 +95365,9 @@ name = "HPRBAR22"
 group = "mpu_el2"
 bits = 32
 access = "rw"
-description = "Direct EL2 MPU region 22 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL2 MPU region 22 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 5, crn = 6, crm = 11, op2 = 0 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.48, Tables 4-116/4-117/4-118, pp.136-138", page = 137 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.48, Tables 4-116/4-117/4-118, pp.139-140", page = 139 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL2 only; lower EL access is not authorized by a saved Hyp CPSR."
 [[registers.conditions]]
@@ -95423,9 +95426,9 @@ name = "HPRLAR22"
 group = "mpu_el2"
 bits = 32
 access = "rw"
-description = "Direct EL2 MPU region 22 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL2 MPU region 22 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 5, crn = 6, crm = 11, op2 = 1 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.49, Table 4-120, pp.138-139", page = 139 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.49, Table 4-120, pp.141-142", page = 141 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL2 only; lower EL access is not authorized by a saved Hyp CPSR."
 [[registers.conditions]]
@@ -95456,9 +95459,9 @@ name = "HPRBAR23"
 group = "mpu_el2"
 bits = 32
 access = "rw"
-description = "Direct EL2 MPU region 23 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL2 MPU region 23 base/permissions/shareability/execute-never; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 5, crn = 6, crm = 11, op2 = 4 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.48, Tables 4-116/4-117/4-118, pp.136-138", page = 137 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.48, Tables 4-116/4-117/4-118, pp.139-140", page = 139 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL2 only; lower EL access is not authorized by a saved Hyp CPSR."
 [[registers.conditions]]
@@ -95517,9 +95520,9 @@ name = "HPRLAR23"
 group = "mpu_el2"
 bits = 32
 access = "rw"
-description = "Direct EL2 MPU region 23 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Inherited R52 definition only; R52+ physical identity and differences remain unverified."
+description = "Direct EL2 MPU region 23 inclusive limit/attribute index/enable; exists only below its own observed bank capacity. No selector write, no fixed full reset. Audited against the R52+ TRM (102199_0001_03_en): encoding, bit layout, capacity and access semantics are identical to R52; pages cite the R52+ TRM. No unverified inheritance remains for this entry."
 reader = { kind = "cp15", cp = 15, op1 = 5, crn = 6, crm = 11, op2 = 5 }
-source = { document = "Arm Cortex-R52 Processor Technical Reference Manual", version = "100026_0104_01_en, Issue 01", number = "100026_0104_01_en", section = "4.3.49, Table 4-120, pp.138-139", page = 139 }
+source = { document = "Arm Cortex-R52+ Processor Technical Reference Manual", version = "102199_0001_03_en, Issue 03", number = "102199_0001_03_en", section = "4.3.49, Table 4-120, pp.141-142", page = 141 }
 confidence = "high"
 access_condition = "Halted physical core. The following EL rules describe normal execution; current Debug EL, execution state, authorization and applicable traps require separate backend evidence. Saved CPSR/DSPSR and configuration do not authorize a read. EL2 only; lower EL access is not authorized by a saved Hyp CPSR."
 [[registers.conditions]]

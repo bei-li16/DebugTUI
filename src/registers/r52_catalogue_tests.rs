@@ -16,21 +16,23 @@ fn value(register: &Register, name: &str, raw: &str) -> u128 {
 fn r52_core_trm_encodings_sources_resets_and_read_only_delivery_are_complete() {
     // MRC anchors independently transcribed from TRM sections 4.2/4.3.
     let expected = [
-        ("midr", (0, 0, 0, 0), 169, Access::Ro),
-        ("mpidr", (0, 0, 0, 5), 182, Access::Ro),
-        ("sctlr", (0, 1, 0, 0), 201, Access::Rw),
-        ("hsctlr", (4, 1, 0, 0), 145, Access::Rw),
-        ("cpacr", (0, 1, 0, 2), 80, Access::Rw),
-        ("hcr", (4, 1, 1, 0), 121, Access::Rw),
-        ("mpuir", (0, 0, 0, 4), 181, Access::Ro),
-        ("hmpuir", (4, 0, 0, 4), 136, Access::Ro),
-        ("prselr", (0, 6, 2, 1), 195, Access::Rw),
-        ("hprselr", (4, 6, 2, 1), 140, Access::Rw),
-        ("hprenr", (4, 6, 1, 1), 135, Access::Rw),
-        ("mair0", (0, 10, 2, 0), 171, Access::Rw),
-        ("mair1", (0, 10, 2, 1), 171, Access::Rw),
-        ("hmair0", (4, 10, 2, 0), 132, Access::Rw),
-        ("hmair1", (4, 10, 2, 1), 132, Access::Rw),
+        ("midr", (0, 0, 0, 0), 169, 172, Access::Ro),
+        // (id, encoding, r52_page, r52plus_page, access); R52+ pages from the
+        // F-04 step-2 audit of 102199_0001_03_en (section numbers identical).
+        ("mpidr", (0, 0, 0, 5), 182, 185, Access::Ro),
+        ("sctlr", (0, 1, 0, 0), 201, 203, Access::Rw),
+        ("hsctlr", (4, 1, 0, 0), 145, 147, Access::Rw),
+        ("cpacr", (0, 1, 0, 2), 80, 82, Access::Rw),
+        ("hcr", (4, 1, 1, 0), 121, 123, Access::Rw),
+        ("mpuir", (0, 0, 0, 4), 181, 184, Access::Ro),
+        ("hmpuir", (4, 0, 0, 4), 136, 138, Access::Ro),
+        ("prselr", (0, 6, 2, 1), 195, 198, Access::Rw),
+        ("hprselr", (4, 6, 2, 1), 140, 142, Access::Rw),
+        ("hprenr", (4, 6, 1, 1), 135, 136, Access::Rw),
+        ("mair0", (0, 10, 2, 0), 171, 173, Access::Rw),
+        ("mair1", (0, 10, 2, 1), 171, 173, Access::Rw),
+        ("hmair0", (4, 10, 2, 0), 132, 134, Access::Rw),
+        ("hmair1", (4, 10, 2, 1), 132, 134, Access::Rw),
     ];
     for cpu in ["cortex-r52", "cortex-r52+"] {
         let catalogue = Catalogue::builtin(cpu).unwrap();
@@ -42,7 +44,12 @@ fn r52_core_trm_encodings_sources_resets_and_read_only_delivery_are_complete() {
         );
         let restored = Catalogue::parse(&encoded).unwrap();
         assert_eq!(toml::to_string(&restored).unwrap(), encoded);
-        for (id, encoding, page, access) in expected {
+        for (id, encoding, r52_page, r52plus_page, access) in expected {
+            let page = if cpu == "cortex-r52+" {
+                r52plus_page
+            } else {
+                r52_page
+            };
             let r = catalogue.register(id).unwrap();
             assert!(
                 matches!(r.reader, Reader::Cp15 {cp:15,op1,crn,crm,op2} if (op1,crn,crm,op2)==encoding)
@@ -51,7 +58,14 @@ fn r52_core_trm_encodings_sources_resets_and_read_only_delivery_are_complete() {
             assert!(!r.fields.is_empty() && !r.fields_missing && !r.read_side_effect);
             assert!(r.writer.is_none() && r.write.is_none() && r.verification.is_none());
             let source = r.source.as_ref().unwrap();
-            assert_eq!(source.number, "100026_0104_01_en");
+            assert_eq!(
+                source.number,
+                if cpu == "cortex-r52+" {
+                    "102199_0001_03_en"
+                } else {
+                    "100026_0104_01_en"
+                }
+            );
             assert_eq!(source.page, Some(page));
             assert!(source.section.starts_with("4.3."));
             assert!(r.access_condition.contains("current Debug EL"));
@@ -64,14 +78,26 @@ fn r52_core_trm_encodings_sources_resets_and_read_only_delivery_are_complete() {
                     _ => None,
                 }
             );
-            if ["midr", "mpidr", "prselr"].contains(&id) {
+            if cpu == "cortex-r52+" {
+                // F-04 step 2 audit: identity is established from the R52+ TRM
+                // itself (high confidence, typo correction); inherited R52
+                // source conflicts keep their medium confidence wording.
+                if id == "midr" {
+                    assert_eq!(r.confidence, metadata::Confidence::High);
+                    assert!(r.description.contains("0x410FD161"));
+                    assert!(r.description.contains("typo"));
+                } else if ["mpidr", "prselr"].contains(&id) {
+                    assert_eq!(r.confidence, metadata::Confidence::Medium);
+                    assert!(r.description.contains("Source conflict:"));
+                } else {
+                    assert_eq!(r.confidence, metadata::Confidence::High);
+                }
+                assert!(r.description.contains("Audited against the R52+ TRM"));
+            } else if ["midr", "mpidr", "prselr"].contains(&id) {
                 assert_eq!(r.confidence, metadata::Confidence::Medium);
                 assert!(r.description.contains("Source conflict:"));
             } else {
                 assert_eq!(r.confidence, metadata::Confidence::High);
-            }
-            if cpu == "cortex-r52+" {
-                assert!(r.description.contains("R52+ physical identity"));
             }
         }
     }

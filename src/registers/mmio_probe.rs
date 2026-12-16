@@ -206,7 +206,7 @@ pub fn guard(probe: &Probe, d: &Descriptor) -> Result<(), String> {
     let n = raw(probe, d.id, false)?;
     let expected = match d.id {
         "ed_midr" => {
-            if !super::r52_identity::is_adapted_r52(n.into())
+            if super::r52_identity::midr_family(n.into()).is_none()
                 || probe.raw("midr").is_some_and(|m| m != n)
             {
                 return Err("External MIDR is unadapted or conflicts with CPU MIDR".into());
@@ -239,9 +239,8 @@ pub fn guard(probe: &Probe, d: &Descriptor) -> Result<(), String> {
 /// Stage guard, before any optional capacity address is read.
 pub fn identity(probe: &Probe, component: &str) -> Result<(), String> {
     let midr = raw(probe, "ed_midr", false)?;
-    if !super::r52_identity::is_adapted_r52(u128::from(midr)) {
-        return Err("External MIDR is not an adapted Arm/D13 R52".into());
-    }
+    let family = super::r52_identity::midr_family(u128::from(midr))
+        .ok_or("External MIDR is not an adapted R52 family processor")?;
     if probe.raw("midr").is_some_and(|n| n != midr) {
         return Err("External MIDR conflicts with current CPU MIDR".into());
     }
@@ -251,9 +250,19 @@ pub fn identity(probe: &Probe, component: &str) -> Result<(), String> {
         } else {
             "gicr_iidr"
         };
-        let expected = 0x0100043b | ((midr >> 20) & 15) << 16 | (midr & 15) << 12;
+        // ProductID is chip-specific: R52 GIC is 0x01, R52+ GIC is 0x05
+        // (R52+ TRM 102199_0001_03_en Table 10-4 p.289). The variant/revision
+        // half-words still come from the observed MIDR.
+        let product = match family {
+            super::r52_identity::R52Family::R52 => 0x0100_0000,
+            super::r52_identity::R52Family::R52Plus => 0x0500_0000,
+        };
+        let expected = product | 0x43b | ((midr >> 20) & 15) << 16 | (midr & 15) << 12;
         if raw(probe, id, false)? != expected {
-            return Err("GIC IIDR product/implementer/revision differs from R52 MIDR".into());
+            return Err(
+                "GIC IIDR product/implementer/revision differs from the observed MIDR family"
+                    .into(),
+            );
         }
     }
     let ids: &[(&str, u64)] = match component {

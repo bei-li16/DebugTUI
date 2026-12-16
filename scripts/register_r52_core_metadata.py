@@ -2,6 +2,13 @@
 
 Pages are one-based physical PDF pages. No target I/O or writer declarations.
 Conflicting text is retained explicitly; revision and configuration are not guessed.
+
+R52+ branch: audited against 102199_0001_03_en (r0p1, Issue 03, 2024-04-05,
+719 pages); see reference/cortex-r52-plus-system-registers-audit.md. The two
+manuals agree on encodings, bit layouts, capacities and access semantics; the
+R52+ differences are chip identity values only (MIDR PartNum 0xD16, reset
+0x410FD161; PMCR IDCODE 0x16/reset 0x41162000; GIC IIDR 0x0500143B; FPSID
+0x41034021). Section numbers are identical; physical pages shift by +3.
 """
 import re
 from register_timer_metadata import field
@@ -101,6 +108,69 @@ R52_CORE_METADATA = {
     "hprenr": entry((4,6,1,1),"4.3.46, Tables 4-110/4-111/4-112, pp.133-135",135,"EL2 region-enable bitmap; bits outside actual HMPUIR capacity are RAZ, never inferred as regions.",
         [field("ENABLES",0,24,"Bit n enables EL2 region n when implemented; bits above the actual count read as zero.")],EL2,reset=0),
 }
+R52PLUS_DOCUMENT = "Arm Cortex-R52+ Processor Technical Reference Manual"
+R52PLUS_VERSION = "102199_0001_03_en, Issue 03"
+# Audited R52+ page shifts for the core entries (section numbers identical).
+R52PLUS_PAGES = {
+    "midr": ("4.3.69, Tables 4-2/4-160, pp.55/172-173", 172),
+    "mpidr": ("4.3.78, Table 4-181, pp.185-186", 185),
+    "ctr": ("4.3.16, Table 4-55, pp.96-97", 96),
+    "id_pfr0": ("4.3.83, Table 4-191, pp.192-193", 192),
+    "id_pfr1": ("4.3.84, Table 4-193, pp.193-194", 193),
+    "sctlr": ("4.3.92, Table 4-212, pp.203-206", 203),
+    "hsctlr": ("4.3.53, Table 4-130, pp.147-150", 147),
+    "cpacr": ("4.3.1, Table 4-36, pp.82-84", 82),
+    "hcr": ("4.3.39, Table 4-93, pp.123-128", 123),
+    "mpuir": ("4.3.77, Tables 4-178/4-179, pp.184-185", 184),
+    "hmpuir": ("4.3.47, Tables 4-113/4-114, pp.138-139", 138),
+    "prselr": ("4.3.87, Tables 4-201/4-202, pp.198-199", 198),
+    "hprselr": ("4.3.50, Tables 4-122/4-123, pp.142-143", 142),
+    "hprenr": ("4.3.46, Tables 4-110/4-111/4-112, pp.136-138", 136),
+    "mair0": ("4.3.70, Tables 4-162..4-165, pp.173-175", 173),
+    "mair1": ("4.3.70, Tables 4-162..4-165, pp.173-175", 173),
+    "hmair0": ("4.3.45, Tables 4-103..4-107, pp.134-135", 134),
+    "hmair1": ("4.3.45, Tables 4-103..4-107, pp.134-135", 134),
+}
+R52PLUS_IDENTITY_NOTE = (" Audited against the R52+ TRM (102199_0001_03_en): "
+    "encoding, bit layout, capacity and access semantics are identical to R52; "
+    "pages cite the R52+ TRM. No unverified inheritance remains for this entry.")
+
+R52PLUS_DYNAMIC_PAGES = {
+    # Audited R52+ pages for the direct MPU region registers (section numbers identical).
+    ("prbar", False): ("4.3.85, Tables 4-195/4-196/4-197, pp.194-196", 194),
+    ("prlar", False): ("4.3.86, Table 4-199, pp.196-197", 196),
+    ("prbar", True): ("4.3.48, Tables 4-116/4-117/4-118, pp.139-140", 139),
+    ("prlar", True): ("4.3.49, Table 4-120, pp.141-142", 141),
+}
+
+def r52plus_metadata(name):
+    """R52+ view of a core entry: audited identity differences and renumbered pages."""
+    base = r52_core_metadata(name)
+    if base is None:
+        return None
+    import copy
+    item = copy.deepcopy(base)
+    item["access_condition"] = item["access_condition"]
+    if name in R52PLUS_PAGES:
+        item["section"], item["page"] = R52PLUS_PAGES[name]
+    else:
+        import re as _re
+        match = _re.fullmatch(r"(h?)(prbar|prlar)(\d+)", name)
+        if match:
+            key = (match[2], bool(match[1]))
+            if key in R52PLUS_DYNAMIC_PAGES:
+                item["section"], item["page"] = R52PLUS_DYNAMIC_PAGES[key]
+    if name == "midr":
+        item["description"] = ("Physical processor identity of the Cortex-R52+ (r0p1). "
+            "R52+ TRM Table 4-2 p.55 gives reset 0x410FD161 (Variant 0x0, Revision 0x1); "
+            "earlier documents citing 0x411FD160 are a typo. Preserve observed variant/revision.")
+        item["fields"] = [f for f in item["fields"] if f["name"] != "PartNum"]
+        from register_timer_metadata import field as _field
+        item["fields"].append(_field("PartNum",4,12,"Processor part number.",[(0xd13,"CortexR52"),(0xd16,"CortexR52Plus")]))
+        item["confidence"] = "high"
+    item["description"] += R52PLUS_IDENTITY_NOTE
+    return item
+
 for hyp in (False,True):
     for bank in (0,1):
         name=("h" if hyp else "")+f"mair{bank}"
