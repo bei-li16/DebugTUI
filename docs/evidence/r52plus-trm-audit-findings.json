@@ -1,0 +1,971 @@
+[
+ {
+  "action": "改写 R52+ 条目:枚举 PartNum=3358/name=CortexR52Plus,描述与 source 换成 R52+ TRM §4.3.69 Table 4-160 pp.172-173(复位 0x410FD161 见 Table 4-2 p.55);Variant/Revision 不再断言 R52 冲突;去掉 inherited 未核实标注。可用上板读 MIDR 验证 0x410FD161。",
+  "classification": "CHIP",
+  "item": "MIDR.PartNum (cp15 0,0,0 c0,0,0)",
+  "r52_fact": "PartNum=0xD13=3347 (CortexR52),R52 TRM §4.3.69 Table 4-160 pp.169-170;Table 4-2 p.52 复位值 0x411FD134",
+  "r52plus_fact": "PartNum=0xD16=3358 (Cortex-R52+),R52+ TRM §4.3.69 Table 4-160 pp.172-173(表号相同,页码+3);位域 [15:4] 布局与文字描述逐字相同",
+  "r52plus_page": "pp.172-173 (§4.3.69 Table 4-160;另 Table 4-2 p.55)"
+ },
+ {
+  "action": "改写 R52+ 条目 description/source:MIDR 复位 0x410FD161,Variant=0/Revision=1 按 r0p1 如实记录;与 R52 一样不把 Variant/Revision 硬编码为枚举;条目名建议改为 CortexR52Plus。",
+  "classification": "CHIP",
+  "item": "MIDR 复位值与 Variant/Revision",
+  "r52_fact": "Table 4-2 p.52 复位 0x411FD134;但 §4.3.69 p.169-170 文字说 Variant=0x1/Revision=0x5 (r1p4) 与复位值低 nibble 不一致(R52 审计已记录为 source conflict,目录保留观察值不断言)",
+  "r52plus_fact": "Table 4-2 (c0 register summary) p.55 给 MIDR 复位值 0x410FD161(含 op2=7 MIDR alias 同值);§4.3.69 Table 4-160 pp.172-173 文字为 Variant=0x0、Revision=0x1 (r0p1),与 0x410FD161 内部自洽(0x410FD161 = Implementer 0x41 | Variant 0x0 | Arch 0xF | PartNum 0xD16 | Rev 0x1)。任务文本预期 0x411FD160 与 TRM 不符,应按 TRM 实际值 0x410FD161 处理",
+  "r52plus_page": "Table 4-2 p.55;§4.3.69 pp.172-173"
+ },
+ {
+  "action": "无需改动;仅 source 页码更新为 R52+ TRM 202-203 或加双引用。",
+  "classification": "IDENTICAL",
+  "item": "MIDR 访问条件/外部孔径映射",
+  "r52_fact": "EL1/EL2 RO;HSTR.T0 可陷阱 EL1 访问;外部 debug 接口 offset 0xD00(R52 TRM §4.3.69 p.170,external debug 表 p.395)",
+  "r52plus_fact": "EL1/EL2 RO;HSTR.T0 陷阱措辞逐字相同;外部 debug 接口 offset 0xD00 保留(R52+ TRM §4.3.69 p.173,external debug 表 Table 12-5 p.399)",
+  "r52plus_page": "p.173 (§4.3.69;Table 12-5 p.399)"
+ },
+ {
+  "action": "无需改动;可选把 R52+ source 页码更新为 185-186。",
+  "classification": "IDENTICAL",
+  "item": "MPIDR (cp15 0,0,0 c0,0,5)",
+  "r52_fact": "字段布局 Aff0[7:0]/Aff1[15:8]/Aff2[23:16]/MT[24] RES0 值 0/U[30]=0/M[31] RES1;CFGMPIDRAFF1/AFF2 信号来源;无 traps or enables;EDDEVAFF0 映射 offset 0xFA8。R52 TRM §4.3.78 Table 4-181 pp.182-183 含已知矛盾:p.183 把 Aff2 称 least significant、Aff0 称 most significant(与位域位置颠倒),目录已按 source conflict 保留",
+  "r52plus_fact": "逐字与 R52 相同:同字段位宽、同 M/U/MT 值、同 CFGMPIDRAFF1/AFF2 来源、同 no traps or enables、同 EDDEVAFF0/0xFA8 映射;同样保留 Aff2=least significant / Aff0=most significant 的颠倒措辞(Table 4-181,表号相同)",
+  "r52plus_page": "pp.185-186 (§4.3.78 Table 4-181)"
+ },
+ {
+  "action": "去掉 inherited 未核实标注;source 更新为 R52+ TRM 4.3.78 Table 4-181 pp.185-186;CONFLICT 注记可保留(两 TRM 措辞完全相同,属 Arm 复制遗留)。",
+  "classification": "CONFLICT",
+  "item": "MPIDR Aff0/Aff2 least/most-significant 措辞矛盾(继承)",
+  "r52_fact": "R52 TRM p.183:Aff2 行写 The least significant affinity field、Aff0 行写 The most significant affinity level field,与位域位置(Aff0 最低 8 位)矛盾;目录描述已记录该冲突",
+  "r52plus_fact": "R52+ TRM p.186 逐字保留同样的颠倒措辞,矛盾原样复制到 R52+ 文档;位域位置本身未变",
+  "r52plus_page": "p.186 (Table 4-181 Aff2/Aff0 行)"
+ },
+ {
+  "action": "无需改动(目录本就不含 CLIDR/CCSIDR/CSSELR 条目,身份组之外;记录在案即可)。",
+  "classification": "IDENTICAL",
+  "item": "MPIDR 复位值语义(c0 汇总脚注 3)",
+  "r52_fact": "复位值取决于 cluster 和 processor ID(配置信号),Table 4-2 p.52 脚注 3 指向 §4.3.78 p.182",
+  "r52plus_fact": "同一脚注与指向逐字保留,Table 4-2 p.55 脚注 3 → §4.3.78 p.185",
+  "r52plus_page": "p.55 (Table 4-2 脚注 3)"
+ },
+ {
+  "action": "无需改动;如日后扩展 id 组,可按 R52+ 页码添加。",
+  "classification": "IDENTICAL",
+  "item": "CTR (cp15 0,0,0 c0,0,1)",
+  "r52_fact": "复位 0x8144c004;字段 CWG=1/ERG=4/DminLine=4/L1lp=0b11 PIPT/IminLine=4;EL1 读受 HCR.TID2、HSTR.T0 陷阱(R52 TRM §4.3.16 Table 4-55 pp.93-94,Table 4-2 p.52)",
+  "r52plus_fact": "复位 0x8144c004 相同;全部字段值与陷阱措辞逐字相同(R52+ TRM §4.3.16 Table 4-55 pp.96-97,Table 4-2 p.55)",
+  "r52plus_page": "pp.96-97 (§4.3.16 Table 4-55;Table 4-2 p.55)"
+ },
+ {
+  "action": "无需改动;去掉 inherited 标注需求不适用(该条目无该标注)。",
+  "classification": "IDENTICAL",
+  "item": "ID_PFR0 (cp15 0,0,1 c0,1,0)",
+  "r52_fact": "复位 0x00000131;State3=0/State2=1(Jazelle trivial)/State1=3(T32)/State0=1(A32);HCR.TID3 或 HSTR.T0 陷阱;R52 TRM §4.3.83 Table 4-191 p.189,Table 4-2 p.52",
+  "r52plus_fact": "复位 0x00000131 相同;State0-3 全部值与陷阱措辞逐字相同(R52+ TRM §4.3.83 Table 4-191 p.192,Table 4-2 p.55)",
+  "r52plus_page": "pp.192-193 (§4.3.83 Table 4-191;Table 4-2 p.55)"
+ },
+ {
+  "action": "无需改动。",
+  "classification": "IDENTICAL",
+  "item": "ID_PFR1 (cp15 0,0,1 c0,1,1)",
+  "r52_fact": "复位 0x10111001;GIC CPU=1/Virt_frac=0/Sec_frac=1(GenTimer 域:VBAR implemented,TTBCR not)/Virtualization=1/MProgMod=0/Security=0/ProgMod=1;HCR.TID3 或 HSTR.T0 陷阱;R52 TRM §4.3.84 Table 4-193 p.190",
+  "r52plus_fact": "复位 0x10111001 相同;全部 8 字段值逐字相同(仅产品名从 Cortex-R52 改为 Cortex-R52+);R52+ TRM §4.3.84 Table 4-193 p.194",
+  "r52plus_page": "pp.193-194 (§4.3.84 Table 4-193;Table 4-2 p.55)"
+ },
+ {
+  "action": "无需改动。",
+  "classification": "IDENTICAL",
+  "item": "ID_DFR0 (cp15 0,0,1 c0,1,2)",
+  "r52_fact": "复位 0x03010006;PerfMon=3(PMUv3)/MProfDbg=0/MMapTrc=1/CopTrc=0/MMapDbg=0/CopSDbg=0/CopDbg=6(v8 Debug);R52 TRM §4.3.24 Table 4-72 pp.105-106,Table 4-2 p.53",
+  "r52plus_fact": "复位 0x03010006 相同;全部字段值逐字相同(R52+ TRM §4.3.24 Table 4-72 pp.109-110,Table 4-2 p.56)",
+  "r52plus_page": "pp.109-110 (§4.3.24 Table 4-72;Table 4-2 p.56)"
+ },
+ {
+  "action": "目录未建模,无需改动;记录 R52+ 页码以备未来扩展:c1 行=0x00000131/0x10111001/0x03010006/0x00000000,c2 行=ID_MMFR0-4 与 ID_ISAR0-5 同 R52 值。",
+  "classification": "IDENTICAL",
+  "item": "c0 汇总表其余 ID 寄存器复位值(ID_AFR0/ID_MMFR0-4/ID_ISAR0-5/TCMTR/TLBTR)",
+  "r52_fact": "Table 4-2 pp.52-53:ID_AFR0=0x00000000,ID_MMFR0=0x00211040,ID_MMFR1=0x40000000,ID_MMFR2=0x01200000,ID_MMFR3=0xF0102211,ID_MMFR4=0x00000010;ID_ISAR0=0x02101110,ID_ISAR1=0x13112111,ID_ISAR2=0x21232142,ID_ISAR3=0x01112131,ID_ISAR4=0x00010142,ID_ISAR5=0x00010001;TLBTR=0",
+  "r52plus_fact": "Table 4-2 pp.55-56:全部 ID_AFR0/ID_MMFR0-4/ID_ISAR0-5/TLBTR 复位值逐项相同;抽查 ID_MMFR0 详述(Table 4-167 p.176)与 R52(Table 4-167 p.173)字段值逐字一致",
+  "r52plus_page": "pp.55-56 (Table 4-2;ID_MMFR0 Table 4-167 p.176)"
+ },
+ {
+  "action": "目录未建模这些别名,无需改动;记录 R52+ 页码:REVIDR §4.3.90 pp.201-202,VPIDR §4.3.102 p.216,VMPIDR §4.3.101 p.215。",
+  "classification": "IDENTICAL",
+  "item": "REVIDR (cp15 0,0,0 c0,0,6) / MIDR alias (op2=7)",
+  "r52_fact": "REVIDR 复位 0x00000000,[11:0] ID number=0x000,复位取决于具体实现;HCR.TID1/HSTR.T0 陷阱;op2=7 MIDR alias 复位=MIDR;R52 TRM §4.3.90 Table 4-208 pp.198-199",
+  "r52plus_fact": "逐字相同(仅 Cortex-R52+ 产品名);R52+ TRM §4.3.90 Table 4-208 pp.201-202,Table 4-2 p.55 op2=7 alias 行复位 0x410FD161=MIDR",
+  "r52plus_page": "pp.201-202 (§4.3.90 Table 4-208;Table 4-2 p.55)"
+ },
+ {
+  "action": "目录未建模,无需改动;记录 R52+ 页码以备扩展。",
+  "classification": "IDENTICAL",
+  "item": "VPIDR (cp15 4,0,0 c0,0,0) / VMPIDR (cp15 4,0,0 c0,0,5)",
+  "r52_fact": "VPIDR/VMPIDR 为 EL2 RW,复位等于 MIDR/MPIDR 值,HSTR.T0 陷阱 EL1 访问;R52 TRM §4.3.102/§4.3.101 pp.213-214,Table 4-2 p.53 脚注 4/6",
+  "r52plus_fact": "逐字相同(复位=MIDR/MPIDR 语义未变);R52+ TRM §4.3.102/§4.3.101 pp.216-217,Table 4-2 p.56 脚注 4/6",
+  "r52plus_page": "pp.216-217 (§4.3.102 p.216,§4.3.101 p.215;Table 4-2 p.56)"
+ },
+ {
+  "action": "无需改动;更新 source 页码为 R52+ TRM p.86 即可。",
+  "classification": "IDENTICAL",
+  "item": "AIDR (cp15 0,1,c0 op2=7)",
+  "r52_fact": "AIDR is always RES0,复位 0x00000000;R52 TRM §4.3.6 p.83,Table 4-2 p.53",
+  "r52plus_fact": "逐字相同;R52+ TRM §4.3.6 p.86,Table 4-2 p.56",
+  "r52plus_page": "p.86 (§4.3.6;Table 4-2 p.56)"
+ },
+ {
+  "action": "无需改动;source 建议补 R52+ TRM 12.6.8 p.417 与 Table 12-5 p.399 双引用,description 措辞可原样保留(同样适用于 R52+)。",
+  "classification": "IDENTICAL",
+  "item": "ED_MIDR (external debug aperture, MMIO offset 0xD00 = 3328)",
+  "r52_fact": "外部 debug 接口 MIDR,offset 0xD00;R52 TRM §4.3.69 p.170 与 Table 12-5(external debug 表)p.395;目录 ed_midr 条目 offset 3328",
+  "r52plus_fact": "offset 0xD00 保留;R52+ TRM §4.3.69 p.173 与 Table 12-5 p.399;读到的值应为 R52+ 的 0x410FD161(与内部 MIDR 一致,文档未单独给孔径复位值)",
+  "r52plus_page": "p.399 (Table 12-5;§4.3.69 p.173)"
+ },
+ {
+  "action": "无需改动;TRM 表中 0xD20 行标的 EDPFR[63:32] 与 §12.6.8 图 EDPFR[31:0]@0xD24 矛盾属 R52+ 自身文档问题,目录已有保护性描述,保留。",
+  "classification": "CONFLICT",
+  "item": "EDPFR_WORD0/WORD1 (debug_external 组, MMIO 0xD20/0xD24)",
+  "r52_fact": "R52 TRM §12.6.8 Table 12-5 汇总行:0xD20 EDPFR[63:32]、0xD24 EDPFR[31:0],与正文 Table 12-38/39 一致;目录描述记录了 summary/detail 命名不一致(低位/高位颠倒疑点)",
+  "r52plus_fact": "R52+ TRM §12.6.8 pp.417-418:Table 12-38 EDPFR[31:0]@0xD20、Table 12-39 EDPFR[63:32]@0xD24(正文内两表为低在后高在前 0xD20=low?);Table 12-5 汇总 p.399 同样标 0xD20 EDPFR[63:32]/0xD24 EDPFR[31:0],summary 与 detail 的 low/high 命名矛盾原样保留,值(GIC=1/AdvSIMD 0或F/FP=0/ELn=0)与 R52 逐字相同",
+  "r52plus_page": "pp.417-418 (§12.6.8 Tables 12-38/39;Table 12-5 p.399)"
+ },
+ {
+  "action": "无需改动;可加 R52+ source 引用 §12.6.9 pp.418-419。",
+  "classification": "CHIP",
+  "item": "EDDFR 相关身份容量(目录未直接建模,但影响 debug_external 身份核对)",
+  "r52_fact": "EDDFR:CTX_CMPs=1(2 个 context-aware breakpoints)/WRPs=7(8 watchpoints)/BRPs=7(8 breakpoints)/PMUVer=1(PMUv3)/TraceVer=0;R52 TRM §12.6.9 Table 12-40 p.415",
+  "r52plus_fact": "全部值逐字相同(含 BRPs 行复制了 R52 的文案笔误 Eight watchpoints implemented);R52+ TRM §12.6.9 Table 12-40 p.419",
+  "r52plus_page": "p.419 (§12.6.9 Table 12-40)"
+ },
+ {
+  "action": "R52+ 目录身份条目可按此放开(替换 source 为 R52+ TRM 102199_0001_03_en 对应页码,Page 169→172 等);注意 §4.2.15/4.2.36 的复位汇总表是后续批量核对的锚点(与 R52 pp.52-53 对应 R52+ pp.54-56,除 MIDR 外全部 ID 行已核对相同)。",
+  "classification": "ARCH",
+  "item": "§2 概述/产品修订与差异列表",
+  "r52_fact": "R52 TRM §2.7 Product revisions 描述 R52 自身 r0p0→r1p4 修订;§2.1.3 Table 2-1 配置选项含 AXIS ID bits(5-16 preferred)等",
+  "r52plus_fact": "§2.7 (pp.43-44) 仅列 R52+ 自身 r0p0(first release)/r0p1(errata fixes,见 E.1 p.716)两版,无与 R52 的差异列表(全文无 Cortex-R52 non-plus 对比章节);§2.1.3 Table 2-1 (pp.30-31) 配置选项与 R52 Table 2-1 (pp.28-29) 相同,唯 R52+ 删去 AXIS ID bits 行、AXI bus protection 增加数据完整性选项(与 flash ECC 扩展呼应);§2.1 说 1-4 核 Armv8-R AArch32、DCLS,均同 R52。文档历史 Table E-2..E-5 (pp.717-719) 为编辑性修订记录,不涉身份寄存器语义",
+  "r52plus_page": "pp.28-31 (§2.1/§2.1.1/§2.1.3);pp.43-44 (§2.7);pp.716-719 (E.1)"
+ },
+ {
+  "action": "保持只读观察;上板验证预期 0x410FD161/0xD16,若读回 0x411FD160 需另查硅片实现差异再重开 CHIP 项。",
+  "classification": "CHIP",
+  "item": "任务预期值 0x411FD160 与 R52+ TRM 实际复位值不符",
+  "r52_fact": "(不适用——R52 侧无此项)",
+  "r52plus_fact": "任务文本预期 MIDR=0x411FD160,但 R52+ TRM Table 4-2 p.55 复位值为 0x410FD161(0x410F_D161:Implementer=0x41,bit[23:20]=0x0,Arch=0xF);§4.3.69 p.172 Variant=0x0/Revision=0x1 亦与 0x410FD161 一致。0x411FD160(Implementer 后 nibble=1 且 Revision=0)与 TRM 任何位置都不符,疑为任务文本笔误(0x411FD160 vs 0x410FD161)",
+  "r52plus_page": "p.55 (Table 4-2);p.172 (§4.3.69)"
+ },
+ {
+  "item": "pmcr (register: encoding, bit layout, PMCR.N, IMP)",
+  "r52_fact": "MRC/MCR p15,0,c9,c12,0; RW; reset 0x41132000 (Table 13-1 p.434). Bit layout E/P/C/D/X/DP/LC/N/IDCODE/IMP identical; N=0b00100 = four counters (Table 13-2 p.436); IMP=0x41 (p.435). Four counters confirmed in 13.1 (p.432) and Table 4-10 c9 summary (p.58).",
+  "r52plus_fact": "MRC/MCR p15,0,c9,c12,0; RW; reset 0x41162000 (Table 13-1 p.438). Bit layout identical (Table 13-2 pp.439-441); N=0b00100 = four counters (p.440); IMP=0x41 (p.440). Four counters confirmed in 13.1 (p.436), Table 4-10 c9 summary (p.61) and PMCFGR.N=0x04 (p.446). Only IDCODE/reset value differ (see separate finding).",
+  "r52plus_page": "pp.438-441 (Table 13-1 p.438; Table 13-2 pp.439-441)",
+  "classification": "IDENTICAL",
+  "action": "除 IDCODE 外全部按 IDENTICAL 放开;目录位域(N/E/P/C/D/X/DP/LC/IMP)与访问条件无需改动。"
+ },
+ {
+  "item": "pmcr.IDCODE field + PMCR reset value",
+  "r52_fact": "IDCODE[23:16]=0x13 'Cortex-R52' (Table 13-2, 100026_0104_01_en p.436); full reset 0x41132000 (Table 13-1 p.434). Profile field description at cortex-r52+.toml:89400 and scripts/register_pmu_metadata.py:24 say 'R52 PMU identification code 0x13'.",
+  "r52plus_fact": "IDCODE[23:16]=0x16 'Cortex-R52+' (Table 13-2, 102199_0001_03_en p.440); full reset 0x41162000 (Table 13-1 p.438). Chip-specific identity value differs from R52.",
+  "r52plus_page": "p.440 (IDCODE); p.438 (reset 0x41162000)",
+  "classification": "CHIP",
+  "action": "逐项记录后放开:cortex-r52+.toml PMCR.IDCODE 描述改为 'R52+ PMU identification code 0x16'(新 TRM p.440),register_pmu_metadata.py 需按 cpu 分支提供 R52+ 文案;src/registers/pmu.rs:85 的 PMCR 掩码 0x41132000 须扩展接受 0x41162000(R52+ 物理读数),否则 R52+ PMU 证据永远关闭。"
+ },
+ {
+  "item": "pmceid0",
+  "r52_fact": "RO, c9 0 c12 6, reset 0x6E1FFFDB (Table 13-1 p.434; 13.3.2 p.437).",
+  "r52plus_fact": "RO, c9 0 c12 6, reset 0x6E1FFFDB (Table 13-1 p.438; 13.3.2 pp.441-442). Character-level pdfplumber extraction confirms 0x6E1FFFDB (one vision pass misread it as 0x6E1FFEDB); value is internally consistent with the identical event list (bits {0,1,3,4,6-20,25,26,27,29,30}).",
+  "r52plus_page": "p.438 (Table 13-1); pp.441-442 (13.3.2)",
+  "classification": "IDENTICAL",
+  "action": "放开;目录无需改动。注意本值与 R52 完全相同,无需新页码值记录(仍建议在 F-04 台账登记新页码 p.438)。"
+ },
+ {
+  "item": "pmceid1",
+  "r52_fact": "RO, c9 0 c12 7, reset 0x0000001E (Table 13-1 p.434; 13.3.3 p.438).",
+  "r52plus_fact": "RO, c9 0 c12 7, reset 0x0000001E (Table 13-1 p.438; 13.3.3 pp.442-443).",
+  "r52plus_page": "p.438; pp.442-443",
+  "classification": "IDENTICAL",
+  "action": "放开;无需改动。"
+ },
+ {
+  "item": "pmevcntr0-3 (four event counters)",
+  "r52_fact": "Four 32-bit event counters, c14 0 c8 0-3, RW, reset UNK (Table 13-1 p.434; Table 4-15 c14 summary p.62; 13.1 'The PMU provides four counters' p.432).",
+  "r52plus_fact": "Four 32-bit event counters, c14 0 c8 0-3, RW, reset UNK (Table 13-1 p.438; Table 4-15 p.65; 13.1 p.436; PMCFGR.N=0x04 'Four counters' p.446). Counter count is unchanged: PMCR.N=0b00100 (p.440) and PMCFGR.N=0x04 (p.446).",
+  "r52plus_page": "p.438 (Table 13-1); p.446 (PMCFGR.N=0x04); p.465 (Table 4-15 c14)",
+  "classification": "IDENTICAL",
+  "action": "放开;目录 pmevcntr0-3 保持四计数器不变。任务重点'PMCR.N 计数器数量差异'结论:无差异,仍为 4。"
+ },
+ {
+  "item": "pmevtyper0-3",
+  "r52_fact": "c14 0 c12 0-3, RW, reset UNK (Table 13-1 p.434; Table 4-15 p.62).",
+  "r52plus_fact": "c14 0 c12 0-3, RW, reset UNK (Table 13-1 p.438; Table 4-15 p.65).",
+  "r52plus_page": "p.438; p.465",
+  "classification": "IDENTICAL",
+  "action": "放开;无需改动。"
+ },
+ {
+  "item": "pmccntr",
+  "r52_fact": "64-bit cycle counter, MRRC p15,0,c9 (Table 4-17 64-bit summary p.64), RW, reset UNK; 13.1.3 'a 64-bit cycle counter' (p.432).",
+  "r52plus_fact": "64-bit cycle counter, MRRC p15,0,c9 (Table 4-17 p.67), RW, reset UNK; 13.1.3 (p.436).",
+  "r52plus_page": "p.436; p.467 (Table 4-17)",
+  "classification": "IDENTICAL",
+  "action": "放开;无需改动。"
+ },
+ {
+  "item": "pmccfiltr",
+  "r52_fact": "c14 0 c15 7, RW, reset 0x00000000 (Table 13-1 p.434; Table 4-15 p.62).",
+  "r52plus_fact": "c14 0 c15 7, RW, reset 0x00000000 (Table 13-1 p.438; Table 4-15 p.65).",
+  "r52plus_page": "p.438; p.465",
+  "classification": "IDENTICAL",
+  "action": "放开;无需改动。"
+ },
+ {
+  "item": "pmcntenset / pmcntenclr",
+  "r52_fact": "c9 0 c12 1/2, RW, reset UNK (Table 13-1 p.434).",
+  "r52plus_fact": "c9 0 c12 1/2, RW, reset UNK (Table 13-1 p.438).",
+  "r52plus_page": "p.438",
+  "classification": "IDENTICAL",
+  "action": "放开;无需改动。"
+ },
+ {
+  "item": "pmovsr / pmovsset",
+  "r52_fact": "c9 0 c12 3 (RW, UNK) and c9 0 c14 3 (RW, UNK) (Table 13-1 p.434).",
+  "r52plus_fact": "c9 0 c12 3 (RW, UNK) and c9 0 c14 3 (RW, UNK) (Table 13-1 pp.438-439).",
+  "r52plus_page": "pp.438-439",
+  "classification": "IDENTICAL",
+  "action": "放开;无需改动。"
+ },
+ {
+  "item": "pmintenset / pmintenclr",
+  "r52_fact": "c9 0 c14 1/2, RW, UNK (Table 13-1 p.434; Table 4-10 p.58).",
+  "r52plus_fact": "c9 0 c14 1/2, RW, UNK (Table 13-1 p.439; Table 4-10 p.61).",
+  "r52plus_page": "p.439; p.461",
+  "classification": "IDENTICAL",
+  "action": "放开;无需改动。"
+ },
+ {
+  "item": "pmselr",
+  "r52_fact": "c9 0 c12 5, RW, UNK (Table 13-1 p.434). SEL semantics (0-3 select counters; 31 exposes PMCCFILTR via PMXEVTYPER) are Armv8-R-profile-defined, unchanged by TRM.",
+  "r52plus_fact": "c9 0 c12 5, RW, UNK (Table 13-1 p.438). 13.2 note: PMU registers 'fully described in the Armv8-R AArch32 profile... no Cortex-R52+-specific behaviors' (p.438). PMCCFILTR remains at c14 0 c15 7, so SEL=31 semantics unchanged.",
+  "r52plus_page": "p.438",
+  "classification": "IDENTICAL",
+  "action": "放开;无需改动。"
+ },
+ {
+  "item": "pmxevtyper / pmxevcntr",
+  "r52_fact": "c9 0 c13 1/2, RW; PMXEVTYPER reset 0x00000000, PMXEVCNTR UNK (Table 13-1 p.434).",
+  "r52plus_fact": "c9 0 c13 1/2, RW; PMXEVTYPER reset 0x00000000, PMXEVCNTR UNK (Table 13-1 p.438).",
+  "r52plus_page": "p.438",
+  "classification": "IDENTICAL",
+  "action": "放开;无需改动。"
+ },
+ {
+  "item": "pmuserenr",
+  "r52_fact": "c9 0 c14 0, RW, reset 0x00000000 (Table 13-1 p.434).",
+  "r52plus_fact": "c9 0 c14 0, RW, reset 0x00000000 (Table 13-1 p.438).",
+  "r52plus_page": "p.438",
+  "classification": "IDENTICAL",
+  "action": "放开;无需改动。"
+ },
+ {
+  "item": "pmswinc (listed in both TRMs, absent from catalogue)",
+  "r52_fact": "c9 0 c12 4, WO, reset UNK (Table 13-1 p.434). Not catalogued in cortex-r52.toml (write-only, intentionally excluded).",
+  "r52plus_fact": "c9 0 c12 4, WO, reset UNK (Table 13-1 p.438). Not catalogued in cortex-r52+.toml either.",
+  "r52plus_page": "p.438",
+  "classification": "IDENTICAL",
+  "action": "无差异,保持两目录一致的不编目状态。"
+ },
+ {
+  "item": "PMU events list (Table 13-29)",
+  "r52_fact": "99 event IDs 0x000-0x024 (architectural), 0x060-0x08F (recommended), 0x0C0-0x0DF + ERREVENT[25:0] (implementation defined/ECC), 0x100-0x10D (attributable performance impact), 0x200-0x20A (testability); same PMUEVENTx/ERREVENTx bit positions (pp.451-457).",
+  "r52plus_fact": "Programmatic diff of both event tables: identical set of 99 event IDs, identical PMUEVENTx/ERREVENTx bit assignments, identical descriptions. Only difference: implementation-defined mnemonics renamed KITE_* -> HIRZER_* (internal codename change, no event-ID or semantic change). PMCEID reset values unchanged (0x6E1FFFDB/0x0000001E), consistent with the unchanged event list.",
+  "r52plus_page": "pp.455-461 (13.6, Table 13-29)",
+  "classification": "IDENTICAL",
+  "action": "放开;事件列表无变化,KITE_/HIRZER_ 前缀为内部代号改名,不需要目录动作。"
+ },
+ {
+  "item": "MMIO PMCFGR (offset 0xE00, not catalogued)",
+  "r52_fact": "RO; N=0x04 (four counters), Size=0b111111 (64-bit counters), EX=1, CCD=1, CC=1, NCG/WT/NA/UEN RAZ (Table 13-6, 13.5.1, p.442).",
+  "r52plus_fact": "RO; N=0x04, Size=64-bit counters, EX=1, CCD=1, CC=1, NCG/WT/NA/UEN RAZ — all values identical (Table 13-6, 13.5.1, p.446).",
+  "r52plus_page": "p.446 (Table 13-6)",
+  "classification": "IDENTICAL",
+  "action": "未编目于任何 profile,无需动作;如未来编目,R52+ 页码为 p.446。"
+ },
+ {
+  "item": "MMIO PMPIDR0 (offset 0xFE0, not catalogued)",
+  "r52_fact": "Part_0 = 0xB6, least significant byte of PMU part number (Table 13-9, p.444).",
+  "r52plus_fact": "Part_0 = 0xBB (Table 13-9, p.448). PMU component part number byte differs (with unchanged PMPIDR1 Part_1=0x9: 12-bit part 0x9B6 -> 0x9BB).",
+  "r52plus_page": "p.448 (Table 13-9)",
+  "classification": "CHIP",
+  "action": "芯片特定身份值差异;当前未编目(profile 无 PMU MMIO 组件),记录备查即可,无需目录改动。"
+ },
+ {
+  "item": "MMIO PMPIDR2 (offset 0xFE8, not catalogued)",
+  "r52_fact": "Revision = 0x5, labelled r1p4; JEDEC=1, DES_1=0b011 (Table 13-13, p.445).",
+  "r52plus_fact": "Revision = 0x1, labelled r0p1; JEDEC=1, DES_1=0b011 (Table 13-13, p.449). Revision nibble differs.",
+  "r52plus_page": "p.449 (Table 13-13)",
+  "classification": "CHIP",
+  "action": "芯片特定修订值差异;未编目,记录备查。注意与 R52 TRM 自身的 MIDR r1p4 表述一致地对应各自版本,不构成冲突。"
+ },
+ {
+  "item": "MMIO PMCIDR0-3 (offsets 0xFF0-0xFFC, not catalogued)",
+  "r52_fact": "PMCIDR0=0x0D, PMCIDR1=0x90, PMCIDR2=0x05, PMCIDR3=0xB1 (Table 13-19, p.448).",
+  "r52plus_fact": "PMCIDR0=0x0D, PMCIDR1=0x90, PMCIDR2=0x05, PMCIDR3=0xB1 (Table 13-19, p.452). Identical CoreSight component IDs.",
+  "r52plus_page": "p.452 (Table 13-19)",
+  "classification": "IDENTICAL",
+  "action": "未编目,无需动作。"
+ },
+ {
+  "item": "cntfrq",
+  "r52_fact": "c14 0 c0 0, 32-bit; reset software-provided/UNK; TRM defers to Armv8-R profile (Table 11-1 p.380; Table 4-15 p.62).",
+  "r52plus_fact": "c14 0 c0 0, 32-bit; same reset semantics; Table 11-1 note: registers 'fully documented in the Armv8-R AArch32 profile... no Cortex-R52+-specific details' (p.384; Table 4-15 p.65).",
+  "r52plus_page": "p.384 (Table 11-1); p.465 (Table 4-15)",
+  "classification": "IDENTICAL",
+  "action": "放开;无需改动。"
+ },
+ {
+  "item": "cntkctl",
+  "r52_fact": "c14 0 c1 0, 32-bit, reset 0x00000000 (Table 4-15 p.62); field layout PL0PCTEN/PL0VCTEN/EVNTEN/EVNTDIR/EVNTI/PL0VTEN/PL0PTEN from Armv8-R/DDI0406C.",
+  "r52_fact_plus": "",
+  "r52plus_fact": "c14 0 c1 0, 32-bit, reset 0x00000000 (Table 4-15 p.65). Chapter-11 body text word-for-word identical to R52 (only product-name substitution).",
+  "r52plus_page": "p.465 (Table 4-15); p.384 (Table 11-1)",
+  "classification": "IDENTICAL",
+  "action": "放开;无需改动。"
+ },
+ {
+  "item": "cntp_tval / cntp_ctl / cntp_cval (EL1 physical timer)",
+  "r52_fact": "c14 0 c2 0/1 (MRC) and MRRC Op1 2 c14; CNTP_CTL reset bit[0]=0 (footnote 68, Table 11-1 p.380-381).",
+  "r52plus_fact": "Same encodings and resets: CNTP_CTL bit[0]=0 (footnote 68, Table 11-1 pp.384-385; Table 4-15 footnote 18 p.65; Table 4-17 p.67).",
+  "r52plus_page": "pp.384-385 (Table 11-1); pp.465/467 (Tables 4-15/4-17)",
+  "classification": "IDENTICAL",
+  "action": "放开;无需改动。R52+ 没有新增 EL1 物理定时器视图,现有 EL1 物理定时器寄存器组与 R52 完全一致。"
+ },
+ {
+  "item": "cntv_tval / cntv_ctl / cntv_cval (virtual timer)",
+  "r52_fact": "c14 0 c3 0/1 (MRC) and MRRC Op1 3 c14; CNTV_CTL reset bit[0]=0 (Table 11-1 pp.380-381; Table 4-17 p.64).",
+  "r52plus_fact": "Same encodings and resets (Table 11-1 pp.384-385; Table 4-17 p.67).",
+  "r52plus_page": "pp.384-385; p.467",
+  "classification": "IDENTICAL",
+  "action": "放开;无需改动。"
+ },
+ {
+  "item": "cnthctl",
+  "r52_fact": "c14 4 c1 0, 32-bit; reset bits[2]=0, bits[1:0]=0b11 (footnote 69, Table 11-1 p.381; Table 4-15 footnote 19 p.62).",
+  "r52plus_fact": "c14 4 c1 0, 32-bit; reset bits[2]=0, bits[1:0]=0b11 (footnote 69, Table 11-1 p.385; Table 4-15 footnote 39 p.65... actual printed p.65 footnote 19). Identical reset composition.",
+  "r52plus_page": "p.385 (Table 11-1); p.465 (Table 4-15)",
+  "classification": "IDENTICAL",
+  "action": "放开;无需改动。"
+ },
+ {
+  "item": "cnthp_tval / cnthp_ctl / cnthp_cval (EL2 physical timer)",
+  "r52_fact": "c14 4 c2 0/1 (MRC) and MRRC Op1 6 c14; CNTHP_CTL reset bit[0]=0 (footnote 68); footnotes identical (Table 11-1 p.381; Table 4-17 p.64).",
+  "r52plus_fact": "Same encodings and footnotes 68/69 with identical text (Table 11-1 p.385; Table 4-17 p.67).",
+  "r52plus_page": "p.385; p.467",
+  "classification": "IDENTICAL",
+  "action": "放开;无需改动。"
+ },
+ {
+  "item": "cntpct / cntvct (64-bit counters)",
+  "r52_fact": "MRRC p15,0,c14 (CNTPCT, Op1 0) and MRRC p15,1,c14 (CNTVCT, Op1 1); 64-bit, reset UNK (Table 11-1 p.380; Table 4-17 p.64).",
+  "r52plus_fact": "Same encodings and widths, reset UNK (Table 11-1 p.384; Table 4-17 p.67).",
+  "r52plus_page": "p.384; p.467",
+  "classification": "IDENTICAL",
+  "action": "放开;无需改动。"
+ },
+ {
+  "item": "cntvoff (virtual offset)",
+  "r52_fact": "MRRC p15,4,c14, 64-bit, reset UNK (Table 11-1 p.381; Table 4-17 p.64).",
+  "r52plus_fact": "Same (Table 11-1 p.385; Table 4-17 p.67).",
+  "r52plus_page": "p.385; p.467",
+  "classification": "IDENTICAL",
+  "action": "放开;无需改动。"
+ },
+ {
+  "item": "New EL1 physical timer view on R52+ (task question)",
+  "r52_fact": "R52 implements exactly three timer views: EL1 physical timer, EL2 physical timer, virtual timer (11.2, p.379). Table 11-1 lists 15 timer registers and nothing more.",
+  "r52plus_fact": "R52+ implements exactly the same three views: 'An EL1 physical timer. / An EL2 physical timer. / A virtual timer.' (11.2, p.383). Table 11-1 lists the identical 15 registers; no additional EL1 physical timer view, no CNTPOFF/CNTHV_* or similar additions anywhere in ch11 or the c14 summaries.",
+  "r52plus_page": "p.383 (11.2); pp.384-385 (Table 11-1)",
+  "classification": "IDENTICAL",
+  "action": "确认无新增定时器视图;定时器部分可整组放开。"
+ },
+ {
+  "item": "New PMU/Generic-Timer registers on R52+ (task question)",
+  "r52_fact": "System-register summaries: c9 PMU rows (Table 4-10 p.58), c14 rows (Table 4-15 p.62), 64-bit rows (Table 4-17 p.64) define the complete PMU+timer register set.",
+  "r52plus_fact": "Register-name sets in the corresponding tables are exactly identical: Table 4-10 (p.61), Table 4-15 (p.65), Table 4-17 (p.67). No new PMU or timer system register is added on R52+; IMP_* test registers in c15 (IMP_TESTR0/1, p.66 Table 4-16) are present in both TRMs and outside PMU/timer scope.",
+  "r52plus_page": "pp.61, 65, 67 (Tables 4-10, 4-15, 4-17)",
+  "classification": "IDENTICAL",
+  "action": "确认无新增寄存器;无需目录增补。"
+ },
+ {
+  "item": "HDCR.HPMN/HPMD PMU counter-access behaviour",
+  "r52_fact": "EL0/EL1 accessible counter count restricted by HDCR.HPMN; HDCR.HPMD controls Guest-OS event counting in Hyp mode (13.1.5, p.433). PMCR traps: HDCR.TPM/TPMCR, HSTR.T9, PMUSERENR.EN (13.3.1, p.435).",
+  "r52plus_fact": "Identical text: HDCR.HPMN/HPMD (13.1.5, p.437); PMCR traps HDCR.TPM/TPMCR, HSTR.T9, PMUSERENR.EN (13.3.1, p.439).",
+  "r52plus_page": "p.437 (13.1.5); p.439 (13.3.1 traps)",
+  "classification": "IDENTICAL",
+  "action": "放开;目录 access_condition 中 HDCR.TPM/TPMCR/HPMN、HSTR.T9 相关描述对 R52+ 同样成立。"
+ },
+ {
+  "item": "PMU interrupt (PPI ID 23) and PMUEVENT export rules",
+  "r52_fact": "PMU interrupt is PPI ID 23; export rules keyed on DBGEN/NIDEN/HIDEN/HNIDEN and HCR.TGE per EL (13.1.5 p.433, 13.7 p.457, 13.8 p.457).",
+  "r52plus_fact": "Identical: PPI ID 23 (13.7, p.461); identical export authentication text (13.1.5, pp.436-437).",
+  "r52plus_page": "pp.436-437 (13.1.5); p.461 (13.7)",
+  "classification": "IDENTICAL",
+  "action": "放开;无需改动。"
+ },
+ {
+  "item": "MPUIR (mpuir, EL1 MPU type)",
+  "r52_fact": "EL0 -, EL1 RO, EL2 RO; HCR.TID1 traps EL1 reads. 32-bit. Bits [31:24] RES0, [23:16] IREGION RES0, [15:8] DREGION = 16/20/24 (build-config), [7:1] RES0, [0] nU (R52 unified, 0). MRC p15,0,c0,c0,4. Reset footnote (Table 4-2 fn.2): 0x1000/0x1400/0x1800 by region count. R52 TRM 4.3.77, Tables 4-178/4-179, pp.181-182; summary p.52.",
+  "r52plus_fact": "Section text identical to R52 word-for-word (verified by normalized diff; only diff is a duplicated 'Bits Name Function' header line from layout extraction). EL0 -, EL1 RO, EL2 RO; HCR.TID1 trap unchanged; DREGION 16/20/24; nU=0 unified; MRC p15,0,c0,c0,4. Reset footnote (Table 4-2 fn.2, p.55): 0x1000/0x1400/0x1800. Section now at 4.3.77, pp.184-185 (heading p.184, table p.185).",
+  "r52plus_page": "4.3.77, Tables 4-178/4-179, pp.184-185; summary Table 4-2 fn.2 p.55",
+  "classification": "IDENTICAL",
+  "action": "Accept the inherited R52 definition for R52+. Only re-point the source reference to 102199_0001_03_en 4.3.77, Tables 4-178/4-179, pp.184-185 (p.184) and drop the 'inherited/unverified' tag for this register. Bit layout, encodings, EL rules and capacity values need no change."
+ },
+ {
+  "item": "HMPUIR (hmpuir, EL2 MPU type)",
+  "r52_fact": "EL2 only, RO, no traps/enables. Bits [31:8] RES0, [7:0] REGION = 0/16/20/24. MRC p15,4,c0,c0,4. R52 TRM 4.3.47, Tables 4-113/4-114, pp.135-136; reset footnote (Table 4-2 fn.5): 0x0/0x10/0x14/0x18.",
+  "r52plus_fact": "Section text byte-identical to R52 (normalized diff clean). EL2 RO, REGION 0/16/20/24, same encoding. Section now at pp.138-139; Table 4-113 p.138, Table 4-114 p.139. Reset footnote (Table 4-2 fn.5, p.56) identical: 0x00000000/0x10/0x14/0x18, bits [7:0] hold the count.",
+  "r52plus_page": "4.3.47, Tables 4-113/4-114, pp.138-139; summary footnote p.56",
+  "classification": "IDENTICAL",
+  "action": "Accept inherited R52 definition; re-point source to 102199_0001_03_en 4.3.47, Tables 4-113/4-114, pp.138-139 (p.138) and remove the unverified tag. No field/enum change."
+ },
+ {
+  "item": "SCTLR (sctlr, EL1 system control)",
+  "r52_fact": "EL0 -, EL1 RW, EL2 RW; HCR.TVM traps EL1 writes, HCR.TRVM traps EL1 reads, HSTR.T1 traps EL1 accesses. Fields: M(0), A(1), C(2), CP15BEN(5,reset 1), ITD(7), SED(8), nTWI(16,reset 1), BR(17), nTWE(18,reset 1), WXN(19), UWXN(20), FI(21, RO copy of HSCTLR.FI), EE(25,CFGENDIANESSx), TE(30,CFGTHUMBEXCEPTIONSx); [29:28],[23:22],[11],[4:3] RES1; [27:26],[15:13],[10:9],[6] RES0. R52 TRM 4.3.92, Table 4-212, pp.200-203.",
+  "r52plus_fact": "Bit table and all field/reset semantics identical (only product-name text differs; normalized diff shows only 'Cortex-R52' -> 'Cortex-R52+' in the ITD deprecation note). Same traps (HCR.TVM/TRVM, HSTR.T1), same RES0/RES1 pattern, same nTWI/nTWE reset 1, FI still read-only copy of HSCTLR.FI. Section now at 4.3.92, Table 4-212, pp.203-206; body pp.203-206. Register summary Table 4-3 (p.56) SCTLR RW with footnote -9 (EE/TE config-dependent).",
+  "r52plus_page": "4.3.92, Table 4-212, pp.203-206",
+  "classification": "IDENTICAL",
+  "action": "Accept inherited R52 definition; re-point source to 102199_0001_03_en 4.3.92, Table 4-212, pp.203-206 (p.203) and clear the unverified tag. controls(False) in register_r52_core_metadata.py needs no field change."
+ },
+ {
+  "item": "HSCTLR (hsctlr, EL2 system control)",
+  "r52_fact": "EL2 only RW; EL1 accesses trap when HSTR.T1 set. Fields M(0), A(1), C(2), CP15BEN(5,reset 1), ITD(7), SED(8), I(12), BR(17), WXN(19), FI(21), EE(25, CFGENDIANESSx), TE(30, CFGTHUMBEXCEPTIONS); no nTWI/nTWE/UWXN (those are EL1-only). R52 TRM 4.3.53, Table 4-130, pp.144-147.",
+  "r52plus_fact": "Identical bit table and access rules (diff shows only two internal page cross-reference updates: 'Fast interrupts on page 45' -> 'page 48' and 'EL2-controlled MPU background region on page 274' -> 'page 278'; section numbers unchanged at 3.2.4.3 and 9.2.2). Section now at 4.3.53, Table 4-130, pp.147-150.",
+  "r52plus_page": "4.3.53, Table 4-130, pp.147-150",
+  "classification": "IDENTICAL",
+  "action": "Accept inherited R52 definition; re-point source to 102199_0001_03_en 4.3.53, Table 4-130, pp.147-150 (p.147) and clear the unverified tag. controls(True) needs no field change. If descriptions cite 'page 45'/'page 274', update to the R52+ pagination (48/278)."
+ },
+ {
+  "item": "PRSELR (prselr, EL1 region selector)",
+  "r52_fact": "EL0 -, EL1 RW, EL2 RW; accessible from EL2, and from EL1 when VSCTLR.MSA is 0. REGION field: [3:0] with bit 4 RES0 for 0/16-region builds (Tables 4-201), [4:0] for 20/24-region builds (Table 4-202). Capacity-dependent subheadings say 'EL2-controlled MPU regions' although register is the EL1 selector - documented source conflict. MRC p15,0,c6,c2,1. R52 TRM 4.3.87, Tables 4-201/4-202, pp.195-196.",
+  "r52plus_fact": "Text identical to R52 including the same internal contradiction: the section says PRSELR 'selects the current EL1-controlled MPU region registers' and the access rule is 'from EL1 when VSCTLR.MSA is 0', but the subheadings again say '0 or 16 EL2-controlled MPU regions' / '20 or 24 EL2-controlled MPU regions' (Figures 4-78/4-79, Tables 4-201/4-202). Same UNPREDICTABLE rules for >=16/>=20/>=24 writes and for 0-region builds. Section now at 4.3.87, pp.198-199; Table 4-201 p.198, Table 4-202 p.199.",
+  "r52plus_page": "4.3.87, Tables 4-201/4-202, pp.198-199",
+  "classification": "IDENTICAL",
+  "action": "Accept inherited R52 definition including its documented source-conflict caveat (the EL2-vs-EL1 heading defect is reproduced verbatim in the R52+ TRM, so the existing CONFLICT note remains valid). Re-point source to 102199_0001_03_en 4.3.87, Tables 4-201/4-202, pp.198-199 (p.198) and clear the unverified tag."
+ },
+ {
+  "item": "HPRSELR (hprselr, EL2 region selector)",
+  "r52_fact": "EL2 only RW, no traps. REGION: [3:0] (bit 4 RES0) for 0/16 EL2 regions (Table 4-122), [4:0] for 20/24 (Table 4-123); UNPREDICTABLE >=16/>=20/>=24 and for 0-region builds. MRC p15,4,c6,c2,1. R52 TRM 4.3.50, Tables 4-122/4-123, pp.139-140.",
+  "r52plus_fact": "Section text byte-identical to R52 (normalized diff clean): same capacity-split subheadings, same field widths, same UNPREDICTABLE rules, same encoding. Section now at 4.3.50, Tables 4-122/4-123, pp.142-143.",
+  "r52plus_page": "4.3.50, Tables 4-122/4-123, pp.142-143",
+  "classification": "IDENTICAL",
+  "action": "Accept inherited R52 definition; re-point source to 102199_0001_03_en 4.3.50, Tables 4-122/4-123, pp.142-143 (p.142) and clear the unverified tag. SELECTOR metadata applies unchanged."
+ },
+ {
+  "item": "PRBAR/PRBARn (prbar0-23, EL1 region base)",
+  "r52_fact": "EL0 -, EL1 RW, EL2 RW; from EL1 requires VSCTLR.MSA=0. Bits [31:6] BASE (lower inclusive limit, zero-extended), [5] RES0, [4:3] SH (00 Non-shareable, 01 UNPREDICTABLE, 10 Outer, 11 Inner; Table 4-196), [2:1] AP (00 EL1 RW/EL0 none, 01 RW/RW, 10 EL1 RO/EL0 none, 11 RO/RO; Table 4-197), [0] XN. Resets UNKNOWN. Direct access PRBAR0-PRBAR23 via MRC p15,0+nDIV16,c6,c8+n[3:1],4*n[0]. R52 TRM 4.3.85, Tables 4-195/4-196/4-197, pp.192-193.",
+  "r52plus_fact": "Section body identical word-for-word (verified via clean normalized diff after excluding the changelog; bit table, SH/AP encodings, VSCTLR.MSA condition, UNKNOWN reset, direct-access formula 0-23, and MRC/MCR encodings all unchanged). Section now at 4.3.85, pp.194-195; Table 4-195 p.195, Tables 4-196/4-197 p.196. c6 summary Table 4-7 (p.58-59) lists PRBAR0-14 even (op1 0, c8-15, op2 0/4), PRBAR16-22 even (op1 1, c8-12), PRBAR1-15/17-23 odd, reset UNK - same as R52 with p.194 reference. Chapter 9.4 (p.280-281) direct-access encoding identical; Table 9-9 (p.283) same rows.",
+  "r52plus_page": "4.3.85, Tables 4-195/4-196/4-197, pp.194-196; 9.4 pp.280-281; Table 9-9 p.283",
+  "classification": "IDENTICAL",
+  "action": "Accept inherited R52 definition for prbar0-23 (0-23 range remains exactly accurate - R52+ still provides direct access PRBAR0 to PRBAR23 and 16/20/24 are the only EL1 capacities). Re-point source to 102199_0001_03_en 4.3.85, Tables 4-195/4-196/4-197, pp.194-196 (p.194) and clear the unverified tag. No field layout change."
+ },
+ {
+  "item": "PRLAR/PRLARn (prlar0-23, EL1 region limit)",
+  "r52_fact": "EL0 -, EL1 RW, EL2 RW; from EL1 requires VSCTLR.MSA=0. Bits [31:6] LIMIT (upper inclusive, postfixed 0x3F), [5:4] RES0, [3:1] AttrIndx (indexes MAIRx), [0] EN (reset 0; rest UNKNOWN). Direct access PRLAR0-PRLAR23 via 4*n[0]+1. R52 TRM 4.3.86, Table 4-199, pp.193-194.",
+  "r52plus_fact": "Section text byte-identical to R52 (normalized diff clean). Same LIMIT/AttrIndx/EN layout, same 0x3F postfix, EN resets to zero, same direct-access range 0-23 and encoding. Section now at 4.3.86, pp.196-197; Table 4-199 p.197. R52+ TRM Issue 03 changelog (which also applies to R52 TRM Issue 01 text) confirms the historical corrections 'Changed all use of 24 to 23' and 'Switched to correct PRLAR17-23' in 9.4/9.5 are already incorporated in this edition - both PDFs agree.",
+  "r52plus_page": "4.3.86, Table 4-199, pp.196-197; 9.4 pp.280-281; Table 9-9 p.283",
+  "classification": "IDENTICAL",
+  "action": "Accept inherited R52 definition for prlar0-23; re-point source to 102199_0001_03_en 4.3.86, Table 4-199, pp.196-197 (p.196) and clear the unverified tag. Range 0-23 still accurate."
+ },
+ {
+  "item": "HPRBAR/HPRBARn (hprbar0-23, EL2 region base)",
+  "r52_fact": "EL2 only RW, no traps. Bits [31:6] BASE, [5] RES0, [4:3] SH (Table 4-117), [2:1] AP for EL2-controlled MPU (00 EL2 RW/EL0-1 none, 01 RW any, 10 EL2 RO/none, 11 RO any; Table 4-118), [0] XN. Resets UNKNOWN. Direct HPRBAR0-HPRBAR23 via MRC p15,4+nDIV16,c6,c8+n[3:1],4*n[0]. R52 TRM 4.3.48, Tables 4-116/4-117/4-118, pp.136-138.",
+  "r52plus_fact": "Section text byte-identical to R52 (normalized diff clean), including the same typo in both TRMs: the direct-access example comments say 'Read PRBARn into Rt' / 'Write PRBARn' although the instruction is the HPRBAR encoding (MRC p15,4+nDIV16,...). Same AP/SH/XN encodings and UNKNOWN reset. Section now at 4.3.48, pp.139-140; Tables 4-116/4-117/4-118 pp.139-140. c6 summary (p.59) and 9.4/9.5 unchanged: HPRBAR0-23 direct range intact.",
+  "r52plus_page": "4.3.48, Tables 4-116/4-117/4-118, pp.139-140; 9.4 pp.280-281; Table 9-9 p.283",
+  "classification": "IDENTICAL",
+  "action": "Accept inherited R52 definition for hprbar0-23; re-point source to 102199_0001_03_en 4.3.48, Tables 4-116/4-117/4-118, pp.139-140 (p.139) and clear the unverified tag. Note (optional, cosmetic): the 'PRBARn' comment typo inside the HPRBARn access example exists in both TRMs - no action needed, it is an Arm documentation defect, not a difference."
+ },
+ {
+  "item": "HPRLAR/HPRLARn (hprlar0-23, EL2 region limit)",
+  "r52_fact": "EL2 only RW, no traps. Bits [31:6] LIMIT (postfix 0x3F), [5:4] RES0, [3:1] AttrIndx (indexes HMAIRx), [0] EN reset 0, rest UNKNOWN. Direct HPRLAR0-HPRLAR23 via 4*n[0]+1 (example comments again say 'PRLARn' - same typo). R52 TRM 4.3.49, Table 4-120, pp.138-139.",
+  "r52plus_fact": "Section text byte-identical to R52 (normalized diff clean); same layout, reset and direct-access range 0-23, same PRLARn comment typo. Section now at 4.3.49, Table 4-120, pp.141-142.",
+  "r52plus_page": "4.3.49, Table 4-120, pp.141-142; Table 9-9 p.283",
+  "classification": "IDENTICAL",
+  "action": "Accept inherited R52 definition for hprlar0-23; re-point source to 102199_0001_03_en 4.3.49, Table 4-120, pp.141-142 (p.141) and clear the unverified tag."
+ },
+ {
+  "item": "MAIR0/MAIR1 (mair0/mair1, EL1 attribute bytes)",
+  "r52_fact": "EL0 -, EL1 RW, EL2 RW; HCR.TVM traps EL1 writes, HCR.TRVM traps EL1 reads, HSTR.T10 traps EL1 accesses. MAIR0 Attr0-3 at [7:0]/[15:8]/[23:16]/[31:24], MAIR1 Attr4-7; AttrIndx[2] selects MAIR0 (0) or MAIR1 (1). Attr<n>[7:4] encodings (Table 4-163): 0000 Device (see low nibble), 00RW(RW!=00) Outer WT transient, 0100 Outer Non-cacheable, 01RW WB transient, 10RW WT non-transient, 11RW WB non-transient; transient hint ignored (footnote 61). Attr<n>[3:0] (Table 4-164): Device-nGnRnE/nGnRE/nGRE/GRE when [7:4]==0000, else Inner cacheability; reserved combos UNPREDICTABLE. R/W: 0 do-not-allocate, 1 allocate (Table 4-165). Resets UNKNOWN. MRC p15,0,c10,c2,{0,1}. R52 TRM 4.3.70, Tables 4-162/4-163/4-164, pp.170-172.",
+  "r52plus_fact": "Attribute tables identical to R52 in every encoding row; the only diff lines are the internal cross-reference 'on page 171' -> 'on page 174' (same tables, renumbered pages) and the product name. Same EL rules, same AttrIndx[2] MAIR selection, same 'transient hint is ignored' footnote, same R/W allocation semantics, UNKNOWN reset, MRC/MCR encodings. Section now at 4.3.70, pp.173-175; Table 4-162 p.174, Tables 4-163/4-164 p.174, Table 4-165 p.175.",
+  "r52plus_page": "4.3.70, Tables 4-162/4-163/4-164/4-165, pp.173-175",
+  "classification": "IDENTICAL",
+  "action": "Accept inherited R52 definition; re-point source to 102199_0001_03_en 4.3.70, Tables 4-162/4-163/4-164/4-165, pp.173-175 (p.174) and clear the unverified tag. MAIR attribute-byte semantics (Device outer-nibble-zero rule, UNPREDICTABLE reserved encodings, ignored transient hint) carry over unchanged."
+ },
+ {
+  "item": "HMAIR0/HMAIR1 (hmair0/hmair1, EL2 attribute bytes)",
+  "r52_fact": "EL2 only RW; EL1 accesses trap when HSTR.T10 set. HMAIR0 Attr0-3, HMAIR1 Attr4-7, same byte layout as MAIR; Attr<n>[7:4] (Table 4-105) and Attr<n>[3:0] (Table 4-106) use the same Device/Normal encodings with Outer/Inner transient variants; R/W allocate (Table 4-107). Resets UNKNOWN. MRC p15,4,c10,c2,{0,1}. R52 TRM 4.3.45, Tables 4-103/4-104, pp.131-133.",
+  "r52plus_fact": "Section text byte-identical to R52 (normalized diff clean): Tables 4-103/4-104 (pp.134-135 in R52+), 4-105/4-106/4-107 encoding rows all match, HSTR.T10 rule unchanged, UNKNOWN reset unchanged. Note: unlike the EL1 MAIR, the HMAIR low-nibble table carries no 'transient hint is ignored' footnote in either TRM (the R52 profile's shared 'R52 ignores the transient hint' wording covers EL1 only in the R52 TRM; the EL1 R52+ MAIR retains footnote 61).",
+  "r52plus_page": "4.3.45, Tables 4-103/4-104/4-105/4-106/4-107, pp.134-135",
+  "classification": "IDENTICAL",
+  "action": "Accept inherited R52 definition; re-point source to 102199_0001_03_en 4.3.45, Tables 4-103/4-104, pp.134-135 (p.134) and clear the unverified tag. No encoding change. (Optional wording check: the profile description says 'R52 ignores the transient hint' for HMAIR too; that footnote exists only in the EL1 MAIR section of the TRM, not the HMAIR section - pre-existing R52 wording, not an R52+ difference.)"
+ },
+ {
+  "item": "HPRENR (hprenr, EL2 region-enable bitmap)",
+  "r52_fact": "EL2 only RW, no traps. Reset 0x00000000. Capacity-dependent: 0 regions -> whole register RAZ (Table 4-109), 16 -> [15:0] ENABLES/[31:16] RAZ (Table 4-110), 20 -> [19:0]/[31:20] RAZ (Table 4-111), 24 -> [23:0] ENABLES/[31:24] RAZ (Table 4-112). MRC p15,4,c6,c1,1. R52 TRM 4.3.46, Tables 4-110/4-111/4-112, pp.133-135.",
+  "r52plus_fact": "Section text byte-identical to R52 (normalized diff clean), including all four capacity-dependent bit-assignment tables and the RAZ rules. Reset 0x00000000 confirmed in c6 summary Table 4-7 (p.59). Section now at 4.3.46, pp.136-138; Tables 4-109 to 4-112 at pp.136-138.",
+  "r52plus_page": "4.3.46, Tables 4-109/4-110/4-111/4-112, pp.136-138; Table 4-7 p.59",
+  "classification": "IDENTICAL",
+  "action": "Accept inherited R52 definition; re-point source to 102199_0001_03_en 4.3.46, Tables 4-109..4-112, pp.136-138 (p.136) and clear the unverified tag. The 24-bit ENABLES envelope field with per-capacity RAZ notes remains correct."
+ },
+ {
+  "item": "MPU region capacities (EL1 16/20/24; EL2 0/16/20/24)",
+  "r52_fact": "R52: each core has EL1 MPU with 16, 20 or 24 regions; EL2 MPU optionally 0, 16, 20 or 24 (TRM 9.1 p.272, Table 2-1 p.28). MPUIR.DREGION 16/20/24; HMPUIR.REGION 0/16/20/24. Direct PRBAR/PRLAR/HPRBAR/HPRLAR access to 0-23. Region base 64-byte aligned, min region size 64 bytes.",
+  "r52plus_fact": "Unchanged. Table 2-1 (Configuration options, p.30-31): 'EL1-controlled MPU: 16, 20, or 24 programmable EL2-controlled Memory Protection Unit (MPU) regions per core' and 'EL2-controlled MPU: 0, 16, 20, or 24 programmable EL2-controlled MPU regions per core' (row labels interleave with the Lock-step rows exactly as in the R52 table - same layout artifact, values identical). Section 9.1 (p.276): 'Each processor core has an EL1-controlled MPU with 16, 20, or 24 programmable regions, and an EL2-controlled MPU which optionally supports 0, 16, 20, or 24 programmable regions.' Section 9.2 (p.277): base 64-byte aligned, min size 64 bytes, BASE:000000..LIMIT:111111 inclusive. Chapter 9 body is otherwise identical to R52 modulo pagination (+4) and product name.",
+  "r52plus_page": "Table 2-1 pp.30-31; 9.1 p.276; 9.2 p.277",
+  "classification": "IDENTICAL",
+  "action": "No change: keep the 0-23 register range and the 16/20/24 + 0/16/20/24 capacity enums exactly as inherited. This is the key positive finding for the audit - the R52+ region-count model is unchanged, so prbar0-23/prlar0-23/hprbar0-23/hprlar0-23 entries remain accurate once the 'inherited' tag is cleared."
+ },
+ {
+  "item": "MPU region-count input signal (task premise: 'CFGMPURGN input signal')",
+  "r52_fact": "No CFGMPURGN or any MPU-region-count input signal exists in the R52 TRM. Appendix A.4 (Table A-5, pp.574-576) lists only: CFGAXISTCMBASEADDR, CFGCLUSTERUTID, CFGDBGROMADDR(V), CFGENDIANESSx, CFGFLASH*, CFGLLPP*, CFGMPIDRAFF1/2, CFGMRPEN, CFGPERIPHBASE, CFGRAMPROTEN, CFGL1CACHEINVDISx, CFGINITREG, CFGSLSPLIT, CFGTCMBOOTx, CFGTHUMBEXCEPTIONSx, CFGVECTABLEx. Region counts are implementation-stage build options (Table 2-1 'Done at Implementation'), visible to software only via MPUIR/HMPUIR.",
+  "r52plus_fact": "Confirmed: no CFGMPURGN or any MPU-region input signal in the R52+ TRM either (full-text search over the PDF returns zero hits). Appendix A.4 Table A-5 (pp.578-579) lists the identical signal set as R52 plus exactly one new signal: CFGSAFETYBOOTx ('Most forms of speculation disabled out of reset'). The MPU region count remains an implementation-build parameter, not an integration input: Table 2-1 lists EL1/EL2-controlled MPU region counts as 'Done at Implementation'. CFGSAFETYBOOTx is also reflected in IMP_PINOPTR[6] (Table 4-189, p.191), which R52 implements differently (R52 IMP_PINOPTR has CFGFLASHPROTEN/CFGRAMPROTEN/CFGINITREG/CFGMRPEN/CFGSAFETYBOOTx/CFGL1CACHEINVDISx/CFGENDIANESSx/CFGTHUMBEXCEPTIONSx/CFGFLASHENx/CFGTCMBOOTx - the pin-visible subset).",
+  "r52plus_page": "A.4 Table A-5 pp.578-579; IMP_PINOPTR Table 4-189 p.191; Table 2-1 pp.30-31",
+  "classification": "IDENTICAL",
+  "action": "Record that the premise signal CFGMPURGN does not exist in either TRM; do not add any region-count input signal to the R52+ profile. The single new R52+ configuration input is CFGSAFETYBOOTx (speculation disable, also visible in IMP_PINOPTR[6] and driving CPUACTLR reset values) - relevant only to the CPUACTLR/IMP_PINOPTR audit scope, not to the MPU register entries."
+ },
+ {
+  "item": "MPU-related trap framework around the audited registers (HCR.TVM/TRVM/TID1, HSTR.T1/T10)",
+  "r52_fact": "HCR.TVM (Table 4-93, R52 pp.120-125) traps EL1 writes to SCTLR, DFSR, IFSR, DFAR, IFAR, ADFSR, AIFSR, MAIR0/1, AMAIR0/1, CONTEXTIDR, PRSELR, PRBAR, PRBARn, PRLAR, PRLARn. HCR.TRVM traps EL1 reads of the same list. HCR.TID1 traps EL1 reads of TCMTR, AIDR, MPUIR, TLBTR, REVIDR. HSTR.T10 traps CRn=10 (MAIR), T1 traps CRn=1 (SCTLR). HPRBAR/HPRLAR/HPRSELR/HPRENR/HMPUIR list 'no traps and enables'.",
+  "r52plus_fact": "All trap descriptions identical: HCR Table 4-93 (pp.123-128) lists the same TVM/TRVM register lists including PRBARn/PRLARn; TID1 still lists MPUIR; SCTLR section repeats TVM/TRVM/HSTR.T1; MAIR section repeats TVM/TRVM/HSTR.T10; PRBAR/PRLAR/PRSELR retain the 'accessible from EL2, and from EL1 when VSCTLR.MSA is 0' rule (VSCTLR.MSA still RES0 on R52+ - Table 4-231 p.217: 'This field is RES0. EL1 uses PMSA memory management'), so the EL1 MSA condition is always satisfied. EL2 MPU registers unchanged with 'no traps and enables'.",
+  "r52plus_page": "HCR Table 4-93 pp.123-128; SCTLR 4.3.92 p.203; MAIR 4.3.70 p.173; VSCTLR Table 4-231 p.217",
+  "classification": "IDENTICAL",
+  "action": "Keep the existing access_condition strings for all MPU entries; the trap model and the VSCTLR.MSA=0 EL1 condition are unchanged (MSA is RES0 in both products). No edits beyond source re-pointing."
+ },
+ {
+  "item": "HPRBAR/HPRLAR direct-access example comments ('PRBARn' typo)",
+  "r52_fact": "In R52 TRM 4.3.48/4.3.49 the HPRBARn/HPRLARn access examples read 'MRC p15, 4+nDIV16, <Rt>, c6, c8+n[3:1], 4*n[0] ; Read PRBARn into Rt' - the comment says PRBARn although the encoding is the HPRBAR register (p.137-139).",
+  "r52plus_fact": "The identical typo is reproduced verbatim in the R52+ TRM 4.3.48/4.3.49 (pp.140/142): comments still say 'Read PRBARn into Rt'/'Write PRBARn' under the p15,4 encodings. Chapter 9.4 (p.280-281) gives the correct generic HPRBAR0-HPRBAR23 MCR p15,4/MCR p15,5 forms. The TRM does not contradict itself internally here - 9.4 and 4.3.48 agree on the encoding; only the example comment label is sloppy (consistent across both manuals).",
+  "r52plus_page": "4.3.48 p.140 and 4.3.49 p.142; 9.4 pp.280-281",
+  "classification": "IDENTICAL",
+  "action": "No R52+ delta. The existing inherited definition already derives encodings from the instruction operands, not the comment label; no change required. If the audit ledger wants a note, record it as a shared editorial defect in both TRMs (not a conflict between them)."
+ },
+ {
+  "item": "PRSELR/HPRSELR capacity subheading wording (EL2 vs EL1 selector)",
+  "r52_fact": "R52 TRM 4.3.87: register description and encoding identify PRSELR as the EL1 selector ('selects the current EL1-controlled MPU region registers'), but the capacity subheadings read '0 or 16 EL2-controlled MPU regions' / '20 or 24 EL2-controlled MPU regions' - a self-inconsistent heading. Documented as a source conflict in the R52 profile; capacity must come from MPUIR (DREGION), never HMPUIR.",
+  "r52plus_fact": "Reproduced verbatim in R52+ TRM 4.3.87 (pp.198-199): same '0 or 16 EL2-controlled MPU regions' / '20 or 24 EL2-controlled MPU regions' subheadings over an EL1 register section. The R52+ TRM r0p1 Issue 03 changelog does not list a fix for this heading. HPRSELR (4.3.50) correspondingly uses 'EL2-controlled MPU regions' headings, which are correct there. The conflict therefore persists identically in the new TRM.",
+  "r52plus_page": "4.3.87 Tables 4-201/4-202 pp.198-199",
+  "classification": "CONFLICT",
+  "action": "Keep the R52 catalog's handling: retain the explicit conflict note on prselr (EL1 selector with EL2-labelled capacity headings; capacity from MPUIR, never HMPUIR) unchanged for R52+. The conflict text is stable across both manuals, so the medium-confidence note should be preserved while the register definition itself is accepted; only re-point the source pages."
+ },
+ {
+  "item": "MPUIR Table 4-179 'Bits Name Function' header duplication (extraction artifact check)",
+  "r52_fact": "R52 TRM Table 4-179 (p.181-182) presents DREGION and nU rows normally.",
+  "r52plus_fact": "The R52+ PDF (p.184-185) prints the table split across a page break with a repeated header row - this is an ordinary table continuation, not a semantic difference: field rows ([31:24] RES0, [23:16] IREGION RES0, [15:8] DREGION 16/20/24, [7:1] RES0, [0] nU) are identical in content.",
+  "r52plus_page": "Table 4-179, pp.184-185",
+  "classification": "IDENTICAL",
+  "action": "No action; noted only to document that the single textual diff line between the two MPUIR sections is a layout artifact, not a content change."
+ },
+ {
+  "item": "GIC 版本与 nV4(GIC version)",
+  "r52_fact": "R52 TRM(100026_0104_01_en)§10.1 p.280:GIC 按 GIC architecture version 3.0/4.0 描述;ICH_VTR.nV4=1 不支持 GICv4 直接注入(Table 10-71 p.327);GICD_CTLR.ARE RAO/WI『仅支持 GICv3 软件访问』(§10.3.1.1 pp.286-287)。",
+  "r52plus_fact": "逐字相同:§10.1 p.284;ICH_VTR.nV4=1、复位 0x90180003(Table 10-71 p.331);GICD_CTLR.ARE 同为 RAO/WI(§10.3.1.1 pp.290-291)。GIC 版本与注入能力无差异。",
+  "r52plus_page": "§10.1 p.284;Table 10-71 p.331;§10.3.1.1 pp.290-291",
+  "classification": "IDENTICAL",
+  "action": "沿用 R52 目录 GICv3 模型与 gic 注入协议;R52+ 审计仅锚定新页码,无字段/门禁变更。"
+ },
+ {
+  "item": "ICC_CTLR(icc_ctlr)—优先级位/复位值",
+  "r52_fact": "复位 0x00000400(Table 10-80 p.338);PRIbits[10:8]=0b100 即 5 位优先级、IDbits=0b000(16 位接口 INTID)、PMHE RES0(Table 10-94 p.350,节 10.3.4.12 始于 p.349)。目录『PRIbits minus one; R52 encodes 4 for five bits』与此一致。",
+  "r52plus_fact": "完全相同:复位 0x00000400;PRIbits=0b100『Five priority bits are supported』;IDbits=0b000;其余位域逐字一致。归一化全章 diff 该节仅页码位移。R52+ 优先级位仍为 5。",
+  "r52plus_page": "Table 10-80 p.342;§10.3.4.12 Table 10-94 pp.353-354",
+  "classification": "IDENTICAL",
+  "action": "目录 icc_ctlr 字段与 icc.physical.prebits>=5 条件不变;审计来源页码改引 pp.342/353-354。"
+ },
+ {
+  "item": "ICC_PMR(icc_pmr)/ICC_RPR(icc_rpr)",
+  "r52_fact": "PMR:Priority[7:3],[2:0] RAZ/WI,复位 0(Table 10-92 p.348);RPR:Priority[7:0],AP0R0/AP1R0 全 0 时返回 0xFF(Table 10-93 p.349)。",
+  "r52plus_fact": "逐字相同:PMR 复位 0、[2:0] RAZ/WI;RPR 0xFF 语义相同。",
+  "r52plus_page": "§10.3.4.10 Table 10-92 p.352;§10.3.4.11 Table 10-93 p.353",
+  "classification": "IDENTICAL",
+  "action": "目录字段(offset 3 width 5)不变;页码改引 p.352/353。"
+ },
+ {
+  "item": "ICC_BPR0/ICC_BPR1(icc_bpr0/icc_bpr1)",
+  "r52_fact": "BinaryPoint[2:0];BPR0 复位 0x2、BPR1 复位 0x3;5 位优先级 group/subpriority 拆分表完整(Tables 10-87..10-90 pp.345-347)。",
+  "r52plus_fact": "相同:BPR0 复位 0x2、BPR1 复位 0x3;拆分表逐字相同。",
+  "r52plus_page": "§10.3.4.7 p.349;§10.3.4.8 pp.350-351",
+  "classification": "IDENTICAL",
+  "action": "目录不变;页码改引 pp.349-351。"
+ },
+ {
+  "item": "ICC_SRE/ICC_HSRE(icc_sre, icc_hsre)",
+  "r52_fact": "SRE/DFB/DIB 均 RAO/WI,复位 0x7;HSRE 另有 Enable[3] RAO/WI,复位 0xF(Table 10-95 p.351、Table 10-96 p.352)。",
+  "r52plus_fact": "逐字相同:复位 0x7/0xF;RAO/WI 语义不变。",
+  "r52plus_page": "§10.3.4.13 Table 10-95 p.355;§10.3.4.14 Table 10-96 p.356",
+  "classification": "IDENTICAL",
+  "action": "目录 RAO/WI 描述不变;页码改引 pp.355-356。"
+ },
+ {
+  "item": "ICC_IAR0/1、ICC_EOIR0/1、ICC_HPPIR0/1、ICC_DIR、ICC_IGRPEN0/1(编码/复位值)",
+  "r52_fact": "IAR0/IAR1/HPPIR0/HPPIR1 复位 0x000003FF(1023 spurious),INTID[9:0];EOIR0/1、DIR 为 WO/UNK;IGRPEN0/1 复位 0(Table 10-80 p.338,详节 pp.339-354)。",
+  "r52plus_fact": "逐字相同:复位值、位域、编码全同(Table 10-80 p.342,详节 pp.343-358)。",
+  "r52plus_page": "Table 10-80 p.342;§10.3.4.1-.6/.9/.15/.16 pp.343-358",
+  "classification": "IDENTICAL",
+  "action": "目录(含 IAR read_side_effect 保护、WO 声明)不变;页码改引对应节。"
+ },
+ {
+  "item": "ICC_AP0R0/AP1R0 及 AP0R1-3/AP1R1-3 bank 容量",
+  "r52_fact": "仅实现 bank 0(汇总表只列 AP0R0/AP1R0,复位 0);5 位优先级下单 AP 寄存器覆盖 32 个优先级位;AP0R1-3/AP1R1-3 不在汇总表(§10.3.4.20/.21 pp.359-360)。",
+  "r52plus_fact": "相同:仅 AP0R0/AP1R0(复位 0),位域逐字相同;5 位优先级下 bank 1-3 不存在。",
+  "r52plus_page": "§10.3.4.20 p.363;§10.3.4.21 p.364;Table 10-80 p.342",
+  "classification": "IDENTICAL",
+  "action": "目录 icc_ap0r1-3/ap1r1-3 的 icc.physical.prebits>=6/7 门控在 R52+ 上同样只放行 bank 0;不变。"
+ },
+ {
+  "item": "ICH_VTR(ich_vtr)—虚拟容量",
+  "r52_fact": "复位 0x90180003:PRIbits=4(5 位虚拟优先级)、PREbits=4(5 位抢占)、IDbits=0(16 位)、SEIS=0、A3V=0、nV4=1、TDS=1、ListRegs=3(4 个 List 寄存器)(Table 10-69 p.322、Table 10-71 p.327)。",
+  "r52plus_fact": "逐字相同:复位 0x90180003;全部字段值一致。",
+  "r52plus_page": "Table 10-69 p.326;§10.3.3.2 Table 10-71 p.331",
+  "classification": "IDENTICAL",
+  "action": "目录 ich_vtr 描述与 ich.list_registers>=n 条件不变;页码改引 pp.326/331。"
+ },
+ {
+  "item": "ICH_HCR/ICH_MISR/ICH_EISR/ICH_ELRSR/ICH_VMCR",
+  "r52_fact": "复位 0/0/0/0xF/0x004C0008(Table 10-69 pp.322-323);EISR/ELRSR Status[3:0] 对应 4 个 LR;VMCR 各 ICV 别名位域(§10.3.3.1-.6 pp.323-334)。",
+  "r52plus_fact": "逐字相同:复位值、Status[3:0]、VMCR 别名位域全同。",
+  "r52plus_page": "Table 10-69 pp.326-327;§10.3.3.1-.6 pp.327-336",
+  "classification": "IDENTICAL",
+  "action": "目录不变;页码改引。"
+ },
+ {
+  "item": "ICH_LR0-3/ICH_LRC0-3(ich_lr0-3, ich_lrc0-3)",
+  "r52_fact": "32 位拆分寄存器:LR vINTID[15:0]、[31:16] RES0;LRC State[31:30]/HW[29]/Group[28]/Priority[23:19]/HW=0 时 EOI[9]、HW=1 时 pINTID[9:0](Tables 10-76/10-77 pp.333-334)。",
+  "r52plus_fact": "逐字相同:位域与编码全同(Tables 10-76/10-77 pp.337-339);仍为 32 位非原子拆分,无 64 位合并。",
+  "r52plus_page": "§10.3.3.7 p.337;§10.3.3.8 pp.338-339",
+  "classification": "IDENTICAL",
+  "action": "目录『LR/LRC 分别采样,无原子 64 位对』描述对 R52+ 成立;不变。"
+ },
+ {
+  "item": "ICH_AP0R0/ICH_AP1R0(ich_ap0r0, ich_ap1r0)与 ICV 别名组(icv_ap0r0-3, icv_ap1r0-3)",
+  "r52_fact": "仅 bank 0(复位 0);ICH_AP0R0 为 ICV_AP0R0 别名;EL2 经 ICH_VMCR/ICH_VTR 访问部分 ICV 状态;ICV_CTLR.PRIbits 别名 ICH_VTR.PRIbits(Table 10-69 p.322,§10.3.5 pp.361-375)。",
+  "r52plus_fact": "逐字相同:仅 bank 0、别名关系与 EL2 访问规则一致;ICV_CTLR.PRIbits 仍别名 ICH_VTR.PRIbits=5(p.366)。",
+  "r52plus_page": "Table 10-69 pp.326-327;§10.3.5 pp.365-382(含 p.366)",
+  "classification": "IDENTICAL",
+  "action": "目录 icv_* alias 条目及 icv.virtual.prebits 门控不变。"
+ },
+ {
+  "item": "ICV 汇总表 ICC_HPPIR1 行标签(TRM 内部矛盾)",
+  "r52_fact": "R52 TRM 虚拟接口汇总表(Table 10-104 pp.362-363)10.3.5.6 行写作 ICC_HPPIR1,而正文称 ICV_HPPIR1——排印矛盾。",
+  "r52plus_fact": "R52+ TRM 原样保留同一矛盾:Table 10-104 p.367 该行仍写 ICC_HPPIR1,正文 10.3.5.6 称 ICV_HPPIR1。",
+  "r52plus_page": "Table 10-104 p.367;§10.3.5.6 p.371",
+  "classification": "CONFLICT",
+  "action": "与 R52 审计同法记录、不裁决;目录 icv 以 ich 别名建模,不受该标签影响。"
+ },
+ {
+  "item": "GICD_TYPER(gicd_typer)/GICD_CTLR(gicd_ctlr)",
+  "r52_fact": "GICD_TYPER 复位 0x0248001E:No1N=1、A3V=0、IDBits=0b01001(INTID 10 位)、DVIS/LPIS/MBIS/SecurityExtn=0、CPUNumber=0、ITLinesNumber 1-30(最大 INTID 991);GICD_CTLR 复位 0x00000050、ARE/DS RAO/WI(Table 10-4 pp.284-285,详节 pp.286-289)。",
+  "r52plus_fact": "逐字相同:复位 0x0248001E/0x00000050;960 SPI/INTID991 等容量描述相同(§10.2.2 p.287)。",
+  "r52plus_page": "Table 10-4 pp.288-289;§10.3.1.1 pp.290-291;§10.3.1.2 pp.291-292",
+  "classification": "IDENTICAL",
+  "action": "目录『R52 maximum INTID 991』对 R52+ 同样成立;仅页码改引。"
+ },
+ {
+  "item": "GICD_IIDR(gicd_iidr)—身份值",
+  "r52_fact": "复位 0x0101443B:Implementer 0x43B、ProductID 0x01『Cortex-R52 GIC』、Variant 0x1、Revision 0x4=r1p4(Table 10-4 p.285;Table 10-9 p.289,Table 10-10 p.290)。目录字段描述『R52 GIC product identifier 0x01』。",
+  "r52plus_fact": "复位 0x0500143B:ProductID 0x05『Cortex-R52+ GIC』、Variant 0x0、Revision 0x1=r0p1,Implementer 仍 0x43B——芯片特定身份值三处不同。",
+  "r52plus_page": "Table 10-4 p.289;§10.3.1.3 Table 10-9 p.293(Table 10-10 p.294)",
+  "classification": "CHIP",
+  "action": "按 F-04 步骤 2/3:R52+ 元数据记录 0x0500143B(0x05/0x0/0x1,pp.289/293)后经生成器链更新 cortex-r52+.toml 的 ProductID 描述;mmio_probe 固定身份值核对已完成,可按新值+页码放开,更新前保持关闭。"
+ },
+ {
+  "item": "GICR_IIDR(目录 gicr 组 ProductID 描述)",
+  "r52_fact": "复位 0x0101443B:ProductID 0x01、Variant 0x1、Revision 0x4=r1p4(汇总 Table p.303;Table 10-39 p.307)。目录 gicr_iidr 字段描述同引 0x01。",
+  "r52plus_fact": "复位 0x0500143B:ProductID 0x05、Variant 0x0、Revision 0x1=r0p1(汇总 p.307;Table 10-39 p.311)。与 GICD_IIDR 同步变化。",
+  "r52plus_page": "Table 10-39 p.311(汇总 p.307)",
+  "classification": "CHIP",
+  "action": "同 GICD_IIDR:R52+ 元数据记录 0x0500143B(pp.307/311)并经生成链更新描述;probe 固定值按新值放开。"
+ },
+ {
+  "item": "GICD/GICR PIDR0-7、CIDR0-3(gicd_pidr*, gicr_pidr*, cidr*)",
+  "r52_fact": "GICD:PIDR0=0x92、PIDR1=0xB4、PIDR2=0x3B、PIDR3=0、PIDR4=0x44、PIDR5-7=0;CIDR 0xD/0xF0/0x05/0xB1;GICR:PIDR0=0x93、其余同(Table 10-32 p.302、Table 10-46 p.311)。",
+  "r52plus_fact": "逐字相同:GICD/GICR 的 PIDR/CIDR 复位值全部一致。",
+  "r52plus_page": "Table 10-32 p.306;Table 10-46 p.315",
+  "classification": "IDENTICAL",
+  "action": "目录 IDENTITY_BYTE 原样保留;页码改引。"
+ },
+ {
+  "item": "GIC 中断源容量(PPI/SPI/SGI)与内存映射表",
+  "r52_fact": "16 PPI(INTID16-31)、最多 960 SPI(INTID32-991)、16 SGI;每核低延迟 SPI 为 INTID(32x+32)-(32x+63);虚拟接口最多 4 个虚拟中断;GICD 页 0x000000-0x00FFFF、GICR 每核两页(Table 10-1 p.281,§10.2.2 pp.282-283)。",
+  "r52plus_fact": "容量与地址相同;仅文档性变化:Table 10-1 列头 GIC block 改 Region,0x010000-0x0FFFFF 行由 Reserved. 改为交叉引用 8.12。",
+  "r52plus_page": "§10.2.1 Table 10-1 p.285;§10.2.2 pp.286-287",
+  "classification": "IDENTICAL",
+  "action": "目录 MMIO 偏移与 owner-mapping 语义不变;文档措辞差异无需处理。"
+ },
+ {
+  "item": "MVFR0(mvfr0)—复位值/字段(SIMDReg/FPSP/FPDP)",
+  "r52_fact": "复位:Full Advanced SIMD 配置 0x10110222;SP-only 配置 0x10110021(Table 16-1 p.561)。字段:FPRound=1、FPShVec=0、FPSqrt=1、FPDivide=1、FPTrap=0、FPDP=0(SP-only)/2(Full)、FPSP=2、SIMDReg=1(16x64 位,D16)/2(32x64 位,D32)(Table 16-7 pp.566-567)。",
+  "r52plus_fact": "复位值与字段逐字相同:0x10110222/0x10110021(Table 16-1 p.565;Table 16-7 pp.570-571);SIMDReg/FPSP/FPDP 编码及 D16/D32 含义完全一致。",
+  "r52plus_page": "Table 16-1 p.565;§16.6.3 Table 16-7 pp.570-571",
+  "classification": "IDENTICAL",
+  "action": "src/registers/vfp.rs features() 的两条解码路径(SIMDReg,FPSP,FPDP)=(1,2,0) 与 (2,2,2) 对 R52+ 复位值精确匹配;目录 mvfr0 与 vfp.d_registers/double_precision 事实不变。"
+ },
+ {
+  "item": "MVFR1(mvfr1)—复位值/字段",
+  "r52_fact": "复位:Full 0x12111111;SP-only 0x11000011(Table 16-1 p.561)。SIMDFMAC=1、FPHP=1(SP-only)/2(Full)、SIMDHP=0/1、SIMDSP=0/1、SIMDInt=0/1、SIMDLS 反常编码 0=实现/1=未实现、FPDNaN=1、FPFtZ=1(Table 16-9 pp.567-569)。",
+  "r52plus_fact": "逐字相同:0x12111111/0x11000011;全部字段含 SIMDLS 反常编码原样保留。",
+  "r52plus_page": "Table 16-1 p.565;§16.6.4 Table 16-9 pp.572-573",
+  "classification": "IDENTICAL",
+  "action": "vfp.neon 事实(由 MVFR1 SIMD 字段推导)在 R52+ 上语义不变;目录与解码不变。"
+ },
+ {
+  "item": "MVFR2(mvfr2)—复位值与类型矛盾",
+  "r52_fact": "复位:Full 0x00000043;SP-only 0x00000040;汇总 Table 16-1 Type 标 RW,但详细节 16.6.5(pp.569-570)只读、写被忽略;FPMisc=4、SIMDMisc=0x3。R52 审计已记录该冲突,目录采用 ro。",
+  "r52plus_fact": "R52+ TRM 原样保留同一矛盾:Table 16-1 p.565 Type 标 RW、复位 0x00000043/0x00000040;§16.6.5(pp.573-574)为只读,FPMisc/SIMDMisc 值相同。",
+  "r52plus_page": "Table 16-1 p.565;§16.6.5 Table 16-11 p.574",
+  "classification": "CONFLICT",
+  "action": "沿用 R52 审计结论记录、不裁决;R52+ 目录继续 ro(与详细节及 Armv8-R 手册一致),审计文件注明该冲突在 102199_0001_03_en 仍存在。"
+ },
+ {
+  "item": "FPSID(fpsid)—复位值",
+  "r52_fact": "复位 0x41034025:Implementer 0x41、SW=0、Subarchitecture 0x03、PartNumber 0x40、Variant 0x2、Revision 0x5=r1p4(Table 16-1 p.561;Table 16-3 pp.562-563)。",
+  "r52plus_fact": "复位 0x41034021:仅 Revision 不同(0x1=r0p1);其余字段(Implementer/Subarchitecture 0x03/PartNumber 0x40/Variant 0x2)完全一致(Table 16-1 p.565;Table 16-3 pp.566-567)。",
+  "r52plus_page": "Table 16-1 p.565;§16.6.1 Table 16-3 pp.566-567",
+  "classification": "CHIP",
+  "action": "R52+ 审计/元数据记录 0x41034021(r0p1,pp.565-567);目录 fpsid 当前无字段分解,后续若加字段须用 R52+ 值;不作为身份门禁(门禁仍是 MIDR 0x410FD161)。"
+ },
+ {
+  "item": "FPSCR(fpscr)—位域与复位",
+  "r52_fact": "复位 0x00000000;位域:N/Z/C/V[31:28]、QC[27]、AHP[26]、DN[25]、FZ[24]、RMode[23:22]、Stride[21:20] RES0、Len[18:16] RAZ、IDE[15]/IXE[12]/UFE[11]/OFE[10]/DZE[9]/IOE[8] RES0、IDC[7]/IXC[4]/UFC[3]/OFC[2]/DZC[1]/IOC[0](Table 16-5 pp.563-565)。",
+  "r52plus_fact": "逐字相同:复位 0、全部位域及 RES0/RAZ 标注一致(Table 16-5 pp.568-569)。无任何位域差异。",
+  "r52plus_page": "Table 16-1 p.565;§16.6.2 Table 16-5 pp.568-569",
+  "classification": "IDENTICAL",
+  "action": "目录 fpscr 及 F-06 计划的 FPSCR 可写位掩码对 R52+ 直接沿用;掩码依据页码可改引 pp.568-569。"
+ },
+ {
+  "item": "FPEXC(fpexc)—位域与复位",
+  "r52_fact": "复位 0x00000700;EN[30](复位清 0)、EX/DEX/FP2V/VV RES0、TFV[26] RAZ/WI、VECITR[10:8] RES1、IDF/IXF/UFF/OFF/DZF/IOF RAZ/WI(Table 16-13 p.571);FPINST/FPINST2 未实现、访问 UNDEFINED(Table 16-1 p.561 注)。",
+  "r52plus_fact": "逐字相同:复位 0x700,位域与 RAZ/WI/RES1 标注全同(Table 16-13 p.575);FPINST/FPINST2 同样 UNDEFINED(Table 16-1 p.565 注)。",
+  "r52plus_page": "§16.6.6 Table 16-13 p.575",
+  "classification": "IDENTICAL",
+  "action": "目录 fpexc 与 F-06 非 EN 控制位写入范围沿用;页码改引 pp.574-575。"
+ },
+ {
+  "item": "NEON/Advanced SIMD 存在性与 D16/D32/Q 视图",
+  "r52_fact": "R52 的 Advanced SIMD+双精度为实现期选项:『Single-precision floating-point only 或 single-precision and double-precision floating-point and Advanced SIMD』(§2.2 配置表 p.29;§16.1 p.560)。SP-only 时 SIMDReg=1(D16、无 Q 视图);Full 时 SIMDReg=2(D32+Q0-Q15)(§3.2.9 p.47;Table 16-7)。",
+  "r52plus_fact": "R52+ 未新增/未强制 NEON:选项结构逐字相同(§2.2 配置表 p.31;§16.1 p.564);寄存器视图 S0-S31/D0-D31/Q0-Q15 描述相同(§3.2.9 p.51);MVFR 复位值相同。R52+ 的 MVFR 值指示 NEON 的方式与 R52 完全一致。",
+  "r52plus_page": "§2.2 Table 2-2 p.31;§3.2.9 p.51;§16.1 p.564;§16.6.3 pp.570-571",
+  "classification": "IDENTICAL",
+  "action": "目录 D/S/Q 视图与 vfp.d_registers/vfp.neon 容量门控的 TRM 依据在 R52+ 上不变;架构定义级编码可凭 Armv8-R 手册放开 D16,芯片配置容量仍以实测 MVFR 为准,不做无条件 D32/Q 放开。"
+ },
+ {
+  "item": "ICC/ICV 寄存器访问与陷阱条件(HSTR.T12/ICH_HCR.TC/TALL0/TALL1/HCR.IMO/FMO)",
+  "r52_fact": "各 ICC/ICH/ICV 详节的 Traps and enables 与 EL 可访问性描述一致(§10.3.3-.5 pp.321-375);EL1 下 HCR.IMO/FMO 使 ICC_* 虚拟化为 ICV_* 的映射表相同(§10.3.5 p.361-362)。",
+  "r52plus_fact": "逐字相同:陷阱条件、EL 访问表、ICV 化映射表全部一致(§10.3.5 pp.365-366)。",
+  "r52plus_page": "§10.3.5 pp.365-366;各详节 pp.327-382",
+  "classification": "IDENTICAL",
+  "action": "目录 access_condition(观测性适配器不写、IMO/FMO 重定向提示)不变;页码改引。"
+ },
+ {
+  "action": "按新值更新 cortex-r52+.toml midr 条目:替换 source 为 R52+ TRM §4.3.69/Table 4-2/4-160 (pp.54/172-173),PartNum 枚举改 0xD16(名称 CortexR52Plus),删除不适用于 R52+ 的 R52 版本冲突句,保留“preserve observed variant/revision”原则;只读审计未改文件。",
+  "classification": "CHIP",
+  "item": "midr (cp15 id 组, 111 个继承条目之一) — PartNum/复位值",
+  "r52_fact": "R52 TRM 100026_0104_01_en: Table 4-2 (c0 register summary) p.51 复位 0x411FD134;Table 4-160 pp.169-170: Implementer 0x41, Variant 0x1, PartNum 0xD13 (Cortex-R52), Revision 行写 0x5 (r1p4) — 与表 4-2 复位 0x4 冲突(已知 R52 源冲突)。",
+  "r52plus_fact": "R52+ TRM 102199_0001_03_en: Table 4-2 (c0 register summary) p.54 复位 0x410FD161;Table 4-160 pp.172-173: Implementer 0x41, Variant 0x0 (r0p1), Architecture 0xF, PartNum 0xD16 (Cortex-R52+ processor), Revision 0x1 (r0p1) — 表间一致,无 R52 那种冲突。",
+  "r52plus_page": "p.54 (Table 4-2); pp.172-173 (Table 4-160)"
+ },
+ {
+  "action": "R52+ 分支放开 mmio probe 时必须按 family 取 ProductID:R52=0x01、R52+=0x05;不能沿用从 MIDR 派生的单一公式。在 register_mmio_metadata.py 与 mmio_probe.rs 中按 family 记录新页码与复位值后再开。",
+  "classification": "CHIP",
+  "item": "gicd_iidr / gicr_iidr (MMIO probe 身份, scripts/register_mmio_metadata.py 固定值)",
+  "r52_fact": "R52 TRM Table 10-9 (GICD_IIDR, pp.288-289) / Table 10-39 (GICR_IIDR, pp.306-307): ProductID 0x01, Variant 0x1, Revision 0x4 (r1p4), Implementer 0x43B;复位 0x0101443B (Table 10-4 p.284, Table 10-35 p.303)。src/registers/mmio_probe.rs:254 现行公式 0x0100043b|(midr>>20&15)<<16|(midr&15)<<12 即按 R52 推导。",
+  "r52plus_fact": "Table 10-9 (pp.292-293) / Table 10-39 (pp.310-311): ProductID 0x05 (Cortex-R52+ GIC), Variant 0x0, Revision 0x1 (r0p1), Implementer 0x43B;复位 0x0500143B (Table 10-4 p.288, Table 10-35 p.307)。注意:用 R52 公式套 R52+ MIDR(0x410FD161) 算出 0x0100143B,与实际 0x0500143B 的 ProductID 字节 [31:24] 不符 — 产品字节是每型号固定值,不是 MIDR 派生。",
+  "r52plus_page": "pp.292-293 (GICD_IIDR); pp.310-311 (GICR_IIDR); 复位行 p.288 / p.307"
+ },
+ {
+  "action": "在 R52+ 目录或 mmio 元数据中登记 EDPIDR0=0x16(并注 Part_0 语义)后,才可作为 R52+ 的 debug_external 组件识别证据;当前 R52 值 0x13 不得用于 R52+。",
+  "classification": "CHIP",
+  "item": "edpidr0 (debug_external 组件身份, offset 0xFE0)",
+  "r52_fact": "R52 TRM Table 12-14 (EDPIDR summary, p.401) 与 Table 12-15 (p.403): EDPIDR0 = 0x13 — Debug 组件 part number 低字节 (0xD13)。",
+  "r52plus_fact": "Table 12-14 (p.405) 与 Table 12-15 (pp.406-407): EDPIDR0 = 0x16 — part number 0xD16,与 MIDR PartNum 一致。",
+  "r52plus_page": "p.405 (Table 12-14); pp.406-407 (Table 12-15)"
+ },
+ {
+  "action": "登记 R52+ EDPIDR2=0x1B(revision 0x1=r0p1);R52+ 上的组件 revision 校验按 0x1,不能沿用 0x5。",
+  "classification": "CHIP",
+  "item": "edpidr2 (debug_external 组件身份, offset 0xFE8) — revision 字节",
+  "r52_fact": "R52 TRM Table 12-19 (p.404): EDPIDR2 = 0x5B (Revision 0x5=r1p4, JEDEC=1, DES_1=0b011)。",
+  "r52plus_fact": "Table 12-19 (p.408): EDPIDR2 = 0x1B (Revision 0x1=r0p1, JEDEC=1 RAO, DES_1=0b011 Arm)。R52+ E.1 (p.717) 另记载 issue 0000-02→0001-01 曾“Corrected the possible value of EDDEVID.AuxRegs to 0”,现行文本已是修正后值。",
+  "r52plus_page": "p.408 (Table 12-19)"
+ },
+ {
+  "action": "ROM 表识别如用于 R52+ 需登记新值 0xBD/0x1B;本仓库当前 mmio probe 不读 ROMPIDR,仅作记录。",
+  "classification": "CHIP",
+  "item": "edpidr1 / edpidr3 / edpidr4 (debug_external 其余 PIDR)",
+  "r52_fact": "R52 TRM Table 12-14 p.401: EDPIDR1=0xBD, EDPIDR3=0x00, EDPIDR4=0x04 (4KB 组件, DES_2=0x4)。",
+  "r52plus_fact": "Table 12-14 p.405 / Table 12-17 p.408 / Table 12-21 p.409 / Table 12-23 p.410: EDPIDR1=0xBD, EDPIDR3=0x00, EDPIDR4=0x04 — 与 R52 完全一致。",
+  "r52plus_page": "pp.405-410"
+ },
+ {
+  "action": "无需改动;R52+ 可沿用相同 CIDR 校验值(edcidr0=0x0d, edcidr1=0x90, edcidr2=5, edcidr3=0xb1)。",
+  "classification": "IDENTICAL",
+  "item": "edcidr0-3 (debug_external 组件 CIDR, offset 0xFF0-0xFFC) — mmio_probe guard 固定值",
+  "r52_fact": "R52 TRM Table 12-25 (EDCIDR summary, p.407) 及 Tables 12-26..12-32 (pp.407-410): 0x0D / 0x90 (CLASS 9=Debug component) / 0x05 / 0xB1。",
+  "r52plus_fact": "Table 12-25 (p.411) 及 Tables 12-26..12-32 (pp.411-414): 0x0D / 0x90 / 0x05 / 0xB1 — 逐值一致。",
+  "r52plus_page": "p.411 (Table 12-25); pp.411-414"
+ },
+ {
+  "action": "R52+ 沿用同一掩码与事实(BRPs=WRPs=8, CTX_CMPs=2);“R52”字样在 R52+ 目录中应改为按 family 表述。",
+  "classification": "IDENTICAL",
+  "item": "eddfr_word0/word1 (EDDFR, offset 0xD28/0xD2C) — mmio_probe 容量事实来源",
+  "r52_fact": "R52 TRM Table 12-40 (p.415): CTX_CMPs[31:28]=0x1, WRPs[23:20]=0x7, BRPs[15:12]=0x7, PMUVer[11:8]=0b0001, TraceVer[7:4]=0b0000, [3:0] UNKNOWN;mmio_probe.rs 用 word1&!15==0x10707100 掩码。",
+  "r52plus_fact": "Table 12-40 (p.419): 完全相同的字段值与掩码;word0 与 word1 高低字配对(0xD28=[63:32], 0xD2C=[31:0])也一致。",
+  "r52plus_page": "p.419 (Table 12-40)"
+ },
+ {
+  "action": "无需改动;R52+ 可沿用(低 4 位仍按 UNKNOWN 处理,掩码保留)。",
+  "classification": "IDENTICAL",
+  "item": "eddevid / eddevid1 (offset 0xFC8 / 0xFC4)",
+  "r52_fact": "R52 TRM Table 12-10 (p.399) / Table 12-12 (p.400): AuxRegs=0x0 (EDACR 未实现), PC Sample[3:0]=0x3;PCSROffset=0x2(采样无偏移,不含指令集状态)。",
+  "r52plus_fact": "Table 12-10 (pp.403-404) / Table 12-12 (p.404): AuxRegs=0x0, PC Sample=0x3;PCSROffset=0x2 — 逐值一致。",
+  "r52plus_page": "pp.403-404 (Table 12-10); p.404 (Table 12-12)"
+ },
+ {
+  "action": "EDSCR 条目可在 TRM 层对两个型号共用描述(仅页码不同);EL/HDD/ERR/ITE 位域本身属 Armv8-R AArch32 手册(DDI 0568)定义,按 ARCH 依据放开,TRM 无 R52+ 特有差异。",
+  "classification": "IDENTICAL",
+  "item": "edscr (EDSCR, offset 0x88) — Debug EL 架构与位布局",
+  "r52_fact": "R52 TRM §12.5 Table 12-5 (pp.394-395): EDSCR 偏移 0x088, RW, 32-bit, “External Debug Status and Control Register”,无 R52 特定位布局小节(指向 Armv8-R AArch32 supplement);目录字段 EL[9:8]/HDD[15]/ERR[6]/ITE[24] 均源自架构手册,TRM 仅经 EDRCR 描述引用 TXU/RXO/ERR/ITO/PipeAdv 等位。",
+  "r52plus_fact": "Table 12-5 (pp.398-400): 同一偏移 0x088、RW、32-bit、同一描述;§12.1-12.4 的 Debug 模型(外部/自托管 Debug、Debug state、halting debug、HDCR.TDA 与 DBGDSCRext.UDCCdis 陷阱、OS Lock、nCPUPORESETx/nCORERESETx/nPRESETDBG 复位效果、12.2.4 访问权限)逐句一致(仅产品名与页码不同)。",
+  "r52plus_page": "pp.398-400 (Table 12-5); §12.1-12.4 pp.386-395"
+ },
+ {
+  "action": "无需改动;Debug EL 解码(r52_debug.rs)的架构依据对 R52+ 成立。",
+  "classification": "IDENTICAL",
+  "item": "dbgdidr (Debug ID Register, cp14 + MMIO) — 比较器容量与架构版本",
+  "r52_fact": "R52 TRM Table 12-2 (pp.390-391): WRPs=0x7(8 个), BRPs=0x7(8 个), CTX_CMPs=0x1(breakpoint 6/7 上下文比较), Version=0x6 (Armv8 Debug), nSUHD_imp=0, SE_imp=0(无 Security Extensions)。",
+  "r52plus_fact": "Table 12-2 (pp.394-395): 逐值一致(WRPs/BRPs=8, CTX_CMPs=2 个为 bp6/7, Version 0x6, nSUHD_imp=0, SE_imp=0)。",
+  "r52plus_page": "pp.394-395 (Table 12-2)"
+ },
+ {
+  "action": "无需改动(表 12-1 系统寄存器行也逐行一致)。",
+  "classification": "IDENTICAL",
+  "item": "dbgdevid / dbgdevid1 (cp14) — 调试特性 ID",
+  "r52_fact": "R52 TRM Table 12-3 (p.392) / Table 12-4 (p.393): CIDMask=0x0, AuxRegs=0x0, DoubleLock=0x1, VirExtns=0x1, VectorCatch=0x0, BPAddrMask=0xF, WPAddrMask=0x1, PCsample=0x3;PCSROffset=0x2。",
+  "r52plus_fact": "Table 12-3 (p.396) / Table 12-4 (p.397): 逐值一致。",
+  "r52plus_page": "p.396 (Table 12-3); p.397 (Table 12-4)"
+ },
+ {
+  "action": "无需改动;GICD_TYPER 掩码 0x02480000 与 ITLinesNumber 1-30 区间对 R52+ 直接成立。",
+  "classification": "IDENTICAL",
+  "item": "gicd_typer (offset 0x4) — mmio_probe 固定字段掩码 0x02480000",
+  "r52_fact": "R52 TRM Table 10-7 (pp.287-288): No1N[25]=1(不支持 1-of-N SPI), A3V[24]=0, IDBits[23:19]=0b01001(INTID 10 位), DVIS/LPIS/MBIS/SecurityExtn=0, CPUNumber[7:5]=0b000, ITLinesNumber[4:0]=1..30(配置相关)→ 固定位掩码 0x02480000。",
+  "r52plus_fact": "Table 10-7 (pp.291-292): 逐值一致(No1N=1, A3V=0, IDBits=0b01001, SecurityExtn=0, CPUNumber=0, ITLinesNumber 1-30 视配置)。",
+  "r52plus_page": "pp.291-292 (Table 10-7)"
+ },
+ {
+  "action": "无需改动;GICR_TYPER 校验逻辑对 R52+ 成立。",
+  "classification": "IDENTICAL",
+  "item": "gicr_typer (offset 0x8, 64-bit) — mmio_probe 亲和性校验",
+  "r52_fact": "R52 TRM Table 10-41 (p.307): Aff3/Aff2/Aff1=0x00 不用, Aff0=Redistributor target ID, ProcessorNumber[23:8]=Aff0, DPGS=0, DirectLPI=0, VLPIS=0, PLPIS=0, Last 按配置(export 端口)。",
+  "r52plus_fact": "Table 10-41 (p.311): 逐值一致。",
+  "r52plus_page": "p.311 (Table 10-41)"
+ },
+ {
+  "action": "无需改动;gicd/gicr PIDR/CIDR 值对 R52+ 直接成立(注意 GIC 组件 PIDR2 revision=0x3 与 GICD_IIDR Revision 无关,勿混用)。",
+  "classification": "IDENTICAL",
+  "item": "gicd_pidr0-7 / gicd_cidr0-3, gicr_pidr0-7 / gicr_cidr0-3 (GIC 组件 PIDR/CIDR 复位值)",
+  "r52_fact": "R52 TRM Table 10-4 (GICD summary, pp.284-285): PIDR0=0x92, PIDR1=0xB4, PIDR2=0x3B, PIDR3=0x00, PIDR4=0x44, PIDR5-7=0;CIDR=0x0D/0xF0/0x05/0xB1。Table 10-35 (GICR summary, pp.303-304): PIDR0=0x93, 其余同 GICD。",
+  "r52plus_fact": "Table 10-4 (pp.288-289) / Table 10-35 (pp.307-308): 逐值一致(GICD PIDR0=0x92, GICR PIDR0=0x93, PIDR1=0xB4, PIDR2=0x3B, CIDR 0x0D/0xF0/0x05/0xB1)。",
+  "r52plus_page": "pp.288-289 (Table 10-4); pp.307-308 (Table 10-35)"
+ },
+ {
+  "action": "无需改动;EDDEVAFF0/1 的 mmio probe 行为对 R52+ 成立。",
+  "classification": "IDENTICAL",
+  "item": "eddevaff0 / eddevaff1 (offset 0xFA8 / 0xFAC)",
+  "r52_fact": "R52 TRM Table 12-5 (p.396): EDDEVAFF0=MPIDR 别名(4.3.78 p.182);EDDEVAFF1 RES0(脚注 72)。",
+  "r52plus_fact": "Table 12-5 (p.399): 同样 EDDEVAFF0=MPIDR 别名(4.3.78 p.185), EDDEVAFF1 RES0(脚注 72)。",
+  "r52plus_page": "pp.399-400 (Table 12-5)"
+ },
+ {
+  "action": "如引入 R52+ 的 ROM 表遍历,登记 ROMPIDR0=0xBD、ROMPIDR2=0x1B;ROMCIDR/ROMENTRY/内存映射可直接复用。",
+  "classification": "CHIP",
+  "item": "rompidr0 / rompidr2 (ROM 表组件, offset 0xFE0 / 0xFE8)",
+  "r52_fact": "R52 TRM Table 12-48 (p.423) / Table 12-52 (p.424): ROMPIDR0=0xB8, ROMPIDR2=0x5B(rev 0x5=r1p4);ROMPIDR1=0x4B, ROMPIDR3=0, ROMPIDR4=0x04。",
+  "r52plus_fact": "Table 12-48 (p.427) / Table 12-52 (p.428): ROMPIDR0=0xBD, ROMPIDR2=0x1B(rev 0x1=r0p1);ROMPIDR1=0x4B、ROMPIDR3=0x00、ROMPIDR4=0x04 与 R52 相同。ROMCIDR0-3=0x0D/0x10/0x05/0xB1 (Tables 12-59..12-65, pp.431-435) 与 R52 逐值一致;ROMENTRY0-15 值(Table 12-46 p.425)与调试/跟踪内存映射(Table 12-43 pp.420-421, ROM 表 0x000000-0x00FFFF、Core0 Debug 0x010000 等)亦一致。",
+  "r52plus_page": "p.427 (Table 12-48); p.428 (Table 12-52)"
+ },
+ {
+  "action": "登记 R52+ PMPIDR0=0xBB、PMPIDR2=0x1B、PMCR 复位 0x41162000(IDCODE 0x16);scripts/register_pmu_metadata.py 如按 PMCR IDCODE 识别型号需加 0x16。",
+  "classification": "CHIP",
+  "item": "pmpidr0 / pmpidr2 / pmcr (PMU 组件与身份 — pmu 组相关)",
+  "r52_fact": "R52 TRM Table 13-8 (p.443) / Table 13-9 (p.443) / Table 13-13 (p.445): PMPIDR0=0xB6, PMPIDR2=0x5B(r1p4);PMCR (Table 13-2, p.436) IMP=0x41, IDCODE=0x13 (Cortex-R52), 复位 0x41132000。",
+  "r52plus_fact": "Table 13-8 (p.447) / Table 13-9 (pp.447-448) / Table 13-13 (p.449): PMPIDR0=0xBB, PMPIDR2=0x1B(r0p1);PMCR (Table 13-2, p.440) IMP=0x41, IDCODE=0x16 (Cortex-R52+), 复位 0x41162000;PMPIDR1=0xB9 等其余一致。",
+  "r52plus_page": "p.447 (Table 13-8); pp.447-448 (Table 13-9); p.449 (Table 13-13); p.440 (Table 13-2)"
+ },
+ {
+  "action": "登记 R52+ CTIPIDR0=0xBB、CTIPIDR2=0x1B;CIDR 与其余 PIDR 不变。",
+  "classification": "CHIP",
+  "item": "ctipidr0 / ctipidr2 (CTI 组件 — cross trigger)",
+  "r52_fact": "R52 TRM Table 14-8 (p.467) / Table 14-9 (p.467) / Table 14-13 (p.470): CTIPIDR0=0xB6, CTIPIDR2=0x5B;CTIPIDR1=0xB9, CTIPIDR3=0, CTIPIDR4=0x04;CTICIDR=0x0D/0x90/0x05/0xB1。",
+  "r52plus_fact": "Table 14-8 (p.471) / Table 14-9 (pp.471-472) / Table 14-13 (p.474): CTIPIDR0=0xBB, CTIPIDR2=0x1B;其余(CTIPIDR1=0xB9, CTIPIDR3/4, CTICIDR)与 R52 一致。",
+  "r52plus_page": "p.471 (Table 14-8); pp.471-472 (Table 14-9); p.474 (Table 14-13)"
+ },
+ {
+  "action": "登记 R52+ TRCIDR1=0x41001421、TRCPIDR0=0xBB、TRCPIDR2 revision=0x1;本仓库当前 ETM 目录未列,仅作记录。",
+  "classification": "CHIP",
+  "item": "trcidr1 / trcpidr (ETM 组件 — 范围外围,顺带核对)",
+  "r52_fact": "R52 TRM Table 15-71 (p.524): TRCIDR1 复位 0x41001425;Table 15-126 (pp.556-557): TRCPIDR0=0xB6, TRCPIDR2 revision=0x5。",
+  "r52plus_fact": "Table 15-71 (p.528): TRCIDR1 复位 0x41001421;Table 15-126 (pp.560-561): TRCPIDR0=0xBB, TRCPIDR2 revision=0x1(r0p1)。",
+  "r52plus_page": "p.528 (Table 15-71); pp.560-561 (Table 15-126)"
+ },
+ {
+  "action": "vfp 元数据按新值登记后方可用于 R52+ 身份识别。",
+  "classification": "CHIP",
+  "item": "fpsid (VFP 身份 — 范围外围,顺带核对)",
+  "r52_fact": "R52 TRM Table 16-1 (p.560) / Table 16-3 (p.562): FPSID 复位 0x41034025(Revision 0x5=r1p4)。",
+  "r52plus_fact": "Table 16-1 (p.564) / Table 16-3 (p.566): FPSID 复位 0x41034021(Revision 0x1=r0p1);Implementer 0x41、SW=0 等一致。",
+  "r52plus_page": "p.564 (Table 16-1); p.566 (Table 16-3)"
+ },
+ {
+  "action": "R52+ 条目沿用同一“least/most-significant 措辞与字段位置相反”的记录,不裁决;位布局与访问规则按一致处理。",
+  "classification": "CONFLICT",
+  "item": "mpidr (cp15 id 组, 111 个继承条目之一) — 含 R52 审计已记录的措辞自相矛盾",
+  "r52_fact": "R52 TRM Table 4-181 (pp.182-183): 位布局 M=RES1[31], U=0(cluster), MT=0, Aff2/Aff1=CFGMPIDRAFF2/AFF1, Aff0;EL1/EL2 RO,无陷阱;表内 Aff2 写作 “least significant”、Aff0 写作 “most significant”,与字段位置相反(已知 R52 源内矛盾)。",
+  "r52plus_fact": "Table 4-181 (pp.185-186): 同一位布局与访问规则,且同一处 least/most-significant 措辞反转原样保留(Aff2 行仍写 “least significant”,Aff0 行仍写 “most significant”)— R52+ TRM 自身文本矛盾,不裁决;MPIDR↔EDDEVAFF0 映射(offset 0xFA8)亦一致。",
+  "r52plus_page": "pp.185-186 (Table 4-181)"
+ },
+ {
+  "action": "确认 Debug 模块与 MMIO 身份无架构级新增/删除;R52+ 继承的 debug_external 条目可在更新身份值后开放。",
+  "classification": "IDENTICAL",
+  "item": "Debug 章整体 (§12.1-12.8) — Debug EL 架构一致性",
+  "r52_fact": "R52 TRM §12(pp.382-431): 外部/自托管调试、Debug state、DCC、8 BRP/8 WRP/2 上下文比较对(Table 12-1 系统寄存器摘要含 DBGDSCRint/DBGDSCRext/DLR(c4 3 c5 1 RW)/DSPSR(UNK)/DBGWFAR(RES0 弃用脚注 71)/Jazelle 遗留 JIDR/JOSCR/JMCR)、OS Lock/DoubleLock/软件锁与鉴权、APB 内存映射与 PADDRDBG31 语义。",
+  "r52plus_fact": "R52+ TRM §12(pp.386-435): 逐句一致(仅 “Cortex-R52+” 改名与页码 +4 偏移);Table 12-1 与 Table 12-5 所有寄存器行、偏移、类型、宽度逐行相同;归一化 diff 后全章仅 4 处真实数值差异(EDPIDR0/EDPIDR2/ROMPIDR0/ROMPIDR2,均已在上面单列)。",
+  "r52plus_page": "pp.386-435 (§12.1-12.8)"
+ },
+ {
+  "action": "更新目录时把 §12 页码整体 +4(如 Table 12-5 R52+ pp.398-400);内容不变。",
+  "classification": "IDENTICAL",
+  "item": "Table 12-5 内存映射调试寄存器摘要 — debug_external 全部偏移",
+  "r52_fact": "R52 TRM Table 12-5 (pp.394-395): EDESR 0x020/EDECR 0x024/EDWAR 0x030-0x034/DBGDTRRX_EL0 0x080/EDITR 0x084/EDSCR 0x088/DBGDTRTX_EL0 0x08C/EDRCR 0x090/EDECCR 0x098/EDPCSRlo-hi 0x0A0-0x0AC/DBGOSLAR 0x300/EDPRCR 0x310/EDPRSR 0x314/EDCCR 0xC00/EDMIDR 0xD00/…/EDLAR 0xFB0/EDLSR 0xFB4/EDDEVARCH 0xFBC/EDDEVID2 0xFC0/EDDEVID1 0xFC4/EDDEVID 0xFC8/EDDEVTYPE 0xFCC/EDPIDR4 0xFD0/EDPIDR0-3 0xFE0-0xFEC/EDCIDR0-3 0xFF0-0xFFC/DBGBVR-DBGWCR 0x400-0x8xx/DBGBXVR6-7 0x444/DBGCLAIMSET/CLR 0xFA0/0xFA4/DBGAUTHSTATUS 0xFB8。",
+  "r52plus_fact": "Table 12-5 (pp.398-400): 全部偏移、名称、类型、宽度逐行一致(含 DBGWVR/DBGWCR 表内 0x828/0x830 的排版错误也原样保留)。",
+  "r52plus_page": "pp.398-400 (Table 12-5)"
+ },
+ {
+  "action": "R52+ 与 R52 的功能差异只能逐表取证(如本审计),不得引用不存在的“与 R52 的差异”章节;目录 source 字段全部改引 R52+ TRM 页码。",
+  "classification": "IDENTICAL",
+  "item": "前言/附录 — “product revisions” 与 “differences from Cortex-R52” 章节",
+  "r52_fact": "R52 TRM 附录 E(pp.712-715)记录 r0p0→r1p0→r1p1→r1p3→r1p4 的 issue 间差异;无与 R52+ 的对比章节。",
+  "r52plus_fact": "R52+ TRM §2.7 Product revisions (pp.43-44) 仅两行:r0p0 “First release”、r0p1 “Second release. Errata fixes.”;E.1 Revisions (pp.716-719) 只记录 issue 间文档变更(含 12.6.8 AdvSIMD 字段描述扩充、CTIPIDR2 值更新、PRBAR/PRLAR 16-23 补全等)。全文检索无 “differences from Cortex-R52”/superset 类章节 — R52+ TRM 不提供与 R52 的系统性差异清单。",
+  "r52plus_page": "pp.43-44 (§2.7); pp.716-719 (E.1)"
+ },
+ {
+  "action": "R52+ 需新增分支:ed_midr 接受 0x410f_d160(mask 0xff0ffff0, r52_identity.rs 已有常量),GIC IIDR 期望值改 0x0500143B(变体/修订按 R52+ 固定 0x0/0x1,ProductID 0x05 不得从 MIDR 推导);EDCIDR/GIC CIDR/EDDFR/GICD_TYPER/GICR_TYPER 掩码沿用。",
+  "classification": "CHIP",
+  "item": "mmio_probe identity 门控 (src/registers/mmio_probe.rs) — R52+ 放开所需值集",
+  "r52_fact": "现行 guard/identity/capacities 仅接受 R52:is_adapted_r52(0x410fd130 家族)、GIC IIDR 期望 0x0100043b|variant<<16|rev<<12(R52 实测 0x0101443B)、EDCIDR 0x0d/0x90/5/0xb1、GIC CIDR 0x0d/0xf0/5/0xb1、GICD_TYPER 掩码 0x02480000、EDDFR word1 掩码 0x10707100、eddevaff1=0。",
+  "r52plus_fact": "本次核对得出的 R52+ 值集:ed_midr=0x410FD161(r0p1);GICD/GICR IIDR 复位 0x0500143B;EDCIDR/GIC CIDR 不变;EDDFR 掩码不变;GICD_TYPER 掩码不变;GICR_TYPER 校验不变;EDDEVAFF1 RES0 不变。即除 MIDR part 与 GIC IIDR product/revision 外全部掩码可直接复用。",
+  "r52plus_page": "综合 pp.54/172-173, 288-293, 307-311, 405-414, 419"
+ },
+ {
+  "action": "从 R52+ TRM §4.2 系统寄存器摘要与 §4.3.2x 描述逐项核对(不在本次范围);在此之前这 109 个条目的继承标注应保留关闭。",
+  "classification": "IDENTICAL",
+  "item": "111 个继承标注条目的覆盖范围 (本任务仅覆盖其中 2 个)",
+  "r52_fact": "111 个标注条目分布:id 组 2 个(midr, mpidr)、control 2 个(sctlr, hsctlr)、virt 2 个(hcr, hprselr…)、cpacr、mpuir/hmpuir/hprenr/mair/hmair 与 prbar/prlar/hprbar/hprlar 0-23 共 105 个 MPU/control/virt 条目;R52 事实均引 100026_0104_01_en。",
+  "r52plus_fact": "本审计只覆盖任务指定的 Debug 模块与 MMIO 身份(midr、mpidr 及 debug_external/gicd/gicr 组件 ID);其余 109 个 control/MPU/virt 条目未对照 R52+ TRM §4.2/§4.3 核对(如 MPUIR/HMPUIR 容量、PRBAR/PRLAR 16-23 的增补仅在 E.1 文档史中提及)。",
+  "r52plus_page": "N/A(范围外)"
+ }
+]
