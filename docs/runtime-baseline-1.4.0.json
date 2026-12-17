@@ -37,5 +37,75 @@
       "cpu_seconds": 0.078,
       "peak_working_set_bytes": 14528512
     }
+  },
+  "release_profile": {
+    "binary_sha256": "2f872f32b2c3a97dcfa8b0ca7e84f8da0e05bf910b2b0beb7df13b2ea350efff",
+    "snapshot_render": {
+      "run_1": {
+        "wall_ms": 579.9,
+        "peak_working_set_bytes": 4165632
+      },
+      "run_2": {
+        "wall_ms": 81.8,
+        "peak_working_set_bytes": 3600384
+      },
+      "run_3": {
+        "wall_ms": 94.5,
+        "peak_working_set_bytes": 2732032
+      }
+    },
+    "headless_replay": {
+      "run_1": {
+        "wall_ms": 364.8,
+        "cpu_seconds": 0.031,
+        "peak_working_set_bytes": 9555968
+      },
+      "run_2": {
+        "wall_ms": 343.6,
+        "cpu_seconds": 0.062,
+        "peak_working_set_bytes": 9502720
+      },
+      "run_3": {
+        "wall_ms": 361.8,
+        "cpu_seconds": 0.031,
+        "peak_working_set_bytes": 9465856
+      }
+    },
+    "note": "opt-level=s, lto=thin, codegen-units=1, strip=true (Cargo.toml release profile, pre-existing)"
+  },
+  "microbenchmarks": {
+    "hot_process_wall_ms": {
+      "version_flag": [
+        32.4,
+        21.1,
+        22.2,
+        21.9,
+        21.1,
+        21.0,
+        21.1,
+        20.9,
+        21.4,
+        22.3
+      ],
+      "snapshot_flag": [
+        40.8,
+        24.0,
+        24.8,
+        24.2,
+        25.3,
+        24.2,
+        24.0,
+        26.0,
+        24.1,
+        24.1
+      ]
+    },
+    "interpretation": "TUI-internal snapshot work (App::new + one draw + write) is ~3ms of the ~24ms hot-start wall; the rest is process start. No speculative in-process optimization is warranted.",
+    "demo_idle_cpu_10s": {
+      "total_ms": 0,
+      "percent": 0.0
+    },
+    "svd_15mb_headless_peak_ws_mib": 8.86,
+    "svd_note": "Headless connect/refresh/quit does not parse the SVD; the process-wide shared parse plus disk cache already implement lazy-load."
   }
 }

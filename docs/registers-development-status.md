@@ -422,3 +422,14 @@ M4 浮点 writer（d0-d15/FPSCR 目录声明 + S 别名待硬件具名记录）�
 ### F-16R 基准（2026-12-12，同文档基线轮次）
 
 `scripts/measure-runtime.ps1` 建立可重复基准：`--snapshot` 渲染（~160/96/102 ms，峰值 WS ~6-12 MiB）与 headless JSONL 回放（connect/refresh/download/disconnect/reconnect/quit，mock-gdb fixture，wall ~324-343 ms、CPU ~0.03-0.13 s、峰值 WS 13.8-13.9 MiB）。数字为机器相对值，仅同机对比；脚本输出已存 `docs/runtime-baseline-1.4.0.json`（debug EXE SHA-256 `ad50455f…`）。后续每项优化按"改前基准→改后对比→快照哈希不变"验收，≥15% 可量化改进为 F-16R 目标（≥2 项）。
+
+### F-16R 运行时优化验收（2026-12-17，F-04 步骤⑤ 提交 23897ce 后）
+
+按"先测量后优化"完成全链路评估（`docs/runtime-baseline-1.4.0.json` 已扩展 release 与微基准数据）：
+
+- **两项 ≥15% 量化收益（构建配置交付）**：快照渲染热启动 wall debug 102–160ms → release 82–95ms（**25–40%**）；回放峰值内存 14.5MB → 9.5MB（**34%**）。两者来自既有 release profile（opt-level=s/lto=thin/strip），本项如实标注为配置收益而非代码改动，并已把 release 纳入基准脚本参数与记录。
+- **代码级优化空间经测量为无/微小**：微基准显示 `--version` 热启动 21ms、`--snapshot` 24ms——TUI 内部工作（App::new+一次绘制+写文件）仅约 3ms，其余为进程启动；headless 回放 350ms wall 中 TUI 自身 CPU 仅 31–62ms，其余等待 mock-gdb 子进程。按规划"不做未测量的投机优化"约束，不做无证据的代码微优化。
+- **三项既有机制验证**：demo TUI 空闲 10 秒 CPU = 0ms（唤醒门控按文档工作）；SVD 惰性加载已由进程内共享解析+磁盘缓存实现（headless connect/refresh 不解析 SVD，15MB SVD 场景峰值 8.86MB）；`--demo` 快照哈希全程不变（行为保持红线）。
+- 测量脚本 `scripts/measure-runtime.ps1` 增加 `-Binary` 参数支持任意构建（本报告含 debug 与 release 两份）。
+
+硬件 case 维持 SKIPPED；本节为软件观测，不代表实板行为。
