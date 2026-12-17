@@ -1419,17 +1419,12 @@ mod tests {
                 assert!(p.actions.restart.is_empty());
                 assert!(p.actions.download.is_empty());
                 assert!(p.actions.before_disconnect.is_empty());
-                if chip == "tha6206" {
-                    assert!(p.registers.cp15_command.is_empty());
-                    assert!(p.registers.selector_command.is_empty());
-                    assert!(p.registers.banked_command.is_empty());
-                    assert!(p.registers.vfp_command.is_empty());
-                    assert!(p.registers.timer_command.is_empty());
-                    assert!(p.registers.pmu_command.is_empty());
-                    assert!(p.registers.gic_command.is_empty());
-                } else {
-                    assert_eq!(p.registers.cp15_command, "aarch64 r52_read");
-                }
+                // F-04 step 5: the injected adapters gate on the R52 family
+                // (D13/D16), so THA6206's observed 0x410fd161 cores opt in
+                // like every other R52-family board; per-access identity and
+                // Debug-EL authorization still apply.
+                assert_eq!(p.registers.cp15_command, "aarch64 r52_read");
+                assert_eq!(p.registers.selector_command, "aarch64 r52_select");
                 assert!(p.registers.vfp_write_command.is_empty());
                 let available = if chip == "tha5102" || chip == "tha6104" {
                     1

@@ -6,13 +6,18 @@ svd = "../svd/THA6206.svd"
 
 [registers]
 cpu = "cortex-r52+"
-# The bundled injected-register adapters are verified only for R52 (0xd13).
-# Do not opt an R52+ (0xd16) into them or fall back to unrestricted MRC.
-# Core GDB registers remain available; extended readers need R52+ validation.
-cp15_command = ""
-selector_command = ""
-banked_command = ""
-vfp_command = ""
-timer_command = ""
-pmu_command = ""
-gic_command = ""
+# 2026-12-17 (F-04 step 5): the injected-register adapters now gate on the
+# R52 family (D13 and D16, third_party/openocd-adapter patch r52_family
+# helper; TRM audit found no encoding, bit-layout, capacity or
+# access-semantics differences between 100026_0104_01_en and
+# 102199_0001_03_en). The observed 0x410fd161 cores therefore opt in.
+# Identity, current Debug EL and per-register authorization are still
+# proven per access; nothing here bypasses those checks. No writer is
+# enabled by these readonly commands.
+cp15_command = "aarch64 r52_read"
+selector_command = "aarch64 r52_select"
+banked_command = "aarch64 banked"
+vfp_command = "aarch64 vfp"
+timer_command = "aarch64 timer"
+pmu_command = "aarch64 pmu"
+gic_command = "aarch64 gic"
