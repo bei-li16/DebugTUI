@@ -63,7 +63,7 @@
     },
     "bin/openocd.exe": {
       "bytes": 4261861,
-      "sha256": "0820f197803c55ecf756d7b7ef33f6c82ef97821b2764561ad71d32455e779a0"
+      "sha256": "6000759cc50eeea73a2a013ed88fa107bcc75c64e0792ad68da3bc875819522a"
     },
     "config/stm32f429-dap.cfg": {
       "bytes": 381,
@@ -2973,7 +2973,7 @@
       "bytes": 2121,
       "sha256": "530b7d32ea996b0df060bebe7bb21dc8d2b1bbfba8db7fe3be1a47c8b33a0109"
     },
-    "share/openocd/scripts/target/1986\u0432\u04351\u0442.cfg": {
+    "share/openocd/scripts/target/1986ве1т.cfg": {
       "bytes": 1712,
       "sha256": "97112246ebc4bb8dbcdc0ba1123b8f3bb2485ca109e62e8d6e1f58b79cfd358a"
     },
@@ -4597,7 +4597,7 @@
       "bytes": 2161,
       "sha256": "1ec7f81d027cdf07ccfe1c5a88d7d440f4e844ad9b0d0c5d9ba8ecbd9955cc1f"
     },
-    "share/openocd/scripts/target/\u043a1879x\u04311\u044f.cfg": {
+    "share/openocd/scripts/target/к1879xб1я.cfg": {
       "bytes": 809,
       "sha256": "a5b27f019a5bd8c677b97b5bbd26c6b79b47906d4fe5bc91cadd9d4bb832ab65"
     },
@@ -4660,7 +4660,7 @@
   "native_backend_test": {
     "backend_commands_passed": true,
     "backend_path": "C:\\Users\\18283\\.codex\\build-cache\\DebugTUI-registers-readonly\\openocd-r52-selector-windows-20261006\\install\\bin\\openocd.exe",
-    "backend_sha256": "0820f197803c55ecf756d7b7ef33f6c82ef97821b2764561ad71d32455e779a0",
+    "backend_sha256": "6000759cc50eeea73a2a013ed88fa107bcc75c64e0792ad68da3bc875819522a",
     "backend_version": "Open On-Chip Debugger 0.12.0+dev-gd3ebb8d-dirty (2026-10-06-13:04)\nLicensed under GNU GPL v2\nFor bug reports, read\n\thttp://openocd.org/doc/doxygen/bugs.html",
     "banked_protocol": "debugtui-armv8-banked-2 external-identity current-el dspsr dlr mrs physical-readback no-mode-change stop-on-fault",
     "banked_transaction_binary_sha256": "e75a71af3e6679ae1ab78bf6f75b42db817962a657b95de374c56deed2ceabf6",
@@ -4672,7 +4672,7 @@
     "limitations": [
       "Transport/exception execution requires the deferred physical-core cases."
     ],
-    "patch_sha256": "4cccd65e244745a3d3ec650153c462ee5bf1ca91ce9cc5e35696af794f20b2aa",
+    "patch_sha256": "72e0ccbe26a240eaa538dcb1f0b0ef4b0f3e70a3448a05dc480e6f1746478794",
     "pmu_protocol": "debugtui-armv8-pmu-1 external-identity current-el fresh-count direct-index mrrc64 no-enable no-selector-write stop-on-fault",
     "pmu_transaction_binary_sha256": "34ed8dcc689dcac35594ccb8ca6c51ddc50aad602307b6a2bd8e6e3da49ff454",
     "pmu_transaction_passed": true,
@@ -4702,7 +4702,7 @@
     "cmsis-dap-both-backends"
   ],
   "native_windows_verified": true,
-  "patch_sha256": "4cccd65e244745a3d3ec650153c462ee5bf1ca91ce9cc5e35696af794f20b2aa",
+  "patch_sha256": "72e0ccbe26a240eaa538dcb1f0b0ef4b0f3e70a3448a05dc480e6f1746478794",
   "pe_dependencies": {
     "libhidapi-0.dll": [
       "kernel32.dll",
@@ -4726,7 +4726,7 @@
   "r52_core_protocol": "debugtui-r52-core-1 external-identity current-el2 dspsr dlr fresh-capacity scratch-readback stop-on-fault",
   "r52_selector_protocol": "debugtui-r52-selector-1 external-identity current-el2 dspsr dlr fresh-capacity selector-readback isb scratch-readback stop-on-fault",
   "recipe_sha256": {
-    "0001-debugtui-armv8-register-adapter.patch": "4cccd65e244745a3d3ec650153c462ee5bf1ca91ce9cc5e35696af794f20b2aa",
+    "0001-debugtui-armv8-register-adapter.patch": "72e0ccbe26a240eaa538dcb1f0b0ef4b0f3e70a3448a05dc480e6f1746478794",
     "build-windows.sh": "457ef342bd2b69837010060406730f06a8aed0320ac4ac66fe6c38649cf1ed9b",
     "source.lock.json": "eaf33d765316ff470a4875f63b97c0729208ec8afe56547bdaf407e71506c776",
     "test.py": "2591cd815c13ff36d1c9be152d73e444a5cf62c56e86a74f9136e7d1f30dff35",
