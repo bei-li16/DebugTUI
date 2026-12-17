@@ -2,6 +2,10 @@
 
 GitHub 仓库：<https://github.com/bei-li16/debugtui>。当前通过 GitHub Release 分发安装包，npm 从 Release URL 安装；源码 push 和 Release 附件发布是两个独立操作。
 
+## 1.4.0 发布与安装
+
+1.4.0 为 software-only 范围发布(R2 约束):R52+ 家族解锁(THA6206 扩展寄存器软件层面可用)、寄存器写入收尾与运行时评估。`board_support_verified=false` 如实标注;实板证据批次为 1.4.1。使用下文 Latest URL 安装或升级,验证范围见 [1.4.0 说明](docs/release-1.4.0.md)。
+
 ## 1.3.4 发布与安装
 
 1.3.4 在内置 ARM 工具中加入 THA5102 单核配置。通过下文 Latest URL 安装或升级，选核方法及验证范围见 [1.3.4 说明](docs/release-1.3.4.md)。PDF/TeX 手册、验证摘要、OpenOCD 对应源码和 SHA256 随正式版交付。
