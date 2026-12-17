@@ -84,4 +84,4 @@ Rust 测试覆盖受限编码与协议解析、权限预检查、实际 MI/TCP/T
 
 2026-10-06 的 Windows/Linux 候选已由固定源码和本批补丁完整构建；实际程序验收九项协议、命令帮助、参数/索引拒绝和未 examine target 的精确错误码。Windows 另通过本机 DLL 闭包、对应源码包及离线配置检查，两平台均包含 J-Link、CMSIS-DAP、ST-Link、FTDI 驱动。检查关闭服务端口，未连接物理探针。`source.lock.json` 仅据此更新软件 build verified 和当前候选摘要；`board_support_verified=false` 保持不变，已安装 xPack 工具未被替换。
 
-当前 Windows EXE SHA256 为 `0820f197803c55ecf756d7b7ef33f6c82ef97821b2764561ad71d32455e779a0`，Linux ELF 为 `f20a92efb849f49ca93c188a32aedb074bba29cb6c695282f56e0e641b4c1a0d`。最终日志、适用源码、候选包及摘要见 [唯一验收账本](registers-readonly-goal.md) 迭代 16。[硬件 case](../tests/cases/register-r52-core-read.md) 尚未上板；候选构建和软件入口不代替最终 DebugTUI 升版、安装、完整回归及非主分支 Release。
+2026-12-17 R52 家族放开后重建：当前 Windows EXE SHA256 为 `6000759cc50eeea73a2a013ed88fa107bcc75c64e0792ad68da3bc875819522a`，Linux ELF 为 `200fa8ca9772f4abef51bdec59c1fdc0b42820e20e4daf20331d514a40ddfe11`（前代 R52-only 候选见 source.lock previous_candidates）。最终日志、适用源码、候选包及摘要见 [唯一验收账本](registers-readonly-goal.md) 迭代 16。[硬件 case](../tests/cases/register-r52-core-read.md) 尚未上板；候选构建和软件入口不代替最终 DebugTUI 升版、安装、完整回归及非主分支 Release。

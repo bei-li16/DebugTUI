@@ -6,7 +6,7 @@
 
 2026-10-06，当前补丁已在 Windows/Linux 完整构建并通过实际协议、帮助、参数/索引边界及未 examine target 命令检查，九个生产 C 事务模型和八项 Python 驱动测试通过。Windows 本机 DLL 闭包、对应源码包及三项离线配置也通过。两平台均包含 J-Link、CMSIS-DAP、ST-Link、FTDI；这些检查未连接探针、未执行 ARM 指令。`source.lock.json` 的软件 build verified 为 true，当前 Windows/Linux 二进制摘要已记录；硬件 verified 仍为 false，现有安装未替换，最终 Release 尚未发布。
 
-当前候选 Windows EXE SHA256 为 `0820f197803c55ecf756d7b7ef33f6c82ef97821b2764561ad71d32455e779a0`，Linux ELF 为 `f20a92efb849f49ca93c188a32aedb074bba29cb6c695282f56e0e641b4c1a0d`；源码补丁为 `4cccd65e244745a3d3ec650153c462ee5bf1ca91ce9cc5e35696af794f20b2aa`。证据和实际产物位置见 [唯一账本迭代 16](../../docs/registers-readonly-goal.md)。下文各旧子批次的候选描述按历史源码保留，不能当作当前安装或实板证据。
+2026-12-17（F-04 步骤④）：补丁七处身份门禁统一为 `armv8_debugtui_r52_family`（D13/D16 双值），PMU 的 PMCR IDCODE 按 PartNum 判 0x13/0x16；九个生产 C 事务模型在宿主重放通过（含新增 R52+ 正向与真实非家族拒绝用例），Linux/Windows 候选均以该补丁重建并各自通过九协议冒烟。当前候选 Windows EXE SHA256 为 `6000759cc50eeea73a2a013ed88fa107bcc75c64e0792ad68da3bc875819522a`，Linux ELF 为 `200fa8ca9772f4abef51bdec59c1fdc0b42820e20e4daf20331d514a40ddfe11`；源码补丁为 `72e0ccbe26a240eaa538dcb1f0b0ef4b0f3e70a3448a05dc480e6f1746478794`。前一代（R52-only）候选哈希归档于 `source.lock.json` 的 `previous_candidates`。证据和实际产物位置见 [唯一账本迭代 16](../../docs/registers-readonly-goal.md)。下文各旧子批次的候选描述按历史源码保留，不能当作当前安装或实板证据。
 
 `aarch64 mrrc cpnum op1 CRm` 对暂停的 AArch32 核执行一次 MRRC，将 R0/R1 的低、高字拼成 64 位结果，输出固定 16 位十六进制。它先保存物理 R0/R1，恢复后回读检查，不用缓存代替物理原值。补丁也使该命令组的 `aarch64 mrc/mcr` 保存、恢复并回读 R0。通用 `arm mrc/mcr` 和内部旧 DPM 路径没有被改造。
 
