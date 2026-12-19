@@ -1,9 +1,6 @@
 param([string]$Snapshot = "$PSScriptRoot\..\tests\demo-snapshot.txt")
-# F-00 compatibility gate: regenerate the --demo snapshot and compare it
-# against the recorded baseline after masking the wall-clock timestamp column
-# in log lines (the demo view stamps log entries with the current time, so raw
-# bytes are intentionally nondeterministic). Any drift must be explained by the
-# change that introduced it. This script never starts GDB or touches hardware.
+# F-00: keep the entire original frame, including alignment. Check the live
+# version separately rather than treating every change in the title as cosmetic.
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path $PSScriptRoot
 if (Test-Path "$projectRoot\.dev\cargo\bin\cargo.exe") {
@@ -11,35 +8,44 @@ if (Test-Path "$projectRoot\.dev\cargo\bin\cargo.exe") {
     $env:RUSTUP_HOME = "$projectRoot\.dev\rustup"
     $env:PATH = "$env:CARGO_HOME\bin;$env:PATH"
 }
-function Normalize-Snapshot([string]$Path) {
-    # Mask HH:MM:SS.mmm timestamps inside bracketed log prefixes.
-    (Get-Content -LiteralPath $Path) -replace '\[\d{2}:\d{2}:\d{2}\.\d{3}\]', '[time]' | Set-Content -LiteralPath "$Path.normalized"
-    (Get-FileHash -LiteralPath "$Path.normalized" -Algorithm SHA256).Hash.ToLowerInvariant()
+function Get-FrameHash([string[]]$Lines) {
+    # Reproduce the original Windows Set-Content UTF-8/CRLF fingerprint in memory.
+    # Only the clock at the start of a demo log entry varies between runs.
+    $masked = $Lines -creplace '^ \[(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d\.\d{3}\](?= \[demo\] )', ' [time]'
+    $bytes = [Text.Encoding]::UTF8.GetBytes(($masked -join "`r`n") + "`r`n")
+    [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
 }
+$baseline = [IO.File]::ReadAllLines((Resolve-Path -LiteralPath $Snapshot).Path)
+if (!$baseline.Length -or $baseline[0] -cnotmatch '^ ◈ DebugTUI v(\d+\.\d+\.\d+)  /  PREVIEW ') {
+    throw 'Missing or unrecognized baseline title; review the reference frame manually.'
+}
+$referenceVersion = $Matches[1]
+$version = (Get-Content -LiteralPath "$projectRoot\package.json" -Raw | ConvertFrom-Json).version
+$prefix = " ◈ DebugTUI v$version  /  PREVIEW "
+$actual = Join-Path ([IO.Path]::GetTempPath()) ('debugtui-snapshot-' + [Guid]::NewGuid().ToString('N') + '.txt')
 Push-Location $projectRoot
 try {
-    $binary = "$projectRoot\target\debug\debugtui.exe"
-    if (-not (Test-Path $binary)) {
-        & cargo @('build', '--locked', '--offline')
-        if ($LASTEXITCODE -ne 0) { throw "cargo build exited $LASTEXITCODE" }
+    # Cargo's incremental check prevents testing a stale binary left by an earlier run.
+    & cargo run --locked --offline --bin debugtui -- --snapshot $actual
+    if ($LASTEXITCODE -ne 0) { throw "cargo run --snapshot exited $LASTEXITCODE" }
+    $frame = [IO.File]::ReadAllLines($actual)
+    if (!$frame.Length -or !$frame[0].StartsWith($prefix, [StringComparison]::Ordinal)) {
+        throw "Snapshot title does not match package version $version"
     }
-    $actual = Join-Path ([IO.Path]::GetTempPath()) ("debugtui-snapshot-" + [Guid]::NewGuid().ToString('N') + ".txt")
-    & $binary --snapshot $actual
-    if ($LASTEXITCODE -ne 0) { throw "debugtui --snapshot exited $LASTEXITCODE" }
-    $hash = Normalize-Snapshot $actual
-    if (-not (Test-Path $Snapshot)) {
-        Copy-Item -LiteralPath $actual -Destination $Snapshot
-        throw "Baseline snapshot missing; recorded $Snapshot with normalized hash $hash. Re-run to verify stability."
-    }
-    $expected = Normalize-Snapshot $Snapshot
+    $versionedHash = Get-FrameHash $frame
+    # Keep the position of the right-aligned status even as version length changes.
+    $referencePrefix = " ◈ DebugTUI v$referenceVersion  /  PREVIEW "
+    $status = $frame[0].Substring($prefix.Length).TrimStart(' ')
+    $remaining = $frame[0].Length - $referencePrefix.Length
+    if ($remaining -lt $status.Length) { throw 'Snapshot drift: version overlaps status' }
+    $frame[0] = $referencePrefix + $status.PadLeft($remaining)
+    $hash = Get-FrameHash $frame
+    $expected = Get-FrameHash $baseline
     if ($hash -ne $expected) {
         throw "Snapshot drift: expected $expected, got $hash. Explain the change or update the baseline deliberately."
     }
-    [pscustomobject]@{ snapshot = $Snapshot; normalized_sha256 = $hash; result = 'match' } | ConvertTo-Json
+    [pscustomobject]@{ snapshot = $Snapshot; version = $version; versioned_sha256 = $versionedHash; normalized_sha256 = $hash; result = 'match' } | ConvertTo-Json
 } finally {
-    if (Test-Path variable:actual) {
-        Remove-Item -LiteralPath $actual, "$actual.normalized" -ErrorAction SilentlyContinue
-    }
-    if (Test-Path "$Snapshot.normalized") { Remove-Item -LiteralPath "$Snapshot.normalized" -ErrorAction SilentlyContinue }
+    Remove-Item -LiteralPath $actual -ErrorAction SilentlyContinue
     Pop-Location
 }

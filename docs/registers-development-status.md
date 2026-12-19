@@ -1,5 +1,11 @@
 # 寄存器功能实现进度
 
+## 2026-12-19 本地修复分支的复测起点（F-00）
+
+对 `2c5502d` 的 Rust 源码重新运行离线全量回归，23 批共 **917 通过、0 失败、3 既有忽略**，包括 619 项单元、139 项 selector_access、45 项 write_access 和分发驱动 14/14。首次收尾因有活动进程而推迟，随后严格 Clippy、fmt、快照和构建清理均成功。后续修复以 917 为最低通过数。正式 EXE 的 Windows ConPTY 演练 8/8 通过，覆盖 120×36、80×24、45×12 和退出。人工视觉和实板验证仍待执行。
+
+`scripts/check-demo-snapshot.ps1` 用 Cargo 运行当前源码，单独核对标题版本与 `package.json`。只归一化 `[demo]` 行开头的时钟，得到 1.4.0 的 SHA-256 `ff8ae631fe4e63aaf1d451076b7c876e775d1871ca68a0161d2b4e5f66a9d36f`。将标题版本换回参考帧的 1.3.4 并保持状态栏位置后，完整帧 SHA-256 仍为 `d5eae0c928020d4cb9f4c9cb564ad6cce21c8714f5ec3263ec3a979020dd3602`。原始参考帧未改。错误标题、状态栏变更、正文变更和非法时钟四个反例均被拒绝。
+
 ## 2026-12-12：v1.4.0 固定回归基线（F-00）
 
 在 main @ `5914c3c`（工作树含 F-01/F-03 修复，提交前核定）上执行 `pwsh -NoProfile -File scripts/test-and-clean.ps1 test --locked --offline`：**23 个测试批 914 通过、0 失败、3 既有 ignored**（lib 单元 619 通过/3 ignored；含 selector_access 139、write_access 42、distribution 14/14 等集成）；严格 Clippy `-D warnings`、`cargo fmt --check` 通过；`--demo` 快照经时间戳归一化后哈希 `d5eae0c928020d4cb9f4c9cb564ad6cce21c8714f5ec3263ec3a979020dd3602`（`tests/demo-snapshot.txt`，门禁脚本 `scripts/check-demo-snapshot.ps1`）。**此为 v1.4.0 期间每个功能项的 F-00 零退化对比基准**；测试数下降低于 914、Clippy/fmt 报警或快照漂移即构成回归。
