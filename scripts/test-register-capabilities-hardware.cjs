@@ -23,6 +23,8 @@ assert(typeof spec.frame_function === 'string' && spec.frame_function.length, 'D
 assert(Array.isArray(spec.stable_registers) && spec.stable_registers.includes('cpsr'), 'Declare stable readable control registers including CPSR');
 assert(spec.expected_raw?.midr, 'Declare the independently known MIDR; errors cannot pass identity verification');
 const exact = raw => { assert(/^0x[0-9a-f]+$/i.test(raw), `Not an exact raw value: ${raw}`); return BigInt(raw); };
+assert(!spec.software_example || options['software-fixture'], 'Replace software expectations before physical execution');
+const baseline = require('../tests/fixtures/r52-reader-baseline.cjs').readerBaseline(spec, options.core, 'capabilities');
 const projectHash = hash(project);
 Object.assign(suite.metadata, {binary, binary_sha256: hash(binary), project, project_sha256: projectHash, case_file: caseFile, case_sha256: hash(caseFile)});
 function toolIdentity(name) {
@@ -49,6 +51,8 @@ const stable = async () => {
   for (const id of spec.stable_registers) {
     const sample = read.samples.find(s => s.id===id);
     assert.equal(sample?.state, 'valid', `No unchanged-state proof without a fresh readable ${id}`);
+    assert.equal(sample.owner, `core:${options.core}`); assert.deepEqual(sample.context, listed.context);
+    if (baseline.plus && ['cpacr','pmcr'].includes(id)) baseline.receipt(sample,listed.context,id==='pmcr'?'pmu':'cp15');
     result[id] = sample.value.hex;
   }
   return result;
@@ -60,12 +64,13 @@ const stable = async () => {
     if (options.core!=='default') await session.command('select_core', {name:options.core});
     if (!await suite.test(ids[0], 'Capture paused physical owner, context and declared stable controls', async () => {
       await halted(); const listed=await session.command('registers_list'); context=listed.context;
-      assert.equal(context.core, options.core); before=await stable();
+      baseline.listing(listed); before=await stable();
       return {context, before, catalogue:listed.source};
     })) return;
     if (!await suite.test(ids[1], 'Probe once; retain exact raw values, errors and capability provenance', async () => {
       evidence=await session.command('registers_probe', {context});
       assert.deepEqual(evidence.context, context);
+      baseline.probe(evidence.probe,context);
       assert.equal(evidence.probe.samples.length, 15);
       assert(evidence.probe.samples.every(s=>s.owner===`core:${options.core}` && JSON.stringify(s.context)===JSON.stringify(context)));
       for (const [id, raw] of Object.entries(spec.expected_raw)) {

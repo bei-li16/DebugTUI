@@ -39,25 +39,77 @@ impl Probe {
         if super::m_profile::adapted_cpu(&catalogue.cpu) {
             super::m_profile::decode(self, catalogue);
         } else {
+            for sample in &mut self.samples {
+                if PROBE_IDS.contains(&sample.id.as_str())
+                    && !catalogue.register(&sample.id).is_some_and(|r| {
+                        super::r52_identity::probe_definition(r)
+                            && catalogue.declared_read_denial(r).is_none()
+                            && sample
+                                .provenance
+                                .as_ref()
+                                .is_some_and(|p| p.catalogue_reader == r.reader)
+                    })
+                {
+                    sample.stale();
+                }
+            }
             self.decode();
         }
         self.facts.extend(catalogue.discovery_facts(self, topology));
     }
     fn observed(&self, id: &str) -> Option<&Sample> {
         let owner = format!("core:{}", self.context.core);
-        self.samples.iter().find(|s| {
+        let mut matches = self.samples.iter().filter(|s| {
             s.id == id
                 && s.state == State::Valid
                 && s.context == self.context
                 && s.owner.as_deref() == Some(&owner)
                 && s.value.as_ref().is_some_and(|v| v.bits == 32)
-        })
+        });
+        let sample = matches.next()?;
+        if matches.next().is_some() {
+            return None;
+        }
+        if PROBE_IDS.contains(&id) {
+            let midr = match id {
+                "midr" => Some(sample.value.as_ref()?.integer().ok()?),
+                "cpsr" => None,
+                _ => Some(self.raw("midr")?.into()),
+            };
+            if !super::r52_identity::physical_sample(sample, &self.context, midr, None) {
+                return None;
+            }
+        }
+        Some(sample)
     }
     pub fn raw(&self, id: &str) -> Option<u64> {
         self.observed(id)
             .and_then(|s| s.value.as_ref())
             .and_then(|v| v.integer().ok())
             .and_then(|v| u64::try_from(v).ok())
+    }
+    pub(crate) fn physical_midr(&self) -> Option<u32> {
+        let midr = u32::try_from(self.raw("midr")?).ok()?;
+        for after in [false, true] {
+            if super::mmio_probe::raw(self, "ed_midr", after).is_ok_and(|n| n != u64::from(midr)) {
+                return None;
+            }
+        }
+        Some(midr)
+    }
+    /// Use the current core's raw MIDR, never the chosen catalogue or a display label.
+    pub(crate) fn r52_family(&self) -> Option<super::r52_identity::R52Family> {
+        super::r52_identity::midr_family(self.physical_midr()?.into())
+    }
+    pub(crate) fn mpu_count(&self, bank: super::mpu::Bank) -> Option<u8> {
+        self.r52_family()?;
+        let sample = self.observed(bank.count_id())?;
+        let fact = self.facts.get(bank.count_fact())?;
+        let count = bank.validate_count(fact.value).ok()?;
+        (fact.register == sample.id
+            && fact.source == sample.source
+            && bank.count(sample.value.as_ref()?).ok()? == count)
+            .then_some(count)
     }
     fn fact(&mut self, key: &str, value: u64, register: &str, detail: &str) {
         let source = self
@@ -115,12 +167,7 @@ impl Probe {
         let (stm, notes) = super::stm::decode(self);
         self.facts.extend(stm);
         self.notes.extend(notes);
-        if !self
-            .identity
-            .as_ref()
-            .and_then(|i| i.model.as_deref())
-            .is_some_and(|model| model == super::r52_identity::R52Family::R52.label())
-        {
+        if self.r52_family().is_none() {
             if self.samples.iter().any(|s| s.id == "midr") {
                 self.notes.push("Decode: Actual MIDR is unreadable or not an adapted Cortex-R52 identity; optional capability decoding remains unknown".into());
             }
@@ -203,6 +250,7 @@ impl Probe {
                     && matches!(&access.route, super::provenance::Route::TclRegister {operation,..} if operation=="PMU read pmcr")
                     && access.context == self.context
                     && access.phase == super::provenance::Phase::Responded
+                    && access.completed_ms.is_some_and(|n| n >= access.timestamp_ms)
                     && evidence.read_method == super::timer::ReadMethod::Mrc32
                     && evidence.pmcr.integer().ok()? == u128::from(n)
                     && evidence.midr.integer().ok()? == u128::from(self.raw("midr")?)

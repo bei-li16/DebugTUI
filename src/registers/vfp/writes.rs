@@ -2,7 +2,7 @@
 use super::{Kind, RawValue, Response, exact_raw};
 use crate::writes::Outcome;
 
-pub const WRITE_PROTOCOL: &str = "debugtui-armv8-vfp-write-2 external-identity current-el dspsr dlr vmov raw-pair fresh-merge scratch-readback no-enable stop-on-fault";
+pub const WRITE_PROTOCOL: &str = "debugtui-armv8-vfp-write-3 expected-d13-midr external-identity current-el dspsr dlr vmov raw-pair fresh-merge scratch-readback no-enable stop-on-fault";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WriteView {
@@ -63,6 +63,18 @@ impl WriteView {
     }
 }
 
+impl super::Evidence {
+    /// Keep preview, apply and receipt validation independent of the read allow-list.
+    pub(crate) fn require_writer_identity(&self) -> Result<(), String> {
+        if self.midr.bits != 32
+            || !crate::registers::r52_identity::is_adapted_r52(self.midr.integer()?)
+        {
+            return Err("VFP pair writer requires the original Cortex-R52 (D13)".into());
+        }
+        Ok(())
+    }
+}
+
 pub enum WriteResponse {
     NotSent(String),
     Completed {
@@ -74,6 +86,14 @@ pub enum WriteResponse {
 }
 impl WriteResponse {
     pub fn parse(text: &str, view: WriteView, command: &RawValue) -> Result<Self, String> {
+        Self::parse_for_target(text, view, command, None)
+    }
+    pub(crate) fn parse_for_target(
+        text: &str,
+        view: WriteView,
+        command: &RawValue,
+        expected_midr: Option<u128>,
+    ) -> Result<Self, String> {
         let words: Vec<_> = text.split_whitespace().collect();
         if words.len() == 4 && words[0..3] == ["outcome", "not_sent", "reason"] {
             if ![
@@ -82,6 +102,7 @@ impl WriteResponse {
                 "feature-disabled",
                 "not-implemented",
                 "writer-unsupported",
+                "midr-changed",
             ]
             .contains(&words[3])
             {
@@ -104,7 +125,7 @@ impl WriteResponse {
         let expected = exact_raw(words[5], 128)?;
         let observed = exact_raw(words[7], 128)?;
         let kind = Kind::parse(&view.reader_name()).ok_or("Invalid VFP storage writer")?;
-        Response::parse(
+        let response = Response::parse(
             &format!(
                 "midr {} dscr {} dspsr {} dlr {} hcptr {} mvfr0 {} mvfr1 {} fpexc {} value {}",
                 words[15],
@@ -119,6 +140,12 @@ impl WriteResponse {
             ),
             kind,
         )?;
+        response.evidence.require_writer_identity()?;
+        if let Some(midr) = expected_midr
+            && response.evidence.midr.integer()? != midr
+        {
+            return Err("VFP receipt MIDR differs from preview and preflight".into());
+        }
         if expected != view.merge(&before, command)? {
             return Err(
                 "VFP receipt contradicts requested raw bits or sibling preservation".into(),
@@ -172,6 +199,7 @@ mod tests {
                     wire.replace("before", "value"),
                     wire.replace("0x01000200", "0x01000100"),
                     wire.replace("0x411fd134", "0x511fd134"),
+                    wire.replace("0x411fd134", "0x410fd161"),
                     wire.replace("0x00000000", "0x00000400"),
                 ] {
                     assert!(WriteResponse::parse(&invalid, view, &command).is_err());

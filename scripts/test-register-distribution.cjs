@@ -11,6 +11,7 @@ const out=outputDirectory('register-distribution',process.env.DEBUGTUI_DISTRIBUT
 const metadata=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8'));
 const cpus=['cortex-m3','cortex-m4','cortex-m7','cortex-r52','cortex-r52+'];
 const required=['tools/debug-generic.toml','tools/devices/stm32f429.toml','docs/chip-description-host.md','profiles/registers/stm32f429.toml','docs/stm32f429-registers.md','profiles/install.cjs','profiles/devices.toml','profiles/registers/armv7m-common.toml',
+  'profiles/registers/generate-stm32f429-d-writes.cjs',
   ...cpus.map(cpu=>`profiles/registers/${cpu}.toml`),'profiles/registers-readonly-multicore.toml.example',
   'profiles/registers-readonly-r52.toml.example','docs/registers-readonly-guide.md','tests/cases/registers-readonly-release.md','tests/README.md'];
 const historical=Boolean(options['previous-package']);
@@ -110,7 +111,18 @@ function f429(exe,directory,templates) {
   assert.deepEqual(shipped.catalogue,reference.catalogue,'Shipped F429 inheritance must match the audited reference');
   assert.equal(shipped.catalogue.registers.length,617);
   assert.equal(shipped.catalogue.registers.filter(r=>r.writer).length,16);
-  return {definitions:617,writers:16,sha256:hash(file),source:shipped.source};
+  // Exercise the delivered generator, not a copy from the source tree. The
+  // output lives in a fresh project and never replaces an Automatic template.
+  const generator=path.join(templates,'generate-stm32f429-d-writes.cjs');
+  assert.equal(hash(generator),hash(path.join(root,'profiles/registers',path.basename(generator))));
+  const project=fs.mkdtempSync(path.join(stage,'F429 opt-in '));
+  success(process.execPath,[generator,project]);
+  const explicit=query(exe,directory,tomlPath(path.join(project,'stm32f429-d-writes.toml')))[0];
+  const writers=explicit.catalogue.registers.filter(r=>r.writer).map(r=>r.id);
+  const defaults=shipped.catalogue.registers.filter(r=>r.writer).map(r=>r.id);
+  assert.deepEqual(writers.sort(),defaults.concat(Array.from({length:16},(_,i)=>`d${i}`)).sort());
+  assert.equal(hash(file),hash(path.join(root,'reference/stm32f429-system-registers.toml')));
+  return {definitions:617,writers:16,opt_in_writers:writers.length,sha256:hash(file),source:shipped.source};
 }
 function extract(file,destination) {
   // A POSIX tar (e.g. Git for Windows GNU tar) earlier on PATH treats

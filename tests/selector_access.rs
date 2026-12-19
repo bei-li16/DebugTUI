@@ -43,6 +43,8 @@ mod pmu_cases;
 mod r52_core_cases;
 #[path = "selector_access/r52_mpu_cases.rs"]
 mod r52_mpu_cases;
+#[path = "selector_access/r52_plus_cases.rs"]
+mod r52_plus_cases;
 #[path = "selector_access/r52_selector_cases.rs"]
 mod r52_selector_cases;
 #[path = "selector_access/running_cases.rs"]

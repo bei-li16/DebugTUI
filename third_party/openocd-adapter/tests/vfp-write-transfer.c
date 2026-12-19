@@ -5,7 +5,7 @@
 #include "armv8_debugtui_vfp_write.h"
 
 struct fixture {
-	uint32_t gpr[2], dspsr, dlr, dscr, midr, hcptr, mvfr0, mvfr1, fpexc;
+	uint32_t gpr[2], dspsr, dlr, dscr, midr, expected_midr, hcptr, mvfr0, mvfr1, fpexc;
 	unsigned int debug_reads, dlr_reads;
 	uint32_t debug_change, identity_change, dlr_change;
 	uint64_t d[32];
@@ -94,7 +94,7 @@ static int read_debug(void *context, uint32_t offset, uint32_t *value)
 static struct fixture fresh(void)
 {
 	struct fixture f = {.gpr = {0x11223344, 0x55667788}, .dspsr = 0xa200041a,
-		.midr = 0x411fd134, .dscr = 0x01050213, .dlr = 0x81234568, .mvfr0 = 0x10110222, .mvfr1 = 0x12111111, .fpexc = 0x40000700};
+		.midr = 0x411fd134, .expected_midr = 0x411fd134, .dscr = 0x01050213, .dlr = 0x81234568, .mvfr0 = 0x10110222, .mvfr1 = 0x12111111, .fpexc = 0x40000700};
 	for (unsigned int i = 0; i < 32; i++)
 		f.d[i] = UINT64_C(0xfedcba9876543200) + i;
 	return f;
@@ -105,6 +105,7 @@ static int transfer(struct fixture *f, const char *name, const char *raw,
 {
 	struct armv8_debugtui_vfp_write_request request;
 	assert(armv8_debugtui_vfp_write_request(name, raw, &request));
+	request.expected_midr = f->expected_midr;
 	struct armv8_debugtui_banked_io io = {.core = {.context = f, .read_gpr = read_gpr,
 		.write_gpr = write_gpr, .execute = execute}, .read_debug = read_debug};
 	return armv8_debugtui_vfp_write_transfer(&io, &request, result, sent, uncertain);
@@ -140,7 +141,7 @@ int main(void)
 			struct armv8_debugtui_vfp_write_result result;
 			bool sent = false, uncertain = true;
 			assert(transfer(&f, name, raw, &result, &sent, &uncertain) == 0 && sent && !uncertain);
-			assert(f.writes == (kind == 2 ? 2u : 1u) && f.operations == (kind == 2 ? 166u : 156u));
+			assert(f.writes == (kind == 2 ? 2u : 1u) && f.operations == (kind == 2 ? 168u : 157u));
 			assert(!memcmp(f.d, expected, sizeof(expected)) && !memcmp(f.gpr, before.gpr, sizeof(f.gpr)));
 			unsigned int pair = d / 2;
 			assert(result.before.words[0] == before.d[pair * 2] && result.before.words[1] == before.d[pair * 2 + 1]);
@@ -148,17 +149,17 @@ int main(void)
 			assert(!memcmp(result.expected, result.observed.words, sizeof(result.expected)));
 		}
 	}
-	for (unsigned int failure = 1; failure <= 166; failure++) {
+	for (unsigned int failure = 1; failure <= 168; failure++) {
 		struct fixture f = fresh(); f.fail_at = failure;
 		struct armv8_debugtui_vfp_write_result result = {.expected = {11, 22}};
 		bool sent = false, uncertain = false;
 		assert(transfer(&f, "q15", "0x0123456789abcdeffedcba9876543210", &result, &sent, &uncertain) == -7);
 		assert(uncertain && f.operations == failure && result.expected[0] == 11 && result.expected[1] == 22);
-		assert(f.writes <= 2 && sent == (failure >= 79));
+		assert(f.writes <= 2 && sent == (failure >= 80));
 	}
 	/* Failure after the first or second physical write: no replay or rollback. */
 	for (unsigned int lane = 0; lane < 2; lane++) {
-		struct fixture f = fresh(); f.fail_at = 79 + lane * 10; f.fail_after_commit = true;
+		struct fixture f = fresh(); f.fail_at = 80 + lane * 11; f.fail_after_commit = true;
 		struct armv8_debugtui_vfp_write_result result = {.expected = {11, 22}};
 		bool sent = false, uncertain = false;
 		assert(transfer(&f, "q15", "0x0123456789abcdeffedcba9876543210", &result, &sent, &uncertain) == -7);
@@ -184,7 +185,7 @@ int main(void)
 		assert(transfer(&f, "s0", "0x80000000", &result, &sent, &uncertain) == DEBUGTUI_VFP_WRITE_MISMATCH);
 		assert(sent && !uncertain && f.writes == 1 && !memcmp(f.gpr, fresh().gpr, sizeof(f.gpr)));
 	}
-	for (unsigned int refused = 0; refused < 8; refused++) {
+	for (unsigned int refused = 0; refused < 11; refused++) {
 		struct fixture f = fresh(), before;
 		const char *name = "d16", *raw = "0x0123456789abcdef";
 		if (refused < 2) f.dscr = refused == 0 ? 0x01050013 : 0x01050113;
@@ -196,10 +197,14 @@ int main(void)
 		}
 		if (refused == 6) f.mvfr1 |= 2u << 12;
 		if (refused == 7) f.midr ^= 1u << 4;
+		if (refused == 8) f.midr ^= 1;
+		if (refused == 9) f.midr = 0x410fd161;
+		if (refused == 10) f.expected_midr = f.midr = 0x410fd161;
 		before = f;
 		struct armv8_debugtui_vfp_write_result result = {.expected = {11, 22}};
 		bool sent = true, uncertain = true;
 		assert(transfer(&f, name, raw, &result, &sent, &uncertain) > 0 && !sent && !uncertain);
+		if (refused >= 7) assert(f.operations == 2); /* EDSCR and MIDR only */
 		assert(f.writes == 0 && !memcmp(f.d, before.d, sizeof(f.d)) && !memcmp(f.gpr, before.gpr, sizeof(f.gpr)));
 		assert(result.expected[0] == 11 && result.expected[1] == 22);
 	}
@@ -216,6 +221,6 @@ int main(void)
 	bool sent = false, uncertain = true;
 	assert(transfer(&sp, "s31", "0x7FA12345", &result, &sent, &uncertain) == 0 && sent && !uncertain);
 	assert(sp.d[15] == ((fresh().d[15] & UINT64_C(0xffffffff)) | UINT64_C(0x7fa1234500000000)));
-	puts("PASS: 80 S/D/Q views, raw NaN/sign bits, fresh siblings, 166 fault points, partial Q writes, external current EL/identity/DLR, controls and safe refusals");
+	puts("PASS: 80 S/D/Q views, raw NaN/sign bits, fresh siblings, 168 fault points, partial Q writes, external current EL/identity/DLR, controls and safe refusals");
 	return 0;
 }

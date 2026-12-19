@@ -1,6 +1,6 @@
 # R52 常用寄存器的受保护只读访问
 
-普通 32 位 CP15、MPU 总览和有界 MPU selector 已接通当前 Debug EL2 的 host 与生产事务，并通过 Windows/Linux 完整 OpenOCD 候选构建和实际命令入口检查。支持已复核的 15 项身份/控制/MPU 标量及 96 项 EL1/EL2 MPU 直接索引定义，不增加目录类别。软件验收见唯一账本 C03～C06；尚未执行目标 ARM 指令或实板验证，最终发布另行验收。
+普通 32 位 CP15、MPU 总览和有界 MPU selector 已接通当前 Debug EL2 的 host 与生产事务，并通过 Windows/Linux 完整 OpenOCD 候选构建和实际命令入口检查。支持已复核的 17 项身份/控制/MPU 标量（含 ID_PFR1 和 ID_DFR0）及 96 项 EL1/EL2 MPU 直接索引定义，不增加目录类别。软件验收见唯一账本 C03～C06；尚未执行目标 ARM 指令或实板验证，最终发布另行验收。
 
 三个核心参考保持绝对路径：
 
@@ -30,13 +30,13 @@ tcl_endpoint = "localhost:6666"
 
 每核覆盖继续使用已有 `cores.registers`。需要 MPU selector 时显式配置上述匹配命令；仅普通 CP15/MPU 总览可以清空 selector。新事务自带真正 ISB，`isb_command` 保持为空，不混用旧 MRC/MCR。已有 Banked/VFP/Timer/PMU/GIC 的显式专用配置继续独立生效。
 
-后端命令为 `aarch64 r52_read NAME`，只接受 MIDR、MPIDR、SCTLR、HSCTLR、CPACR、HCR、MPUIR、HMPUIR、PRSELR、HPRSELR、HPRENR、MAIR0/1、HMAIR0/1 的小写名称，以及 `prbar0..23`、`prlar0..23`、`hprbar0..23`、`hprlar0..23`。实际 index 必须小于同次读取的 bank 容量。编码由既有 reader 转为受限名称；未知编码、错误宽度或非 core 归属不发送数据请求。
+后端命令为 `aarch64 r52_read NAME`，只接受 MIDR、MPIDR、ID_PFR1、ID_DFR0、SCTLR、HSCTLR、CPACR、HCR、MPUIR、HMPUIR、PRSELR、HPRSELR、HPRENR、MAIR0/1、HMAIR0/1 的小写名称，以及 `prbar0..23`、`prlar0..23`、`hprbar0..23`、`hprlar0..23`。实际 index 必须小于同次读取的 bank 容量。编码由既有 reader 转为受限名称；未知编码、错误宽度或非 core 归属不发送数据请求。
 
 `aarch64 debugtui_r52_protocol` 必须返回 `debugtui-r52-core-1 external-identity current-el2 dspsr dlr fresh-capacity scratch-readback stop-on-fault`。旧后端、协议不符和缺失/矛盾的结果为 ReaderUnsupported，不回退普通 MRC 或 GDB。旧配置行为保留；本批未将客户配置或已安装工具改为新协议。
 
 ## 权限与事务
 
-本批成功范围是实际 Arm D13 R52、AArch32、当前 Debug EL2、HDD[15]=0、指令完成且无故障。低 EL 在 CPU 指令前返回 Unknown/Restricted，未适配身份返回 Unsupported；不切换 CPU 模式、改控制/权限或尝试低 EL trap。当前 EL2 的合法性只适用于已复核的受限指令范围，不授权任意 CP15 编码。
+当前软件模型覆盖 Arm Cortex-R52（D13）和 Cortex-R52+（D16）的原生只读事务：AArch32、当前 Debug EL2、HDD[15]=0、指令完成且无故障。R52+ 的 MPU 读取及选择器需要原生协议，不回退旧 MRC/MCR。此处的 D16 是 MIDR PartNum，不是浮点寄存器数量。无板回放不等于实际芯片验收。低 EL 在 CPU 指令前返回 Unknown/Restricted，未适配身份返回 Unsupported；不切换 CPU 模式、改控制/权限或尝试低 EL trap。当前 EL2 的合法性只适用于已复核的受限指令范围，不授权任意 CP15 编码。
 
 后端通过外部 Debug AP MIDR/EDSCR 核对身份与状态；DPM 的实际外部访问还检查 EDPRSR.HALT。先验证当前状态，再使用既有物理保存/恢复/回读 R0 的 helper 读取 DSPSR/DLR 和数据。DSPSR 保留停止前程序的全部状态，User 值与当前 Debug EL2 可以同时成立；它不授予访问权限。
 
@@ -62,11 +62,11 @@ host 的 min_el 预检查仅在全部读取依赖都是受限 core reader 时，
 
 ## MPU selector
 
-`aarch64 r52_select el1|el2 INDEX EXPECTED_COUNT` 只接受 16/20/24 容量内的 MPU index；PMU selector 不在新协议范围。`aarch64 debugtui_r52_selector_protocol` 返回 `debugtui-r52-selector-1 external-identity current-el2 dspsr dlr fresh-capacity selector-readback isb scratch-readback stop-on-fault`。
+`aarch64 r52_select el1|el2 INDEX EXPECTED_COUNT EXPECTED_MIDR` 只接受 16/20/24 容量内的 MPU index；PMU selector 不在新协议范围。`aarch64 debugtui_r52_selector_protocol` 返回 `debugtui-r52-selector-2 expected-midr external-identity current-el2 dspsr dlr fresh-capacity selector-readback isb scratch-readback stop-on-fault`。
 
 `registers_select` 保留既有 API 和两项样本。新路径不从保存 CPSR 构造旧 Plan；读前检查实际生效目录的身份、容量、selector 和 BAR/LAR 定义、owner、读属性、副作用及客户访问条件。服务锁覆盖当前物理核和线程/frame 0；Scope All 仍只读选中核。
 
-后端在同一事务中核对外部 MIDR/EDSCR、DSPSR/DLR 和正确 bank 的容量原值，实际 count 必须等于请求的 Probe count。原 selector 必须小于 count，RES0/非法值不用于恢复。选择前执行真正 ISB，临时写 selector 后执行 ISB 并回读；读完 BAR/LAR 恢复原 selector，执行 ISB 并回读，再核对完整容量、DSPSR/DLR 和外部身份/状态。R0 逐操作保存恢复及物理回读。没有选择变化时不写 selector。
+后端先将外部 MIDR 与探测的完整 `EXPECTED_MIDR` 比较，型号或修订号不一致时直接拒绝。临时选择和恢复前分别再次核对 MIDR，事务中途变化即停止并隔离。后端在同一事务中核对外部 MIDR/EDSCR、DSPSR/DLR 和正确 bank 的容量原值，实际 count 必须等于请求的 Probe count。原 selector 必须小于 count，RES0/非法值不用于恢复。选择前执行真正 ISB，临时写 selector 后执行 ISB 并回读；读完 BAR/LAR 恢复原 selector，执行 ISB 并回读，再核对完整容量、DSPSR/DLR 和外部身份/状态。R0 逐操作保存恢复及物理回读。没有选择变化时不写 selector。
 
 ISB 使用现有 DPM AArch32 EDITR 路径接受的 T32 编码，最终由 `T32_FMTITR` 排列指令；不把 A32 `0xf57ff06f` 直接交给该格式化器，也不依赖 SCTLR.CP15BEN 或修改控制位。
 
@@ -76,7 +76,7 @@ ISB 使用现有 DPM AArch32 EDITR 路径接受的 T32 编码，最终由 `T32_F
 
 ## 验证边界
 
-`third_party/openocd-adapter/tests/r52-transfer.c` 编译实际生产事务头文件，物理 I/O 使用独立模型；手写指令字来自 TRM，覆盖 111 项、4360 个逐操作故障点、768 个独立 bank 容量组合，以及恢复/身份/DSPSR/DLR/EDSCR 变化。低 EL/HDD 拒绝不执行 CPU 指令，容量拒绝无 region 数据读取，无模式/selector/使能/控制 MCR。
+`third_party/openocd-adapter/tests/r52-transfer.c` 编译实际生产事务头文件，物理 I/O 使用独立模型；手写指令字来自 TRM，覆盖 113 项、4420 个逐操作故障点、768 个独立 bank 容量组合，以及恢复/身份/DSPSR/DLR/EDSCR 变化。低 EL/HDD 拒绝不执行 CPU 指令，容量拒绝无 region 数据读取，无模式/selector/使能/控制 MCR。
 
 Rust 测试覆盖受限编码与协议解析、权限预检查、实际 MI/TCP/Tcl worker、多核隔离、能力 Probe、保存 User 状态、取消/帧变化、旧值和故障隔离。延后驱动默认四项 SKIPPED；实际 EXE 与软件夹具验证驱动流程及错误独立基线拒绝，不能当作 ARM 指令执行或实板证据。
 

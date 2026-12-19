@@ -21,11 +21,12 @@ const raw=(text,bits)=>{assert(new RegExp(`^0x[0-9a-f]{${bits/4}}$`,'i').test(te
 const reference=symbol=>assert(/^[a-zA-Z_]\w*(?:\[\d+\]|\.[a-zA-Z_]\w*)*$/.test(symbol),'Use one firmware variable/field/array element, no function evaluation');
 reference(spec.ready);for(const e of spec.registers){reference(e.reference);raw(e.expected,e.bits);assert(e.bits===32||e.id==='pmccntr');}
 assert.equal(new Set(spec.registers.map(e=>e.id)).size,23);
+const baseline=require('../tests/fixtures/r52-reader-baseline.cjs').readerBaseline(spec,options.core,'pmu');
 const projectHash=hash(project),samples=[];
 Object.assign(suite.metadata,{binary,binary_sha256:hash(binary),project,project_sha256:projectHash,case_file:caseFile,case_sha256:hash(caseFile),evidence_source:spec.evidence_source,pmu_samples:samples});
 let session,context,before,peerBefore;
 const halted=async()=>{const s=await session.command('status');assert.equal(s.state,'STOPPED');assert.equal(s.frame.level,0);assert.equal(s.frame.function,spec.frame_function);};
-const select=async core=>{if(core!=='default'||spec.peer_core)await session.command('select_core',{name:core});await halted();};
+const select=async core=>{if(core!=='default'||spec.peer_core)await session.command('select_core',{name:core});await halted();baseline.listing(await session.command('registers_list'),core);};
 const read=async ids=>{
   const ctx=(await session.command('registers_list')).context;
   const response=await session.command('registers_read',{context:ctx,ids,manual:true});
@@ -33,12 +34,9 @@ const read=async ids=>{
     const s=response.samples.find(s=>s.id===id);assert.equal(s?.state,'valid',`Fresh ${id}: ${s?.detail}`);
     assert.equal(s.owner,`core:${ctx.core}`);assert.equal(s.source,'openocd:aarch64 pmu');assert.equal(s.view,'physical_core');
     const bits=id==='pmccntr'?64:32;assert.equal(s.value.bits,bits);raw(s.value.hex,bits);
-    const a=s.provenance?.access,e=a?.pmu;assert(e,'Fresh PMU proof missing');
-    for(const f of ['midr','dscr','dspsr','dlr','id_dfr0','pmcr','hdcr','pmselr']){assert.equal(e[f]?.bits,32);raw(e[f].hex,32);}
-    assert.equal(e.midr.hex,spec.expected_midr);assert.equal((raw(e.dscr.hex,32)>>8n)&3n,2n,'Current Debug EL2 required');
+    const e=baseline.receipt(s,ctx,'pmu'),a=s.provenance.access;
     assert.equal(raw(e.dspsr.hex,32)&31n,26n,'Dedicated firmware baseline stopped in Hyp');
-    assert.equal((raw(e.pmcr.hex,32)>>11n)&31n,4n);assert.equal(e.read_method,bits===64?'mrrc64':'mrc32');
-    assert.equal(a.phase,'responded');assert(Number.isSafeInteger(a.timestamp_ms)&&Number.isSafeInteger(a.completed_ms)&&a.completed_ms>=a.timestamp_ms);
+    assert.equal((raw(e.pmcr.hex,32)>>11n)&31n,4n);
     samples.push({id,core:ctx.core,value:s.value,evidence:e,host_request_interval_ms:[a.timestamp_ms,a.completed_ms]});
     return [id,s.value.hex];
   }));
@@ -58,7 +56,7 @@ const controls=['pmcr','pmselr','pmcntenset','pmcntenclr','pmintenset','pmintenc
       assert(raw(before.pmselr,32)<4n,'Dedicated full-bank baseline needs valid selected event');return {context,before,peerBefore};
     }))return;
     if(!await suite.test(phases[1],'Probe physical count with fresh current Debug EL2 evidence',async()=>{
-      const r=await session.command('registers_probe',{context});assert.equal(r.probe.identity.model,'Cortex-R52');assert.equal(r.facts['pmu.counters'],4);
+      const r=await session.command('registers_probe',{context});baseline.probe(r.probe,context);assert.equal(r.facts['pmu.counters'],4);
       assert.equal(r.probe.facts['pmu.counters'].source,'openocd:aarch64 pmu');return r;
     }))return;
     if(!await suite.test(phases[2],'Compare all raw values to independent firmware capture including high cycle word',async()=>{

@@ -11,7 +11,7 @@ import re
 import socket
 import time
 
-PROTOCOL = 'debugtui-armv8-vfp-write-2 external-identity current-el dspsr dlr vmov raw-pair fresh-merge scratch-readback no-enable stop-on-fault'
+PROTOCOL = 'debugtui-armv8-vfp-write-3 expected-d13-midr external-identity current-el dspsr dlr vmov raw-pair fresh-merge scratch-readback no-enable stop-on-fault'
 READ_PROTOCOL = 'debugtui-armv8-vfp-2 external-identity current-el dspsr dlr vmrs pair-readback no-enable stop-on-fault'
 ADAPTER_PROTOCOL = 'debugtui-armv8-1 mrrc isb scratch-readback stop-on-fault'
 PHASES = ['VFP-WH01-STOP', 'VFP-WH02-WRITE', 'VFP-WH03-UNCHANGED', 'VFP-WH04-RESTORE']
@@ -117,7 +117,7 @@ def merged(before, name, raw):
 def checked_write(client, name, raw, before):
     # From this send onwards any malformed/error/timeout result stops the case.
     # A fixed not_sent response may be reported, but is never replayed.
-    result = parse_pairs(client.execute(f'aarch64 vfp_write {name} {raw}'))
+    result = parse_pairs(client.execute(f"aarch64 vfp_write {name} {raw} {before['midr']}"))
     if result.get('outcome') == 'not_sent':
         raise RuntimeError('Writer refused before sending: ' + result.get('reason', 'unknown'))
     assert set(result) == {'outcome', 'before', 'expected', 'value', 'mvfr0', 'mvfr1', 'fpexc'} | PROOF_KEYS, 'Write response unknown; reconnect before any further instruction'

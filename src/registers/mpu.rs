@@ -211,6 +211,7 @@ pub struct View {
 pub fn current<'a>(sample: Option<&'a Sample>, context: &Context) -> Option<&'a RawValue> {
     let sample = sample?;
     if context.frame != 0
+        || sample.view != super::SampleView::PhysicalCore
         || sample.state != State::Valid
         || sample.context != *context
         || sample.owner.as_deref() != Some(format!("core:{}", context.core).as_str())
@@ -227,15 +228,35 @@ impl View {
         samples: &[Sample],
     ) -> Result<Self, String> {
         let count = bank.validate_count(count)?;
+        let owner = format!("core:{}", context.core);
+        let lookup = |id: &str| {
+            let mut matching = samples.iter().filter(|s| {
+                s.id == id && s.context.core == context.core && s.owner.as_ref() == Some(&owner)
+            });
+            let sample = matching.next()?;
+            matching.next().is_none().then_some(sample)
+        };
+        // Identity and capacity must be physical samples, even for a cached
+        // view. Preserve stale raw inputs for diagnosis without deriving fields.
+        let anchor = (|| {
+            let identity = lookup("midr")?;
+            let midr = current(Some(identity), context)?.integer().ok()?;
+            super::r52_identity::midr_family(midr)?;
+            let observed = lookup(bank.count_id())?;
+            let capacity = current(Some(observed), context)?;
+            (bank.count(capacity).ok()? == count
+                && super::r52_identity::physical_sample(identity, context, Some(midr), None)
+                && super::r52_identity::physical_sample(observed, context, Some(midr), None))
+            .then_some((midr, capacity))
+        })();
         let find = |id: &str| {
-            samples
-                .iter()
-                .find(|s| {
-                    s.id == id
-                        && s.context.core == context.core
-                        && s.owner.as_deref() == Some(format!("core:{}", context.core).as_str())
-                })
-                .cloned()
+            let mut sample = lookup(id)?.clone();
+            if !anchor.is_some_and(|(midr, capacity)| {
+                super::r52_identity::physical_sample(&sample, context, Some(midr), Some(capacity))
+            }) {
+                sample.stale();
+            }
+            Some(sample)
         };
         let control = find(bank.control_id());
         let control_raw = current(control.as_ref(), context).and_then(|v| v.integer().ok());

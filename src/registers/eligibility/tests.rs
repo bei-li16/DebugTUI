@@ -13,7 +13,8 @@ fn sample(context: &Context, id: &str, raw: &str) -> Sample {
     serde_json::from_value(json!({
         "id":id,"state":"valid","implementation":"unknown","reason":"unknown","detail":"",
         "value":RawValue::parse(raw,32).unwrap(),"owner":format!("core:{}",context.core),"context":context,
-        "timestamp_ms":31,"source":format!("gdb:{id}"),"view":"physical_core"
+        "timestamp_ms":31,"source":format!("gdb:{id}"),"view":"physical_core",
+        "provenance":crate::registers::r52_identity::test_provenance(context, id)
     })).unwrap()
 }
 fn probe() -> capabilities::Probe {

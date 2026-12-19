@@ -2,11 +2,13 @@
 
 这是独立的 GPL-2.0-or-later OpenOCD 修改，固定上游 `d3ebb8d2b9adbfd9a13072e8e446f424b5ff3c0e` 和 Jim Tcl 子模块版本。校验和见 `source.lock.json`，补丁可以干净应用到该提交。`tools/bin/openocd` 随附该补丁的 Windows 候选构建，摘要与 `source.lock.json` 的 `windows_candidate_sha256` 一致；其他 OpenOCD 即使版本号同为 `0.12.0`，也不证明具备本适配器。
 
-当前补丁提供有界普通 R52 读取 `aarch64 r52_read NAME` 与 MPU selector `aarch64 r52_select el1|el2 INDEX EXPECTED_COUNT`，各有独立协议，见 [配置、当前 EL2 与事务边界](../../docs/register-r52-core-read.md)。普通读取、MPU 总览和 selector 共用当次 Debug 证据；selector 在后端单事务内验证容量、保存/选择/恢复回读及真正 T32 ISB，不使用保存 CPSR 授予权限。当前仅支持已复核的实际 R52 D13/AArch32/Debug EL2、有界寄存器，不接通新 PMU selector 或任意 CP15 指令。
+当前补丁提供有界普通 R52 读取 `aarch64 r52_read NAME` 与 MPU selector `aarch64 r52_select el1|el2 INDEX EXPECTED_COUNT EXPECTED_MIDR`，各有独立协议，见 [配置、当前 EL2 与事务边界](../../docs/register-r52-core-read.md)。普通读取、MPU 总览和 selector 共用当次 Debug 证据；selector 在后端单事务内验证容量、保存/选择/恢复回读及真正 T32 ISB，不使用保存 CPSR 授予权限。原生读取和 MPU 选择器支持已复核的 D13 和 D16，限定 AArch32、当前 Debug EL2 和受审计的寄存器范围，不接通新 PMU selector 或任意 CP15 指令。
 
-2026-10-06，当前补丁已在 Windows/Linux 完整构建并通过实际协议、帮助、参数/索引边界及未 examine target 命令检查，九个生产 C 事务模型和八项 Python 驱动测试通过。Windows 本机 DLL 闭包、对应源码包及三项离线配置也通过。两平台均包含 J-Link、CMSIS-DAP、ST-Link、FTDI；这些检查未连接探针、未执行 ARM 指令。`source.lock.json` 的软件 build verified 为 true，当前 Windows/Linux 二进制摘要已记录；硬件 verified 仍为 false，现有安装未替换，最终 Release 尚未发布。
+2026-12-19 的开发版要求选择器协议 v2 和 VFP 写协议 v3。调用者传入本次探测或预览观察到的完整 MIDR，包含 Variant 和 Revision。MIDR 参数使用 `0x` 和八位十六进制数字。后端在第一条 CPU 指令前核对外部身份，在选择、恢复和每次 VMOV 写入前再次核对。VFP 写入只接受 D13。原生 `r52_read` 增加 `id_pfr1` 和 `id_dfr0`，共 113 条固定读取路径。本轮 Linux 验证使用 dummy 和 remote-bitbang，未启用 J-Link。初始身份冲突返回 `midr-changed`，未修改选择器或 VFP 数据。事务中途身份漂移按状态不确定处理，不重试或推测恢复。旧协议拒绝执行这些操作。相同 MIDR 仍可能属于不同核心，目标、线程、停机代次和帧检查仍然必需。
 
-2026-12-17（F-04 步骤④）：补丁七处身份门禁统一为 `armv8_debugtui_r52_family`（D13/D16 双值），PMU 的 PMCR IDCODE 按 PartNum 判 0x13/0x16；九个生产 C 事务模型在宿主重放通过（含新增 R52+ 正向与真实非家族拒绝用例），Linux/Windows 候选均以该补丁重建并各自通过九协议冒烟。当前候选 Windows EXE SHA256 为 `6000759cc50eeea73a2a013ed88fa107bcc75c64e0792ad68da3bc875819522a`，Linux ELF 为 `200fa8ca9772f4abef51bdec59c1fdc0b42820e20e4daf20331d514a40ddfe11`；源码补丁为 `72e0ccbe26a240eaa538dcb1f0b0ef4b0f3e70a3448a05dc480e6f1746478794`。前一代（R52-only）候选哈希归档于 `source.lock.json` 的 `previous_candidates`。证据和实际产物位置见 [唯一账本迭代 16](../../docs/registers-readonly-goal.md)。下文各旧子批次的候选描述按历史源码保留，不能当作当前安装或实板证据。
+2026-10-06，当时的补丁已在 Windows/Linux 完整构建并通过实际协议、帮助、参数/索引边界及未 examine target 命令检查，九个生产 C 事务模型和八项 Python 驱动测试通过。Windows 本机 DLL 闭包、对应源码包及三项离线配置也通过。两平台均包含 J-Link、CMSIS-DAP、ST-Link、FTDI；这些检查未连接探针、未执行 ARM 指令。`source.lock.json` 的软件 build verified 为 true，当前 Windows/Linux 二进制摘要已记录；硬件 verified 仍为 false，现有安装未替换，最终 Release 尚未发布。
+
+2026-12-17（F-04 步骤④）：补丁七处身份门禁统一为 `armv8_debugtui_r52_family`（D13/D16 双值），PMU 的 PMCR IDCODE 按 PartNum 判 0x13/0x16；九个生产 C 事务模型在宿主重放通过（含新增 R52+ 正向与真实非家族拒绝用例），Linux/Windows 候选均以该补丁重建并各自通过九协议冒烟。该轮 Windows EXE SHA256 为 `6000759cc50eeea73a2a013ed88fa107bcc75c64e0792ad68da3bc875819522a`，Linux ELF 为 `200fa8ca9772f4abef51bdec59c1fdc0b42820e20e4daf20331d514a40ddfe11`；源码补丁为 `72e0ccbe26a240eaa538dcb1f0b0ef4b0f3e70a3448a05dc480e6f1746478794`。前一代（R52-only）候选哈希归档于 `source.lock.json` 的 `previous_candidates`。证据和实际产物位置见 [唯一账本迭代 16](../../docs/registers-readonly-goal.md)。下文各旧子批次的候选描述按历史源码保留，不能当作当前安装或实板证据。
 
 `aarch64 mrrc cpnum op1 CRm` 对暂停的 AArch32 核执行一次 MRRC，将 R0/R1 的低、高字拼成 64 位结果，输出固定 16 位十六进制。它先保存物理 R0/R1，恢复后回读检查，不用缓存代替物理原值。补丁也使该命令组的 `aarch64 mrc/mcr` 保存、恢复并回读 R0。通用 `arm mrc/mcr` 和内部旧 DPM 路径没有被改造。
 
@@ -37,7 +39,7 @@ core1 = "board.cpu1"
 
 `aarch64 debugtui_banked_protocol` 返回独立协议 `debugtui-armv8-banked-2 external-identity current-el dspsr dlr mrs physical-readback no-mode-change stop-on-fault`。旧 v1 不满足新鲜当前 Debug 状态证明，DebugTUI 在数据指令前拒绝旧协议，不回退 `get_reg`。`aarch64 banked NAME` 仍接受三十个小写名称，内置目录仍为二十三项；其余 User 银行可以通过自定义目录显式接入。
 
-身份取自外部 Debug MIDR（0xD00），当前 EL 取自 EDSCR（0x88），每次外部访问都验证 EDPRSR.HALT。仅接受 Arm/D13/架构F/AArch32。EL2 唯一为 Hyp，允许全部三十项；当前 SP/SPSR 使用 MOV32/MRS32，ELR_hyp 及其他银行用合法 banked MRS。EL0 唯一为 User，只允许七项当前 User 银行的 MOV32，其他银行明确受限。EL1 的具体 FIQ/IRQ/SVC/ABT/UND/System 模式无法由 EDSCR 证明；三个 Hyp 银行受限，其余返回 `debugtui-banked:access-unknown`，在 CPU 指令前停止。完整 EL1 支持保持待完成。
+身份取自外部 Debug MIDR（0xD00），当前 EL 取自 EDSCR（0x88），每次外部访问都验证 EDPRSR.HALT。只读事务接受 Arm Cortex-R52（D13）和 Cortex-R52+（D16），要求架构 F 和 AArch32。EL2 唯一为 Hyp，允许全部三十项；当前 SP/SPSR 使用 MOV32/MRS32，ELR_hyp 及其他银行用合法 banked MRS。EL0 唯一为 User，只允许七项当前 User 银行的 MOV32，其他银行明确受限。EL1 的具体 FIQ/IRQ/SVC/ABT/UND/System 模式无法由 EDSCR 证明；三个 Hyp 银行受限，其余返回 `debugtui-banked:access-unknown`，在 CPU 指令前停止。完整 EL1 支持保持待完成。
 
 停止前 DSPSR 与当前模式分开：DSPSR/DLR 前后全位复核，不用保存的模式选择当前银行。DDI0487 M.b H2.4.2.2/H2.4.8.2 将调试态直接 CPSR/PSTATE 读取定义为受约束不可预测，因此不注入 MRS CPSR；H2.4.2.2.2 明确允许普通 MRS SPSR。银行访问规则使用 DDI0568A.c H1 BankedRegisterAccessValid/SPSRaccessValid。每次传输保存、恢复并物理回读 R0，前后核对外部身份、当前执行状态及 DSPSR/DLR；无模式/控制写入、重试或推测 rollback。恢复/身份变化/传输不确定立即隔离 target，不发布部分结果。
 
@@ -49,7 +51,7 @@ core1 = "board.cpu1"
 
 `aarch64 debugtui_timer_protocol` 返回 `debugtui-armv8-timer-1 external-identity current-el dspsr dlr scratch-readback no-mode-change stop-on-fault`，`aarch64 timer NAME` 接受 R52 Table 11-1 的十五个小写名称。DebugTUI 显式配置 `registers.timer_command="aarch64 timer"` 后按 CP15 编码选择专用路径；错误协议、拒绝或截断响应均不回退旧 MRC/MRRC 或 GDB。空配置保留原通道。
 
-当前 EDSCR.EL/RW/HDD 和 debug AP 的 MIDR（偏移 0xD00）提供新鲜状态与身份，避免在低 EL 注入可能被 HSTR 捕获的身份指令。仅接受实际 Arm D13/AArch32，R52+ 未知身份保持 unsupported。依据为 R52 TRM Table 12-5、DDI0568A.c F1.3.4/H1-255、工作区完整 DDI0487 M.b H2.4.5/H2.4.8。Armv8 系统寄存器保持当前 EL 的权限与 trap；旧 Armv7 的 CP15 调试权限描述不能覆盖此规则，HDD=0 不等于绕过 trap。
+当前 EDSCR.EL/RW/HDD 和 debug AP 的 MIDR（偏移 0xD00）提供新鲜状态与身份，避免在低 EL 注入可能被 HSTR 捕获的身份指令。只读事务接受 Arm Cortex-R52（D13）和 Cortex-R52+（D16）的 AArch32 状态。其他身份返回 unsupported。依据为 R52 TRM Table 12-5、DDI0568A.c F1.3.4/H1-255、工作区完整 DDI0487 M.b H2.4.5/H2.4.8。Armv8 系统寄存器保持当前 EL 的权限与 trap；旧 Armv7 的 CP15 调试权限描述不能覆盖此规则，HDD=0 不等于绕过 trap。
 
 EL2 允许全部十五项。EL1 在 HDD=0/1 时允许 CNTFRQ、CNTKCTL、CNTV_TVAL、CNTV_CTL、CNTVCT、CNTV_CVAL；Timer CRn/CRm=14 不受 HSTR coarse trap。EL1 的四项物理 Timer 依赖不可从 EL1 读出的 CNTHCTL，返回 `access-unknown`，不注入 Timer 指令；五项 Hyp-only 返回 `access-restricted`。EL0 的 CNTKCTL/Hyp-only 明确受限，其余项目依赖不可在 EL0 读出的上层使能，保留权限未知。不用配置、缓存 CPSR、旧 Probe 或 HDD=0 猜测允许，不改变 EL/模式取得控制位；完整低 EL 受控访问仍待适配。
 
@@ -65,7 +67,7 @@ Timer 一致性自检另覆盖 48 个动态回读模型（六项×八个边界�
 
 R52 TRM §§16.5–16.6 的两种配置为 SP-only D16（MVFR0=`0x10110021`、MVFR1=`0x11000011`）和 DP/NEON D32（`0x10110222`、`0x12111111`）。DDI 0568 D1.3 明确 SP-only 仍允许 GP 两寄存器与 D 的 VMOV；D16 中超过 D15 或 Q 视图明确未实现。未知／矛盾字段保留原始控制值，拒绝数据访问；FPINST/FPINST2 不实现，不试探。
 
-当前专用通道使用外部 Debug AP MIDR 和 EDSCR 证明实际 R52 D13／当前 Hyp；每次外部访问核对 EDPRSR.HALT。保存的 DSPSR 仅是停止前状态，不授权当前指令，不注入 CPU MIDR 或 MRS CPSR。当前 EL0/EL1 在 CPU 指令前拒绝；当前 Hyp 再读取 HCPTR.TCP10，受限时不执行 VMRS。Hyp 不依据 CPACR 推断权限。FPEXC.EN=0 仍可读取标识／FPEXC，FPSCR 和数据返回 Feature disabled。EL1/Guest/User 当前安全返回 Access restricted，其合法 VFP 读取仍是待补后端／权限策略；这不是硬件未实现证明。读取不会切换模式、写 CPACR/HCPTR/FPEXC/FPSCR 或 FP 数据。
+专用读取通道使用外部 Debug AP MIDR 和 EDSCR 确认 Cortex-R52（D13）或 Cortex-R52+（D16）的当前 Hyp 状态。每次外部访问核对 EDPRSR.HALT。保存的 DSPSR 仅是停止前状态，不授权当前指令，不注入 CPU MIDR 或 MRS CPSR。当前 EL0/EL1 在 CPU 指令前拒绝；当前 Hyp 再读取 HCPTR.TCP10，受限时不执行 VMRS。Hyp 不依据 CPACR 推断权限。FPEXC.EN=0 仍可读取标识／FPEXC，FPSCR 和数据返回 Feature disabled。EL1/Guest/User 当前安全返回 Access restricted，其合法 VFP 读取仍是待补后端／权限策略；这不是硬件未实现证明。读取不会切换模式、写 CPACR/HCPTR/FPEXC/FPSCR 或 FP 数据。
 
 每次保存／恢复／物理回读 R0/R1，复核前后完整 DSPSR、DLR、HCPTR、FPEXC，以及外部身份和当前执行状态；传输／指令／恢复结果未知立即停用目标，不继续注入或重试。成功响应固定为 `midr RAW32 dscr RAW32 dspsr RAW32 dlr RAW32 hcptr RAW32 mvfr0 RAW32 mvfr1 RAW32 fpexc RAW32 value RAW32|RAW128`。主机拒绝旧协议、缺失或矛盾的当前状态；所有控制及数据值保留同次状态证明，旧 JSON 不伪造新字段。S/D/Q 的共享缓存仅在同一已校验的读取请求内有效，不跨核／停止点／线程／帧复用。Scope All 只访问选中核心。
 
@@ -73,13 +75,13 @@ R52 TRM §§16.5–16.6 的两种配置为 SP-only D16（MVFR0=`0x10110021`、MV
 
 ### VFP 原始位写入后端
 
-`aarch64 debugtui_vfp_write_protocol` 返回独立协议 `debugtui-armv8-vfp-write-2 external-identity current-el dspsr dlr vmov raw-pair fresh-merge scratch-readback no-enable stop-on-fault`。`aarch64 vfp_write NAME RAW` 只接受 S0–31、D0–31、Q0–15 的小写名称和精确 32/64/128 位十六进制原始值，不执行表达式或浮点数值转换。FPSCR、FPEXC 和标识控制不在 writer 允许名单中。当前只支持实际 R52 D13 的 Hyp／TCP10=0／EN=1；其他模式的合法路径仍待适配，不自动改变 CPU 模式或使能 FPU。
+`aarch64 debugtui_vfp_write_protocol` 返回独立协议 `debugtui-armv8-vfp-write-3 expected-d13-midr external-identity current-el dspsr dlr vmov raw-pair fresh-merge scratch-readback no-enable stop-on-fault`。`aarch64 vfp_write NAME RAW EXPECTED_D13_MIDR` 只接受 S0–31、D0–31、Q0–15 的小写名称和精确 32/64/128 位十六进制原始值，不执行表达式或浮点数值转换。FPSCR、FPEXC 和标识控制不在 writer 允许名单中。当前只支持实际 R52 D13 的 Hyp／TCP10=0／EN=1；其他模式的合法路径仍待适配，不自动改变 CPU 模式或使能 FPU。
 
 事务复用已校验的物理 pair 读取，在发送前重新确认实际权限／能力。S 从新鲜 D 保留另一半 32 位，D 保留 pair 的另一 D；Q 用两次 VMOV 写入，明确非原子。每次都保存／恢复／物理回读 R0/R1，写后再读取完整 pair，每个物理写入前再次核对 EDSCR，写后比较前后 MIDR、EDSCR、DSPSR、DLR、HCPTR、FPEXC 和 MVFR；NaN payload、符号和高字直接按位搬运。结果为 `outcome verified|mismatch before RAW128 expected RAW128 value RAW128 mvfr0 RAW32 mvfr1 RAW32 fpexc RAW32 midr RAW32 dscr RAW32 dspsr RAW32 dlr RAW32 hcptr RAW32`。前置条件安全拒绝为 `outcome not_sent reason REASON`。任何传输、恢复或状态结果未知都立即停止并把 target 标为 unknown，不重试、补写或猜测回滚。
 
 同一 pair 或 PC/CPSR/FP 状态的 OpenOCD GDB cache 有待写值时，注入前拒绝为 pending-register-write；不删除用户的待写值。实际发送后使该 pair 及两个 ARM32 D alias 的有效标记失效。只访问当前明确 target，无跨核广播。DebugTUI 已以独立 `vfp_write_command` 接入 Hyp raw preview/apply、编辑 UI、服务锁和别名失效；EL1/Guest/User、FP 状态及其他 writer 类别仍待适配，这个后端不能代替 WRITE-005/008–012 完整验收。
 
-VFP 读取生产模型验证73个故障点、八种保存模式与当前Hyp分离、EL0/EL1零CPU指令拒绝、外部身份／执行状态／DLR变化。`tests/vfp-write-transfer.c` 编译生产头文件，验证 80 个视图、166 个故障点、两次 Q 写入的部分完成、临时寄存器恢复、完整 pair 及控制一致性、D16/未知身份/未使能/陷阱拒绝；GNU Arm 独立核对 VMOV 写入编码。`tests/vfp-write-driver.py` 用真实 TCP 的严格双核模型验证三种位宽、明确恢复和失败后不读／重试／回滚，8 项通过；另验证DTR传输标志变化不误判当前EL，以及当前EL1在写入前拒绝。硬件驱动 `tests/vfp-write-hardware.py` 默认 4 skipped；模板和八类延后用例见 [VFP 写入 case](../../tests/cases/register-vfp-writes.md)。上板执行未做，外部物理 PC/GPR、待写 cache 及独立固件写后样本仍需额外记录。
+VFP 读取生产模型验证73个故障点、八种保存模式与当前Hyp分离、EL0/EL1零CPU指令拒绝、外部身份／执行状态／DLR变化。`tests/vfp-write-transfer.c` 编译生产头文件，验证 80 个视图、168 个故障点、两次 Q 写入的部分完成、临时寄存器恢复、完整 pair 及控制一致性、D16/未知身份/未使能/陷阱拒绝；GNU Arm 独立核对 VMOV 写入编码。`tests/vfp-write-driver.py` 用真实 TCP 的严格双核模型验证三种位宽、明确恢复和失败后不读／重试／回滚，8 项通过；另验证DTR传输标志变化不误判当前EL，以及当前EL1在写入前拒绝。硬件驱动 `tests/vfp-write-hardware.py` 默认 4 skipped；模板和八类延后用例见 [VFP 写入 case](../../tests/cases/register-vfp-writes.md)。上板执行未做，外部物理 PC/GPR、待写 cache 及独立固件写后样本仍需额外记录。
 
 在具备 Git、GCC、make、autoconf、automake、libtool 和 pkg-config 的 Unix 构建环境中执行：
 

@@ -75,20 +75,58 @@ impl Engine {
             .filter(|p| p.context == request.context)
             .ok_or("Probe this physical R52 core at the current stop before reading MPU regions")?
             .clone();
-        if probe
-            .identity
+        let family = probe
+            .r52_family()
+            .ok_or("Actual Cortex-R52 identity is not adapted")?;
+        let count = probe
+            .mpu_count(request.bank)
+            .ok_or("MPU count has not been observed from this physical core")?;
+        let midr = probe.physical_midr().ok_or("Probe MIDR missing")?;
+        self.check_midr(midr.into())?;
+        let (catalogue, catalogue_source) = self
+            .register_catalogue
             .as_ref()
-            .is_none_or(|i| i.model.as_deref() != Some("Cortex-R52"))
-        {
-            return Err("Actual Cortex-R52 identity is not adapted".into());
+            .map_err(Clone::clone)?
+            .as_ref()
+            .ok_or("Select an R52 register catalogue")?
+            .clone();
+        let native = self.project.registers.cp15_command == r52_core::COMMAND;
+        if request.read && !native && !family.audited_r52() {
+            return Err("Cortex-R52+ MPU reads require the native R52 reader".into());
         }
-        let count = request.bank.validate_count(
-            probe
-                .facts
-                .get(request.bank.count_fact())
-                .ok_or("MPU count has not been observed from this physical core")?
-                .value,
-        )?;
+        let reading_catalogue = &catalogue;
+        let facts = self.effective_register_facts();
+        let mut ids = vec![
+            "cpsr".to_owned(),
+            "midr".to_owned(),
+            request.bank.count_id().to_owned(),
+        ];
+        ids.extend(request.bank.read_ids(count)?);
+        // A user catalogue cannot redirect the fixed MPU action to a side-effect register,
+        // a different encoding, a shared owner or an alias. Validate every ID before I/O.
+        for id in &ids {
+            let actual = catalogue
+                .register(id)
+                .ok_or_else(|| format!("MPU catalogue entry missing: {id}"))?;
+            if !crate::registers::r52_identity::reviewed(actual) || actual.read_side_effect {
+                return Err(format!(
+                    "MPU action requires the verified direct definition for {id}"
+                ));
+            }
+            if let Some((reason, detail)) = self.register_access_denial(&catalogue, actual, &facts)
+            {
+                return Err(format!(
+                    "MPU action {id}: {reason:?}: {detail}; no read sent"
+                ));
+            }
+            if catalogue.has_presence_rule(actual)
+                && catalogue.implementation(actual, &facts).0 != Implementation::Yes
+            {
+                return Err(format!(
+                    "MPU action {id}: presence not proven; no read sent"
+                ));
+            }
+        }
         if !request.read {
             return Ok(
                 json!({"view":View::from_samples(request.bank, u64::from(count), &request.context, &self.snapshot.register_samples)?, "context":request.context, "read":false}),
@@ -99,62 +137,6 @@ impl Engine {
         }
         if self.project.registers.cp15_command.is_empty() {
             return Err("Declare a verified CP15 MRC command for direct MPU reads".into());
-        }
-        let builtin = Catalogue::builtin("cortex-r52")?;
-        let (catalogue, catalogue_source) = self
-            .register_catalogue
-            .as_ref()
-            .map_err(Clone::clone)?
-            .as_ref()
-            .ok_or("Select an R52 register catalogue")?
-            .clone();
-        let native = self.project.registers.cp15_command == r52_core::COMMAND;
-        let reading_catalogue = if native { &catalogue } else { &builtin };
-        let native_facts = native.then(|| self.effective_register_facts());
-        let mut ids = vec![
-            "cpsr".to_owned(),
-            "midr".to_owned(),
-            request.bank.count_id().to_owned(),
-        ];
-        ids.extend(request.bank.read_ids(count)?);
-        // A user catalogue cannot redirect the fixed MPU action to a side-effect register,
-        // a different encoding, a shared owner or an alias. Validate every ID before I/O.
-        for id in &ids {
-            let expected = builtin
-                .register(id)
-                .ok_or("Built-in MPU definition missing")?;
-            let actual = catalogue
-                .register(id)
-                .ok_or_else(|| format!("MPU catalogue entry missing: {id}"))?;
-            if actual.reader != expected.reader
-                || actual.bits != 32
-                || actual.scope != crate::registers::Scope::Core
-                || actual.read_side_effect
-                || !actual.access.readable()
-            {
-                return Err(format!(
-                    "MPU action requires the verified direct definition for {id}"
-                ));
-            }
-            if let Some(facts) = &native_facts {
-                let denial = if id == "cpsr" {
-                    catalogue.access_denial(actual, facts, true, None)
-                } else {
-                    catalogue.checked_el2_backend_denial(actual, facts, true)
-                };
-                if let Some((reason, detail)) = denial {
-                    return Err(format!(
-                        "MPU action {id}: {reason:?}: {detail}; no read sent"
-                    ));
-                }
-                if catalogue.has_presence_rule(actual)
-                    && catalogue.implementation(actual, facts).0 != Implementation::Yes
-                {
-                    return Err(format!(
-                        "MPU action {id}: presence not proven; no read sent"
-                    ));
-                }
-            }
         }
         let services = crate::debug_access::for_project(&self.project)?;
         let mut leases = services
@@ -193,10 +175,9 @@ impl Engine {
                 &mut raw,
             )
             .map_err(|(_, e)| e)?;
-            if !crate::registers::r52_identity::is_adapted_r52(raw["midr"].integer()?)
-                || (native && probe.raw("midr").map(u128::from) != Some(raw["midr"].integer()?))
-            {
-                return Err("Physical MIDR changed; probe again before optional MPU reads".into());
+            if raw["midr"].integer()? != u128::from(midr) {
+                self.invalidate_r52_identity();
+                return Err("Physical MIDR changed; samples discarded".into());
             }
             let anchor = if native {
                 Some(
@@ -249,12 +230,11 @@ impl Engine {
                         Some(&probe),
                         &request.context,
                     )
-                    .with_catalogue_source(if native {
-                        &catalogue_source
-                    } else {
-                        "builtin:cortex-r52"
-                    });
+                    .with_catalogue_source(&catalogue_source);
                 let result = self.read_register_value(register, reading_catalogue, &mut raw);
+                if self.r52_reprobe_required {
+                    return Err("Current Debug evidence changed (physical MIDR mismatch); samples discarded".into());
+                }
                 if native {
                     result.as_ref().map_err(|(_, e)| e.clone())?;
                     if id != "cpsr" {

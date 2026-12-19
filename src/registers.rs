@@ -764,7 +764,9 @@ fn identifier(text: &str) -> bool {
 
 impl Catalogue {
     pub fn builtin(cpu: &str) -> Result<Self, String> {
-        // Embedded definitions are immutable; each caller receives its own mutable copy.
+        Self::builtin_ref(cpu).cloned()
+    }
+    pub(crate) fn builtin_ref(cpu: &str) -> Result<&'static Self, String> {
         static R52: OnceLock<Result<Catalogue, String>> = OnceLock::new();
         static R52_PLUS: OnceLock<Result<Catalogue, String>> = OnceLock::new();
         static M4: OnceLock<Result<Catalogue, String>> = OnceLock::new();
@@ -787,7 +789,8 @@ impl Catalogue {
         };
         cache
             .get_or_init(|| catalogue_loader::builtin(cpu, text))
-            .clone()
+            .as_ref()
+            .map_err(Clone::clone)
     }
     pub fn load(path: &Path) -> Result<Self, String> {
         catalogue_loader::file(path)

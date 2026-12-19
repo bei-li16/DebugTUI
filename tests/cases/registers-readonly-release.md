@@ -12,13 +12,15 @@
 | R52 core / MPU / selector | `selector_access/r52_core_cases.rs`、`r52_mpu_cases.rs`、`r52_selector_cases.rs`；实际 EXE 驱动 | 当前证明、成功/受限/故障、独立值比较与 owner/context；不证明 ARM 注入已上板 |
 | R52 生产事务与 OpenOCD 入口 | 固定 adapter 的 `r52-transfer.c` / `r52-selector-transfer.c`；Windows/Linux 实际命令测试 | 编译生产 C、独立物理 I/O 模型、native command handler；未执行目标 ARM 指令 |
 | UI、状态、生命周期和空闲资源 | Ratatui/status、`register_access`、`register_cancel`、`register_lifecycle`、`register_shared`；真实 Windows TUI 测量 | 显示、旧值、核/帧/运行/重连、按需请求及短期 CPU/内存；不保证长期无泄漏 |
-| 本版模板与延后入口 | `node scripts/test-register-readonly-readiness.cjs --binary <EXE绝对路径>` | 实际 EXE 离线加载两份模板；八个驱动默认 SKIPPED 且禁止子进程/网络连接 |
+| 本版模板与延后入口 | `node scripts/test-register-readonly-readiness.cjs --binary <EXE绝对路径>` | 实际 EXE 离线加载两份模板，并执行下列守卫和基线检查 |
 
 Rust 使用 `cargo test --locked --test <套件>`；专项可加测试名过滤。Tcl 集成需带 tkinter 的 Python，可用 `DEBUGTUI_TEST_PYTHON` 指定。发布前 E03 运行完整回归和静态检查；文档/模板交付不重复无关全量测试或重建未改后端。
 
 ## 延后硬件入口
 
-以下八个脚本**无参数运行**产生 report，全部 SKIPPED，`board_tests_executed=false`，不启动 DebugTUI/GDB/OpenOCD、不连目标。全 SKIPPED 报告的 `passed=false` 是正确结果。
+仅检查离线基线和默认入口时执行 `node scripts/test-register-readonly-readiness.cjs --guards-only`。父进程只启动预加载守卫的 Node 子进程，不加载 EXE。守卫禁止驱动启动子进程、Worker 和网络读写，每个驱动只允许生成自己的报告。报告需有逐项原因、唯一 ID、`board_tests_executed=false`、`passed=false` 和零通过、零失败。父报告 `counts` 统计软件断言，`deferred.skipped_by_driver` 单列实板跳过数。默认 27 个驱动 104 项，加 THA6206 的 38 项共 **142 SKIPPED**。计数单位是驱动阶段，不能与人工 case 数相加。
+
+下表保留原八个只读入口。其他受守卫的默认入口及缺设备、终端和探针对照记录见 [F-10～F-15 批次模板](../../docs/acceptance-batches-1.4.0.md)。
 
 | 功能 / case 文件 | 可执行驱动（`scripts/`） | 独立基线模板（`tests/fixtures/`） |
 | --- | --- | --- |

@@ -1,6 +1,6 @@
 # DebugTUI 使用指南
 
-当前版本为 **1.3.4**，THA5102 的配置方法和软件验证范围见 [1.3.4 说明](docs/release-1.3.4.md)。寄存器访问策略及 STM32 实板验证见 [1.3.3 说明](docs/release-1.3.3.md)。完整功能索引见 [用户手册](docs/usermanual.pdf)。
+已发布版本见 [1.4.0 说明](docs/release-1.4.0.md)。本文同时说明后续源码中的 R52+ 只读适配与 F429 可选 D 写入，未作为 v1.4.0 更新发布。THA5102 的配置方法和软件验证范围见 [1.3.4 说明](docs/release-1.3.4.md)。寄存器访问策略及 STM32 实板验证见 [1.3.3 说明](docs/release-1.3.3.md)。完整功能索引见 [用户手册](docs/usermanual.pdf)。
 
 本文按 **v1.1.4** 更新，核对日期为 **2026-10-11**。快速开始见 [README](README.md)，新增能力、旧配置迁移与支持边界见 [1.1.4 发布说明](docs/release-1.1.4.md)。后文保留特定工程示例及可选后端说明，只有具备相应配置和后端证明的对象才启用读取/编辑；软件验证不表示全部硬件已经验证。
 
@@ -846,7 +846,7 @@ Headless 使用 `register_preferences`，提交 `scope` 和单个 `preferences`�
 
 ### 读取当前核心能力（开发分支）
 
-配置 R52 寄存器目录后，在暂停核心的物理 frame 0 点击 System Regs 的 **Probe caps**，或执行 `:register-probe`。这会显式采样 CPSR、MIDR、ID_PFR1、ID_DFR0、MPUIR、HMPUIR、CPACR、PMCR、ICC_CTLR 、ICH_VTR，以及 FPSID、MVFR0/1/2、FPEXC 共十五项中当前身份及权限允许的项目。连接、切核和下次暂停不会自动执行这项探测。实际 MIDR 目前只识别 Arm Cortex-R52 的 D13 编码；其他型号、尚未适配的 R52+ 身份或无法读取的身份保留 Unknown，并停止扩展探测。
+配置 R52 寄存器目录后，在暂停核心的物理 frame 0 点击 System Regs 的 **Probe caps**，或执行 `:register-probe`。这会显式采样 CPSR、MIDR、ID_PFR1、ID_DFR0、MPUIR、HMPUIR、CPACR、PMCR、ICC_CTLR 、ICH_VTR，以及 FPSID、MVFR0/1/2、FPEXC 共十五项中当前身份及权限允许的项目。连接、切核和下次暂停不会自动执行这项探测。当前软件识别 Arm Cortex-R52（MIDR 部件号 D13）和 Cortex-R52+（D16）。其他型号或无法读取的身份保留 Unknown，并停止扩展探测。D16 的原生读协议按实际回执逐项验证，不开放旧式 MRC/MCR 或 VFP 写入；离线模型通过不代表实板通过。
 
 Log 保留逐项原始值、读取来源、错误和能力解码依据。EL1 MPU 数量来自 MPUIR[15:8]，EL2 来自 HMPUIR[7:0]；目录补齐 EL1 的 16–23 号区域，是否显示依实际实现数量判断。只有已确认的 Hyp 模式与 GIC 系统接口才探测物理 ICC 和 ICH；虚拟 ICH_VTR 的优先级信息不会用于物理 ICC AP 寄存器过滤。CPACR 权限值不能证明 FPU 已实现或 FPEXC.EN 已打开。
 
@@ -858,7 +858,7 @@ Headless 先调用 `registers_list` 获取 `context`，再用 `registers_probe` 
 
 内置 R52／R52+ 目录的 23 个模式银行条目使用独立的 `banked` reader。工程需显式配置 `registers.banked_command = "aarch64 banked"`、TCL endpoint 和各核实际 target，并选用 [固定源码适配后端](third_party/openocd-adapter/README.md)。默认空配置或协议不符返回 Reader unsupported。普通 **Read**／`registers_read` 即可读取；**Read bank** 是 MPU／PMU 选择器动作。
 
-读取只接受当前暂停核心的物理 frame 0。后端从调试态 DSPSR 读取完整停止 CPSR，以实际 MIDR 确认身份；普通 MRS CPSR 屏蔽执行状态位，不能用于这个检查。当前银行使用普通 MOV／MRS，其他银行使用架构允许的 banked MRS。它不切换模式；在 R52的专用银行reader要求独立v2协议和每次外部MIDR/EDSCR证明。当前Debug EL2/Hyp可读三十项；当前EL0/User可读七个显式`*_usr`银行，其他银行受限。内置目录仍为原二十三项，七项User扩展可放入自定义目录。EL1的三个Hyp银行受限，其他项权限未知；完整EL1模式适配仍待完成。停止前CPSR/DSPSR不能代替当前Debug模式证明，调试态直接MRS CPSR也不用于该证明。当前仅接受Arm/D13/架构F的Cortex-R52，R52+未知身份保持unsupported。
+读取只接受当前暂停核心的物理 frame 0。后端从调试态 DSPSR 读取完整停止 CPSR，以实际 MIDR 确认身份；普通 MRS CPSR 屏蔽执行状态位，不能用于这个检查。当前银行使用普通 MOV／MRS，其他银行使用架构允许的 banked MRS。它不切换模式；在 R52的专用银行reader要求独立v2协议和每次外部MIDR/EDSCR证明。当前Debug EL2/Hyp可读三十项；当前EL0/User可读七个显式`*_usr`银行，其他银行受限。内置目录仍为原二十三项，七项User扩展可放入自定义目录。EL1的三个Hyp银行受限，其他项权限未知；完整EL1模式适配仍待完成。停止前CPSR/DSPSR不能代替当前Debug模式证明，调试态直接MRS CPSR也不用于该证明。此只读协议接受 Arm、架构 F 的 Cortex-R52（D13）和 Cortex-R52+（D16）；其他身份仍为 unsupported。
 
 同一服务租约涵盖前后实际线程/frame0和单次target事务；Scope All只读选中核。后端保存、恢复并物理回读R0，复核前后外部身份/执行状态、全位DSPSR/DLR。成功值固定32位，原始证明和实际MOV32/MRS32/banked MRS32方法在详情/headless来源中可查，失败旧值保留原证明。旧v1协议/裸值/截短/伪造不回退get_reg。恢复不确定进入FAULT并隔离共享通道，重连前不重试。未执行物理探针/板卡测试；[上板case](tests/cases/register-banked-proof.md)和[自检](docs/register-banked-proof.md)说明现有边界。银行reader不开放writer或使能FPU。
 
@@ -866,7 +866,7 @@ Headless 先调用 `registers_list` 获取 `context`，再用 `registers_probe` 
 
 R52 目录将 Single、Double、Quad 分组，并以独立 `vfp` reader 读取 D/Q 和 FPSID、FPSCR、MVFR0/1/2、FPEXC；S 是 D 的原始位别名。工程显式配置 `registers.vfp_command = "aarch64 vfp"`、TCL endpoint 和各核 target，使用固定适配后端。配置为空或协议不匹配时返回 Reader unsupported，不回退 GDB 或旧 get_reg。
 
-先 **Probe caps** 获取实际 MVFR/FPEXC 证据，再按需 **Read**。未知实现条件不会自动尝试数据；手动读取会由后端重新核验权限。当前专用读取要求暂停物理 frame 0、实际 R52 D13 身份、Hyp 模式和 HCPTR.TCP10=0。EL1/Guest/User 的合法读取路径仍待适配，当前显示 Access restricted，不等同于未实现。
+先 **Probe caps** 获取实际 MVFR/FPEXC 证据，再按需 **Read**。未知实现条件不会自动尝试数据；手动读取会由后端重新核验权限。当前专用读取要求暂停物理 frame 0、实际 R52（D13）或 R52+（D16）身份、Hyp 模式和 HCPTR.TCP10=0。EL1/Guest/User 的合法读取路径仍待适配，当前显示 Access restricted，不等同于未实现。
 
 MVFR0/1 确认 SP-only D16 或 DP/NEON D32；D16 仍有 64 位 D 存储，但不支持双精度运算或 Q 视图。FPEXC.EN=0 时标识和 FPEXC 可读，数据与 FPSCR 显示 Feature disabled。程序不修改模式、CPACR/HCPTR/FPEXC/FPSCR 或 FP 数据。未知／矛盾 MVFR 保留原始证据，不授权高 D 或 Q 读取。
 
@@ -887,7 +887,7 @@ core0 = "board.cpu0"
 core1 = "board.cpu1"
 ```
 
-上例 target 名称须替换为实际映射；现有 stock xPack 不提供此协议。当前写入只适配已确认的 R52 D13、Hyp、HCPTR.TCP10=0、FPEXC.EN=1、暂停的物理 frame 0，且遵守 GDB `may-write-registers`。实际 MVFR 确认 D16/D32；D16 的 64 位 D 存储可写，高 D 和 Q 不开放。R52+ 实际身份、合法 EL1/Guest/User 路径以及 FPSCR/FPEXC 等控制 writer 仍待适配。
+上例 target 名称须替换为实际映射。stock xPack 不提供此协议。写入要求已确认的 Cortex-R52（MIDR 部件号 D13）、当前 Debug EL2/Hyp、HCPTR.TCP10=0、FPEXC.EN=1 和暂停的物理 frame 0，并遵守 GDB `may-write-registers`。以 MVFR 确认实际浮点寄存器容量。FPU 只实现 16 个 D 寄存器时，只能写 D0–D15 及相应的 S 视图。Cortex-R52+、EL1/Guest/User 路径及 FPSCR/FPEXC 等控制寄存器写入仍待适配。
 
 在 Single、Double 或 Quad 中选中条目，按 `e` 或点 **Edit value**，输入后 **Preview**，核对物理核、target、通道和位宽，再显式 **Apply** 或 **Cancel**。S/D/Q 分别接受精确 32/64/128 位字符串；浮点输入仅适用于 S/D，NaN payload 应使用原始十六进制，字节输入需明确 LE/BE。Scope All 始终只写选中核，不广播。
 
@@ -972,7 +972,7 @@ M7＋M4 的相同 PPB 地址分别通过每核自己的 channel/target 访问。
 
 开发分支新增的 Core 寄存器编辑1.1.2 包含上述软件入口，硬件行为需按对应 case 验证。选择暂停核心的物理 frame 0，在 System Regs 选中 r0–r12、SP、LR 或 PC，点击 **Edit value**（或按 `e`、输入 `:edit-value`）。填写数值后先 **Preview**，核对对象、owner、位宽、掩码、实际 GDB endpoint 和影响，再明确 **Apply**；**Cancel** 丢弃未发送草稿。Tab／Shift+Tab 切换输入和按钮，Ctrl+U 清空数值。Bytes 格式明确显示 LE／BE，可用左右键改变字节序。
 
-修改输入必须重新预览；切核、帧、运行、重连或换 ELF 后旧草稿不可应用。Core writer 的 Scope All 仍只写当前核心；共享区域只执行一次所属 owner 的写入。通用 GDB writer 的 `verified` 表示 GDB 寄存器视图按有效掩码回读一致，回执注明 `verification_basis=gdb_register_view`、`physical_storage_verified=false`；服务器可能暂存写入，不能把该结果当作物理存储独立验证。Cortex-M4 的 D/S/FPSCR 仍未提供 writer。`accepted` 表示后端已受理但没有完成安全验证，`mismatch` 表示回读不符，`unknown` 表示可能已写入而无法确定结果；不自动重试、回滚或重放。发送后关闭编辑窗口不会撤回操作。PC/SP 改动会使源码、栈、Locals、反汇编等视图失效并重新读取；这不是通用的目标恢复操作。
+修改输入必须重新预览；切核、帧、运行、重连或换 ELF 后旧草稿不可应用。Core writer 的 Scope All 仍只写当前核心；共享区域只执行一次所属 owner 的写入。通用 GDB writer 的 `verified` 表示 GDB 寄存器视图按有效掩码回读一致，回执注明 `verification_basis=gdb_register_view`、`physical_storage_verified=false`；服务器可能暂存写入，不能把该结果当作物理存储独立验证。STM32F429 默认不开放 D/S/FPSCR 写入。[显式选择 F429 D 写入模板](docs/stm32f429-registers.md)后，仅新增 D0–D15 原始 64 位写入；两路 S 别名随对应的 D 一起失效，S 和 FPSCR 不提供独立写入。`accepted` 表示后端已受理但没有完成安全验证，`mismatch` 表示回读不符，`unknown` 表示可能已写入而无法确定结果；不自动重试、回滚或重放。发送后关闭编辑窗口不会撤回操作。PC/SP 改动会使源码、栈、Locals、反汇编等视图失效并重新读取；这不是通用的目标恢复操作。
 
 未声明独立 writer 的对象可查看原因，当前 CPSR、系统／银行／浮点寄存器 writer 仍在开发。Watch／Locals 的标量及成员已接入 GDB 类型赋值。RAM 和 SVD MMIO writer 的声明方式与限制见下方。数值规划器支持 128 位，并不表示 GDB 整数 writer 能写 128 位向量；完整范围与验证限制见 [开发进度](docs/registers-development-status.md)。
 
@@ -990,7 +990,7 @@ Unsigned、Signed、Float、Bytes 输入会按 GDB 的实际类型与宽度校�
 
 在 Memory 或 Peripherals 选择 **Edit value**，或按 **e**。Memory 可修改字面地址和 1–4096 字节范围；Bytes 输入按地址递增顺序，例如 `12 34 56 78`。标量采用区域声明的字节序，并检查宽度和对齐；不接受会执行函数、赋值或解引用的地址表达式。Flash 提示使用 Download，未知区域或从 RAM 入口访问 MMIO 均拒绝。
 
-Peripherals 依据 SVD 的实际寄存器地址、字段权限和特殊写语义生成预览。请在 Memory access 选择与写入区域一致的通道。下列行为适用于本地修复分支，已发布的 1.4.0 未包含本次修正。
+Peripherals 依据 SVD 的实际寄存器地址、字段权限和特殊写语义生成预览。请在 Memory access 选择与写入区域一致的通道。下列行为适用于当前源码，已发布的 1.4.0 未包含本次修正。
 
 - **Tcl 通道**支持声明且自然对齐的 8、16、32、64 位寄存器。区域需列出 owner 对应的物理 CPU `halted_targets`，AP 状态不能替代 CPU 暂停证明。区域或 SVD 决定布局字节序，`cget -endian` 决定总线每次传输的字节序。64 位按地址递增分两次 `write_memory` 写 32 位，**不保证原子性**。只有芯片手册明确允许分两次访问时才可使用。MMIO 区域不能声明 128 位。[OpenOCD target 命令](https://openocd.org/doc/html/CPU-Configuration.html)
 - **GDB 通道**使用 `channel=""`，区域必须显式声明 `byte_writable=true` 并允许寄存器位宽。仅支持自然对齐的 8、16、32 位写。请先确认目标允许按字节写入，不能依赖 `-data-write-memory-bytes` 发出单次总线事务。

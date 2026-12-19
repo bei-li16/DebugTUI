@@ -2,7 +2,7 @@
 
 显式 registers.mmio_probe=true 在 registers_probe 中启用三组件的只读物理证明，并要求后续 MMIO 数据读取具有同一当前停止上下文的有效证明。默认 false 保持旧配置；component_owners 必须明确，缺失映射零 I/O，不从逻辑核心标签、MPIDR 或默认基址推导地址。
 
-先读取 Debug 外部 MIDR，拒绝非 Arm/D13/AArch32 或与当前 CPU MIDR 不符的值，再逐项核对 CoreSight CIDR、EDDEVAFF 与 EDDFR。GICD/GICR 各从 IIDR 和 classF CIDR 开始，身份不符即停止该组件的后续地址。IIDR revision/variant 必须匹配外部 MIDR；GICR TYPER Aff0/ProcessorNumber 必须匹配实际 Debug Aff0。GICD_TYPER 固定字段/ITLinesNumber 和 EDDFR 精确 R52 字段才授予容量，未知布局/读错误保持 Unknown。
+先读取 Debug 外部 MIDR，要求 Arm D13 或 D16、AArch32 且与当前 CPU MIDR 完全一致，再逐项核对 CoreSight CIDR、EDDEVAFF 与 EDDFR。GICD/GICR 各从 IIDR 和 classF CIDR 开始，身份不符即停止该组件的后续地址。D13 的 IIDR revision/variant 必须匹配外部 MIDR；D16 仅接受已核对的 r0p1（MIDR `0x410fd161`、IIDR `0x0500143b`），其他修订不猜测产品号；GICR TYPER Aff0/ProcessorNumber 必须匹配实际 Debug Aff0。GICD_TYPER 固定字段/ITLinesNumber 和 EDDFR 精确 R52 字段才授予容量，未知布局/读错误保持 Unknown。
 
 在原15项CPU Probe之外，成功路径追加42个MMIO请求：Debug 九项前读、GICD 六项前读/后读、GICR 六项前读/后读、Debug 九项后读。原服务发生不确定故障时不追加MMIO请求。保存两个独立样本及实际 route、aperture、owner、STOPPED frame0 context、读宽/字序和主机时间区间；每组完全先读后复读，GIC 组位于 Debug 复核包围区间。64 位 TYPER 是两字非原子，前后相同不证明期间未变化或多个条目同时采样。这42个MMIO请求不执行unlock、控制写、IAR acknowledge、DTR/PC/sticky 状态读取或指令注入；既有CPU专用后端的事务规则不变。
 

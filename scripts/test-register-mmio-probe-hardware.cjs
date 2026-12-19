@@ -25,10 +25,17 @@ assert(spec.mapping_verified===true&&spec.evidence_source&&spec.frame_function&&
 const variable=s=>assert(/^[a-zA-Z_]\w*(?:\[\d+\]|\.[a-zA-Z_]\w*)*$/.test(s),'Only firmware variable/field/array expressions allowed');
 const raw=(s,bits)=>{assert(new RegExp('^0x[0-9a-f]{'+bits/4+'}$','i').test(s),'Exact-width hex required');return BigInt(s);};
 variable(spec.ready);assert.equal(spec.words.length,21);assert.deepEqual(spec.words.map(w=>w.id).sort(),words.map(w=>w[0]).sort());
+const baseline=require('../tests/fixtures/r52-reader-baseline.cjs').mmioBaseline(spec);
 const factNames=['debug_external.present','debug_external.breakpoints','debug_external.watchpoints','debug_external.context_breakpoints','debug_external.aff0','gicd.present','gicd.interrupts','gicr.present','gicr.target_id'];
 assert.deepEqual(Object.keys(spec.expected_facts||{}).sort(),factNames.sort(),'Declare every independent capacity expectation');
 assert(Object.values(spec.expected_facts).every(Number.isSafeInteger),'Capacity expectations must be exact integers');
-for(const [id,c,,bits] of words){const w=spec.words.find(w=>w.id===id),binding=spec.components[c];assert.equal(w.bits,bits);variable(w.reference);raw(w.expected,bits);assert(binding?.owner&&binding.route?.endpoint&&/^0x[0-9a-f]{8}$/i.test(binding.base)&&typeof binding.little_endian==='boolean','Explicit owner/aperture/route required');assert(['gdb_memory','tcl_memory'].includes(binding.route.kind));}
+for(const [id,c,offset,bits] of words){
+ const w=spec.words.find(w=>w.id===id),binding=spec.components[c];assert.equal(w.bits,bits);variable(w.reference);raw(w.expected,bits);
+ assert(binding?.owner&&binding.route?.endpoint&&/^0x[0-9a-f]{8}$/i.test(binding.base)&&typeof binding.little_endian==='boolean','Explicit owner/aperture/route required');
+ assert(BigInt(binding.base)+BigInt(offset+bits/8-1)<=0xffffffffn,'R52 aperture address overflow');
+ assert(['gdb_memory','tcl_memory'].includes(binding.route.kind));
+ if(binding.route.kind==='tcl_memory')assert(binding.route.target&&binding.route.channel&&binding.route.configuration_source);
+}
 const originalHash=hash(project);Object.assign(suite.metadata,{binary,binary_sha256:hash(binary),project,project_sha256:originalHash,case_file:caseFile,case_sha256:hash(caseFile),evidence_source:spec.evidence_source});
 let session,context,proof;
 const firmware=async symbol=>{const r=await session.command('evaluate',{expression:'(unsigned long long)'+symbol});assert(/^(0x[0-9a-f]+|\d+)$/i.test(r.value));return BigInt(r.value);};
@@ -36,14 +43,28 @@ const firmware=async symbol=>{const r=await session.command('evaluate',{expressi
  try{
   session=new Session(binary,project,out);await session.command('connect');
   if(!await suite.test(phases[0],'Require physical stopped frame and independent ready capture',async()=>{
-   if(options.core!=='default')await session.command('select_core',{name:options.core});const status=await session.command('status');assert.equal(status.state,'STOPPED');assert.equal(status.frame.level,0);assert.equal(status.frame.function,spec.frame_function);assert.equal(await firmware(spec.ready),1n);context=(await session.command('registers_list')).context;assert.equal(context.core,options.core);return {context};
+   if(options.core!=='default')await session.command('select_core',{name:options.core});const status=await session.command('status');assert.equal(status.state,'STOPPED');assert.equal(status.frame.level,0);assert.equal(status.frame.function,spec.frame_function);assert.equal(await firmware(spec.ready),1n);
+   const list=await session.command('registers_list');context=list.context;assert.equal(context.core,options.core);
+   assert.equal(context.frame,0);assert.equal(list.catalogue.cpu,baseline.model.toLowerCase());
+   for(const key of ['debug_external','gicr'])assert.equal(spec.components[key].owner,'core:'+options.core);
+   assert(spec.components.gicd.owner.startsWith('cluster:'));return {context};
   }))return;
   if(!await suite.test(phases[1],'Compare all 42 before/after memory requests with independent RAM',async()=>{
    proof=(await session.command('registers_probe',{context})).probe;assert.deepEqual(proof.context,context);
+   // This MMIO-only fixture can lack a CPU reader. A reported CPU value must
+   // agree with the independent firmware and both external MIDR observations.
+   const cpus=proof.samples.filter(s=>s.id==='midr');assert(cpus.length<=1);
+   const cpu=cpus[0];
+   if(cpu?.state==='valid'){
+    assert.equal(cpu.value.bits,32);assert.equal(raw(cpu.value.hex,32),baseline.midr);
+    assert.equal(cpu.owner,'core:'+options.core);assert.deepEqual(cpu.context,context);
+    assert.equal(cpu.provenance.access.phase,'responded');assert.deepEqual(cpu.provenance.access.context,context);
+   }
    const samples=proof.samples.filter(s=>s.source.startsWith('mmio:'));assert.equal(samples.length,42);
    for(const [id,component,offset,bits] of words){const binding=spec.components[component],w=spec.words.find(w=>w.id===id),reference=await firmware(w.reference);assert.equal(reference,raw(w.expected,bits));
     for(const suffix of ['', '.after']){const s=samples.find(s=>s.id==='mmio_probe.'+id+suffix),a=s?.provenance?.access,r=a?.route;assert.equal(s?.state,'valid',s?.detail);assert.equal(s.owner,binding.owner);assert.equal(s.view,'physical_core');assert.equal(s.source,'mmio:'+component);assert.equal(s.value.bits,bits);assert.equal(raw(s.value.hex,bits),reference);assert.equal(s.provenance.acquisition,'capability_probe');assert.deepEqual(s.provenance.catalogue_reader,{kind:'mmio',component,offset,require_owner_mapping:true});assert.equal(a?.phase,'responded');assert.deepEqual(a.context,context);assert(a.completed_ms>=a.timestamp_ms);assert.equal(r?.kind,binding.route.kind);assert.equal(r.endpoint,binding.route.endpoint);assert.equal(r.address,'0x'+(BigInt(binding.base)+BigInt(offset)).toString(16));assert.equal(r.bits,bits);assert.equal(r.byte_order,binding.little_endian?'little':'big');
-     if(r.kind==='tcl_memory'){for(const key of ['target','channel','configuration_source'])assert.equal(r[key],binding.route[key]);assert.equal(r.bus_width,32);assert.equal(r.count,bits/32);assert.equal(r.atomic,false);}
+     assert.deepEqual(s.context,context);assert(Number.isSafeInteger(a.timestamp_ms)&&Number.isSafeInteger(a.completed_ms));
+     if(r.kind==='tcl_memory'){for(const key of ['target','channel','configuration_source']){assert(binding.route[key]);assert.equal(r[key],binding.route[key]);}assert.equal(r.bus_width,32);assert.equal(r.count,bits/32);assert.equal(r.atomic,false);}
     }
    }return {samples};
   }))return;

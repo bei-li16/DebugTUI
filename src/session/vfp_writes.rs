@@ -23,6 +23,7 @@ pub(super) struct Draft {
     elf: PathBuf,
     created: Instant,
     register: Register,
+    midr: u128,
     view: WriteView,
     route: Route,
     plan: Prepared,
@@ -49,6 +50,9 @@ impl Engine {
     }
     fn vfp_write_context(&mut self, expected: &Context) -> Result<String, String> {
         self.stopped()?;
+        if self.r52_reprobe_required {
+            return Err("A fresh physical D13 probe is required after MIDR conflict".into());
+        }
         if self.cancellation.load(Ordering::Relaxed) {
             return Err("VFP write cancelled before sending".into());
         }
@@ -70,10 +74,24 @@ impl Engine {
         }
         Ok(thread)
     }
-    fn vfp_write_pair(&mut self, register: &Register, view: WriteView) -> Result<RawValue, String> {
+    fn vfp_write_pair(
+        &mut self,
+        register: &Register,
+        view: WriteView,
+    ) -> Result<(RawValue, u128), String> {
         let mut values = super::registers::ReadCache::default();
         self.read_vfp_register(&view.reader_name(), &mut values)
-            .map_err(|(_, error)| error)?;
+            .map_err(|(_, error)| format!("D13 VFP preflight failed: {error}"))?;
+        // Preview and apply each require their own D13 preflight before transmission.
+        let evidence = self
+            .register_value_access
+            .as_ref()
+            .and_then(|access| access.vfp.as_ref())
+            .ok_or("VFP writer lacks fresh physical identity")?;
+        let midr = evidence.midr.integer()?;
+        let identity = evidence.require_writer_identity();
+        self.observe_midr(midr, true)?;
+        identity?;
         let m0 = values
             .get(&format!(":vfp_mvfr0:{}", view.pair))
             .ok_or("VFP evidence omitted MVFR0")?
@@ -104,6 +122,7 @@ impl Engine {
         }
         values
             .remove(&format!(":vfp_pair:{}", view.pair))
+            .map(|pair| (pair, midr))
             .ok_or("VFP adapter omitted the physical pair".into())
     }
     pub(super) fn preview_vfp_write(
@@ -148,7 +167,7 @@ impl Engine {
         if protocol != vfp::WRITE_PROTOCOL {
             return Err("Independent VFP writer protocol unsupported".into());
         }
-        let before = self.vfp_write_pair(register, view)?;
+        let (before, midr) = self.vfp_write_pair(register, view)?;
         if self.vfp_write_context(&context)? != thread || self.vfp_write_route()? != route {
             return Err("VFP context or route changed during preview".into());
         }
@@ -160,7 +179,7 @@ impl Engine {
         let result = json!({"draft":token,"target":{"kind":"register","id":register.id},"context":context,
             "owner":context.core,"scope":"core","thread":thread,"elf":self.project.program.elf,
             "channel":"register_tcl","endpoint":route.endpoint,"target_name":route.target,"writer":name,
-            "plan":plan,"observed_before":view.view(&before)?,"physical_pair_before":before,"atomic":false,
+            "expected_midr":format!("0x{midr:08x}"),"plan":plan,"observed_before":view.view(&before)?,"physical_pair_before":before,"atomic":false,
             "warning":"Writes this physical core only. S/D preserve fresh sibling bits; Q uses two non-atomic writes. Raw values preserve NaN payloads. Unknown results are never retried or rolled back.",
             "expires_in_ms":DRAFT_LIFETIME.as_millis(),"outcome":Outcome::NotSent});
         self.write_drafts.3.insert(
@@ -171,6 +190,7 @@ impl Engine {
                 elf: self.project.program.elf.clone(),
                 created: Instant::now(),
                 register: register.clone(),
+                midr,
                 view,
                 route,
                 plan,
@@ -217,7 +237,11 @@ impl Engine {
             {
                 return Err("VFP draft belongs to an expired context, thread, ELF or route".into());
             }
-            self.vfp_write_pair(&draft.register, draft.view)?;
+            let (_, midr) = self.vfp_write_pair(&draft.register, draft.view)?;
+            if midr != draft.midr {
+                self.invalidate_r52_identity();
+                return Err("Physical MIDR changed since VFP preview".into());
+            }
             if self.vfp_write_context(&draft.context)? != draft.thread {
                 return Err("VFP context changed before sending".into());
             }
@@ -235,16 +259,22 @@ impl Engine {
         result["verification_mask"] = json!(resolved.verification_mask);
         // Only fixed validated names and canonical bits enter the atomic Tcl evaluation.
         let operation = format!(
-            "if {{[catch {{aarch64 debugtui_vfp_write_protocol}} __dt_fp_write_protocol] || $__dt_fp_write_protocol ne \"{}\"}} {{set __dt_fp_write_result \"outcome not_sent reason writer-unsupported\"}} else {{set __dt_fp_write_result [{} {} {}]}}; set __dt_fp_write_result",
+            "if {{[catch {{aarch64 debugtui_vfp_write_protocol}} __dt_fp_write_protocol] || $__dt_fp_write_protocol ne \"{}\"}} {{set __dt_fp_write_result \"outcome not_sent reason writer-unsupported\"}} else {{set __dt_fp_write_result [{} {} {} 0x{:08x}]}}; set __dt_fp_write_result",
             vfp::WRITE_PROTOCOL,
             draft.route.writer,
             crate::live_watch::word(name),
-            resolved.command.hex
+            resolved.command.hex,
+            draft.midr
         );
         let mut submitted = false;
         let response = self.register_tcl_tracked(&operation, &mut submitted);
         let parsed = match response {
-            Ok(text) => WriteResponse::parse(&text, draft.view, &resolved.command),
+            Ok(text) => WriteResponse::parse_for_target(
+                &text,
+                draft.view,
+                &resolved.command,
+                Some(draft.midr),
+            ),
             Err((_, error)) if !submitted => {
                 result["error"] = json!(error);
                 result["code"] = json!("precondition_failed");
@@ -256,7 +286,11 @@ impl Engine {
             Ok(WriteResponse::NotSent(reason)) => {
                 result["code"] = json!("writer_refused");
                 result["error"] = json!(reason);
-                self.snapshot.register_probe = None;
+                if reason == "midr-changed" {
+                    self.invalidate_r52_identity();
+                } else {
+                    self.snapshot.register_probe = None;
+                }
                 return Ok(result);
             }
             Err(error) => {

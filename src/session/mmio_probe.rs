@@ -113,6 +113,13 @@ impl Engine {
             if !self.mmio_identity_sample(probe, d, after)? {
                 return Ok(false);
             }
+            // Check both observations, including a fresh probe without a CPU
+            // MIDR. The validated external route constrains, never grants, access.
+            if d.id == "ed_midr"
+                && let Ok(raw) = mmio_probe::raw(probe, d.id, after)
+            {
+                self.observe_midr(raw.into(), false)?;
+            }
             if !after && let Err(error) = mmio_probe::guard(probe, d) {
                 probe.notes.push(format!(
                     "MMIO stage rejected: {error}; later {component} addresses not read"

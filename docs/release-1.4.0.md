@@ -24,7 +24,7 @@ THA6206 实测两核均为 Cortex-R52+(MIDR `0x410FD161`),此前因身份门禁�
 
 ## 寄存器写入收尾(F-07/08/09)
 
-- **F-07**:cortex-m4 目录为 FP 存储视图(d0-d15)与 FPSCR 声明 `gdb_integer` writer;S 别名因无独立 GDB 名保持只读(待 F-12 上板记录真实具名集合后决定)。
+- **F-07 勘误**：发布包的 F429 默认目录只有 16 个通用核心 writer，不包含 D/S/FPSCR writer。后续源码新增[显式选择的 F429 D0–D15 写入模板](stm32f429-registers.md)，不改动 Automatic，S 别名与 FPSCR 仍无独立 writer。此源码改动未重新发布为 v1.4.0。
 - **F-08**:64 位 MMIO 写入按总线端序拆两个 32 位传输(`atomic=false` 如实标注),读回验证按同模型重组;BE/LE 均有测试。
 - **F-09**:无声明 TCL 通道时,SVD MMIO 寄存器(8/16/32 位对齐字)经 GDB `-data-write-memory-bytes` 写入,回读用同字节序;W1C/保留位语义来自共享 SVD plan。
 

@@ -33,6 +33,8 @@ impl Request {
         use CapacityBank::{El1, El2, None as NoBank};
         for (name, encoding, bank) in [
             ("midr", (0, 0, 0, 0), NoBank),
+            ("id_pfr1", (0, 0, 1, 1), NoBank),
+            ("id_dfr0", (0, 0, 1, 2), NoBank),
             ("mpidr", (0, 0, 0, 5), NoBank),
             ("sctlr", (0, 1, 0, 0), NoBank),
             ("hsctlr", (4, 1, 0, 0), NoBank),
@@ -188,12 +190,26 @@ mod tests {
             .iter()
             .filter_map(|r| Request::from_reader(&r.reader).map(|route| (r, route)))
             .collect();
-        assert_eq!(routes.len(), 111);
+        assert_eq!(routes.len(), 113);
         for (r, route) in routes {
             assert_eq!(r.id, route.name);
             assert_eq!(r.bits, 32);
             assert_eq!(r.scope, crate::registers::Scope::Core);
             assert!(!r.read_side_effect);
+            if matches!(route.name.as_str(), "id_pfr1" | "id_dfr0") {
+                assert_eq!(route.bank, CapacityBank::None);
+                assert_eq!(
+                    r.reader,
+                    Reader::Cp15 {
+                        cp: 15,
+                        op1: 0,
+                        crn: 0,
+                        crm: 1,
+                        op2: if r.id == "id_pfr1" { 1 } else { 2 }
+                    }
+                );
+                continue;
+            }
             assert!(
                 r.source
                     .as_ref()
@@ -201,6 +217,27 @@ mod tests {
             );
         }
         for reader in [
+            Reader::Cp15 {
+                cp: 15,
+                op1: 0,
+                crn: 0,
+                crm: 1,
+                op2: 0,
+            },
+            Reader::Cp15 {
+                cp: 15,
+                op1: 0,
+                crn: 0,
+                crm: 1,
+                op2: 3,
+            },
+            Reader::Cp15 {
+                cp: 15,
+                op1: 4,
+                crn: 0,
+                crm: 1,
+                op2: 1,
+            },
             Reader::Cp15 {
                 cp: 15,
                 op1: 0,

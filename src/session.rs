@@ -642,6 +642,11 @@ struct Engine {
     register_catalogue: Result<Option<(crate::registers::Catalogue, String)>, String>,
     register_session: u64,
     register_access_fault: Option<String>,
+    // An identity conflict outlives the invalidated snapshot. A complete
+    // probe or a new connection is required before further register reads.
+    r52_reprobe_required: bool,
+    // A physical observation survives individual requests and discarded probes at this stop.
+    r52_identity: Option<(crate::registers::Context, registers::StopMidr)>,
     write_drafts: writes::Drafts,
     guest_return: Option<guest::ReturnOperation>,
     execution_failure: Option<String>,
@@ -816,6 +821,8 @@ impl Engine {
             register_catalogue,
             register_session: registers::new_session(),
             register_access_fault: None,
+            r52_reprobe_required: false,
+            r52_identity: None,
             execution_failure: None,
             write_drafts: Default::default(),
             write_peers: vec![],
@@ -1321,6 +1328,8 @@ impl Engine {
         self.register_session = registers::new_session();
         self.watch_bindings.clear();
         self.register_access_fault = None;
+        self.r52_reprobe_required = false;
+        self.r52_identity = None;
         self.register_catalogue = self.project.registers.load();
         self.snapshot = Snapshot::default();
         self.guest_return = None;

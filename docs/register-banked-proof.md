@@ -14,7 +14,7 @@
 
 专用协议升级为 `debugtui-armv8-banked-2 external-identity current-el dspsr dlr mrs physical-readback no-mode-change stop-on-fault`。在配置的选中 target 事务内检查独立协议；旧 v1、缺失证明、截短 raw、未知或矛盾的身份/EL/方法被拒绝，不回退旧 get_reg、GDB 或模式切换 DPM。
 
-外部 Debug AP 的 MIDR/EDSCR 提供当前身份与 EL，每次 AP 调用核对物理 EDPRSR.HALT。仅接受 Arm/D13/架构F/AArch32、ITE且无故障的状态。逻辑 core 与 target 的映射仍由工程配置给出，不把 MIDR 型号当作唯一核标识。
+外部 Debug AP 的 MIDR/EDSCR 提供当前身份与 EL，每次 AP 调用核对物理 EDPRSR.HALT。软件只读路径接受 Arm Cortex-R52（D13）和 R52+（D16），要求架构 F、AArch32、ITE 且无故障。逻辑 core 与 target 的映射仍由工程配置给出，不把 MIDR 型号当作唯一核标识。
 
 | 当前 Debug 状态 | 原生行为 |
 | --- | --- |

@@ -277,10 +277,8 @@ fn malformed_bank_refresh_retains_the_previous_physical_proof_with_its_value() {
         .find(|s| s["id"] == "sp_irq")
         .unwrap();
     assert_eq!(retained["value"], before["samples"][0]["value"]);
-    assert_eq!(
-        retained["last_value_provenance"]["provenance"],
-        before["samples"][0]["provenance"]
-    );
+    assert_eq!(retained["state"], "stale");
+    assert_eq!(retained["provenance"], before["samples"][0]["provenance"]);
     assert_eq!(status["state"], "STOPPED");
     ok(&engine, 5, "quit", json!({}));
 }

@@ -22,6 +22,11 @@ const mode = Number(spec.expected_mode);
 assert([0x10,0x11,0x12,0x13,0x17,0x1a,0x1b,0x1f].includes(mode), 'Declare an actual R52 mode');
 assert(Number.isInteger(spec.expected_debug_el) && [0,1,2].includes(spec.expected_debug_el), 'Declare current Debug EL independently of stopped CPSR');
 const el = spec.expected_debug_el;
+const baseline = require('../tests/fixtures/r52-reader-baseline.cjs').readerBaseline(spec, options.core, 'banked');
+if (baseline.plus && el !== 2) {
+  for (const id of phases) suite.skip(id,'D16 lower Debug EL','Needs independent controlled lower-EL identity and mode evidence');
+  suite.metadata.board_tests_executed=false; suite.finish(); process.exit(0);
+}
 assert(Array.isArray(spec.stable_registers) && ['r0','pc','cpsr'].every(id => spec.stable_registers.includes(id)), 'Guard scratch, PC and CPSR');
 const names = ['sp_irq','lr_irq','spsr_irq','r8_fiq','r9_fiq','r10_fiq','r11_fiq','r12_fiq','sp_fiq','lr_fiq','spsr_fiq','sp_und','lr_und','spsr_und','sp_abt','lr_abt','spsr_abt','sp_svc','lr_svc','spsr_svc','sp_hyp','elr_hyp','spsr_hyp'];
 if (spec.banks?.some(entry=>entry.id.endsWith('_usr'))) names.push('r8_usr','r9_usr','r10_usr','r11_usr','r12_usr','sp_usr','lr_usr');
@@ -51,7 +56,7 @@ const controls = async () => {
   return Object.fromEntries(spec.stable_registers.map(id=>{
     const sample = response.samples.find(s=>s.id===id);
     assert.equal(sample?.state,'valid',`${id}: ${sample?.detail}`);
-    assert.equal(sample.owner,`core:${current.core}`); raw(sample.value.hex);
+    assert.equal(sample.owner,`core:${current.core}`); assert.deepEqual(sample.context,current); raw(sample.value.hex);
     return [id,sample.value.hex];
   }));
 };
@@ -60,6 +65,7 @@ const select = async core => {
   const status = await session.command('status');
   assert.equal(status.state,'STOPPED'); assert.equal(status.frame.level,0);
   assert.equal(status.frame.function,spec.frame_function);
+  baseline.listing(await session.command('registers_list'),core);
 };
 (async()=>{
   try {
@@ -75,8 +81,7 @@ const select = async core => {
     if (!await suite.test(phases[1],'Validate current-core identity, without privileged probe in User mode',async()=>{
       if(el !== 2) return {current_debug_el:el,legacy_identity_probe_omitted:true,identity_proof:'external MIDR in each successful bank sample'};
       const response = await session.command('registers_probe',{context});
-      assert.equal(response.probe.identity.model,'Cortex-R52');
-      assert.equal(response.probe.samples.find(s=>s.id==='midr').value.hex,spec.expected_midr);
+      baseline.probe(response.probe,context);
       return response;
     })) return;
     if (!await suite.test(phases[2],'Compare all banks with independent firmware samples and legal refusals',async()=>{
@@ -94,16 +99,10 @@ const select = async core => {
         else if(entry.unknown){assert.equal(sample.reason,'unknown');assert.equal(sample.value,null);}
         else {
           assert.equal(sample.state,'valid',`${entry.id}: ${sample.detail}`);assert.equal(raw(sample.value.hex),references[entry.id]);assert.equal(sample.source,`openocd:aarch64 banked:${entry.id}`);
-          const access=sample.provenance?.access, proof=access?.banked;
-          assert.equal(access?.phase,'responded');assert.equal(access?.route?.kind,'tcl_register');assert.deepEqual(access?.context,context);
-          assert(Number.isInteger(access.timestamp_ms) && Number.isInteger(access.completed_ms) && access.completed_ms >= access.timestamp_ms);
-          for(const field of ['midr','dscr','dspsr','dlr']) { assert.equal(proof?.[field]?.bits,32);raw(proof[field].hex); }
-          assert.equal(proof.midr.hex,spec.expected_midr); const dscr=raw(proof.dscr.hex);
-          assert.equal(Number((dscr>>8n)&3n),el);assert.equal(dscr&0x1c0000c0n,0n);assert(dscr&(1n<<24n));
-          assert.equal(dscr&(1n<<BigInt(10+el)),0n);if(el===2)assert.equal(dscr&(1n<<16n),0n);
+          const proof=baseline.receipt(sample,context,'banked');
+          // Keep the D13 witness separate. On D16 EDSCR[16] is RES1, HDD is bit 15.
+          if(!baseline.plus && el===2)assert.equal(raw(proof.dscr.hex)&(1n<<16n),0n);
           assert.equal(Number(raw(proof.dspsr.hex)&31n),mode,'Saved DSPSR must match independently stopped mode');
-          const expectedMethod = el===0 || entry.id==='sp_hyp' || (entry.id.endsWith('_usr') && entry.id!=='sp_usr') ? 'mov32' : entry.id==='spsr_hyp' ? 'mrs32' : 'banked_mrs32';
-          assert.equal(proof.read_method,expectedMethod);
         }
       }
       return result;
@@ -115,5 +114,9 @@ const select = async core => {
       assert.equal(hash(project),projectHash);return {controls_unchanged:true,peer_unchanged:!!peerBefore};
     });
   }catch(error){await suite.test('REG-H02-DRIVER','Driver failure',async()=>{throw error;});}
-  finally{if(session)await suite.test('REG-H02-CLEANUP','Close owned debugger session',()=>session.close());assert.equal(hash(project),projectHash);suite.finish();}
+  finally{
+    if(session)await suite.test('REG-H02-CLEANUP','Close owned debugger session',()=>session.close());
+    for(const id of phases)if(!suite.results.some(r=>r.id===id))suite.skip(id,'Banked fixture','Earlier precondition failed');
+    assert.equal(hash(project),projectHash);suite.finish();
+  }
 })();

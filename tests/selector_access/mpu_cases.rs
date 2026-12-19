@@ -137,14 +137,16 @@ fn direct_mpu_rejects_redirected_last_catalogue_entry_before_any_debugger_read()
     let context = probe(&engine, 2);
     clear_trace(&fixture);
     let transcript = fs::read(&fixture.transcript).unwrap();
-    let error = request(
-        &engine,
-        4,
-        "registers_mpu",
-        json!({"context":context,"bank":"el1","read":true}),
-    )
-    .unwrap_err();
-    assert!(error.contains("prlar23"));
+    for read in [false, true] {
+        let error = request(
+            &engine,
+            4,
+            "registers_mpu",
+            json!({"context":context,"bank":"el1","read":read}),
+        )
+        .unwrap_err();
+        assert!(error.contains("prlar23"));
+    }
     assert!(
         fixture.state.lock().unwrap()["trace"]
             .as_array()

@@ -32,7 +32,7 @@ assert(spec.frame_function&&spec.evidence_source&&spec.ready&&spec.mapping_verif
 const raw=(text,bits)=>{assert(new RegExp('^0x[0-9a-f]{'+bits/4+'}$','i').test(text),'Exact raw '+bits+' bits required');return BigInt(text);};
 const variable=s=>assert(/^[a-zA-Z_]\w*(?:\[\d+\]|\.[a-zA-Z_]\w*)*$/.test(s),'Use a firmware variable/field/element, without function evaluation');
 variable(spec.ready);raw(spec.expected_midr,32);
-assert.equal(raw(spec.expected_midr,32)&0xff0ffff0n,0x410fd130n,'This fixture requires an independently identified Arm/D13 R52');
+const baseline=require('../tests/fixtures/r52-reader-baseline.cjs').mmioBaseline(spec);
 assert(Array.isArray(spec.registers)&&spec.registers.length===registers.length);
 assert.deepEqual(spec.registers.map(e=>e.id).sort(),registers.map(e=>e[0]).sort());
 for(const [id,component,offset,bits] of registers){
@@ -55,6 +55,7 @@ const read=async ids=>{
     const [,component,offset,bits]=registers.find(e=>e[0]===id),c=spec.components[component];
     const s=r.samples.find(s=>s.id===id);
     assert.equal(s?.state,'valid','Fresh '+id+': '+s?.detail);assert.equal(s.owner,c.owner);
+    assert.deepEqual(s.context,context);assert.equal(s.view,'physical_core');
     assert.equal(s.source,'mmio:'+component);assert.equal(s.value.bits,bits);raw(s.value.hex,bits);
     assert(s.eligibility.conditions.every(c=>c.source==='configuration'),'MMIO capability conditions must retain their actual declared source');
     const a=s.provenance?.access,route=a?.route;
@@ -80,11 +81,18 @@ const read=async ids=>{
       const status=await session.command('status');assert.equal(status.state,'STOPPED');assert.equal(status.frame.level,0);assert.equal(status.frame.function,spec.frame_function);
       assert.equal(await firmware(spec.ready),1n,'Independent MMIO baseline not ready');
       const list=await session.command('registers_list');context=list.context;assert.equal(context.core,options.core);
+      assert.equal(list.catalogue.cpu,baseline.model.toLowerCase());assert.equal(context.frame,0);
       for(const [id,component,offset,bits] of registers){const r=list.catalogue.registers.find(r=>r.id===id);assert(r&&r.access!=='wo'&&!r.read_side_effect,'Only observational catalogue entries accepted');assert.equal(r.bits,bits);assert.equal(r.reader.kind,'mmio');assert.equal(r.reader.component,component);assert.equal(r.reader.offset,offset);assert.equal(r.reader.require_owner_mapping,true);assert.equal(r.scope,component==='gicd'?'cluster':'core');if(component!=='gicd')assert.equal(spec.components[component].owner,'core:'+options.core);else assert(spec.components[component].owner.startsWith('cluster:'));}
       return {context,mapping:spec.components};
     }))return;
     if(!await suite.test(phases[1],'Validate fresh external MIDR and retain declared capacity provenance',async()=>{
-      const identity=await read(['ed_midr']);assert.equal(identity.ed_midr,spec.expected_midr);
+      const identity=await read(['ed_midr']);assert.equal(raw(identity.ed_midr,32),baseline.midr);
+      if(baseline.plus){
+        for(const id of ['gicd_iidr','gicr_iidr']){
+          const e=spec.registers.find(r=>r.id===id),observed=await read([id]);
+          assert.equal(raw(observed[id],32),raw(e.expected,32));assert.equal(await firmware(e.reference),raw(e.expected,32));
+        }
+      }
       before=await read(controls);return {identity,before,capacity_source:'configuration; not a fresh physical capability Probe'};
     }))return;
     if(!await suite.test(phases[2],'Compare 24 exact-width MMIO values with independent firmware RAM',async()=>{

@@ -89,6 +89,19 @@ pub struct Access {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub completed_ms: Option<u64>,
 }
+impl Access {
+    /// The external MIDR reported by a native read, including cached pair/alias views.
+    pub(crate) fn r52_midr(&self) -> Option<&super::RawValue> {
+        self.r52_core
+            .as_ref()
+            .map(|p| &p.midr)
+            .or_else(|| self.banked.as_ref().map(|p| &p.midr))
+            .or_else(|| self.vfp.as_ref().map(|p| &p.midr))
+            .or_else(|| self.timer.as_ref().map(|p| &p.midr))
+            .or_else(|| self.pmu.as_ref().map(|p| &p.midr))
+            .or_else(|| self.gic.as_ref().map(|p| &p.midr))
+    }
+}
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Derivation {
     pub source: String,

@@ -163,6 +163,17 @@ def evaluate(data):
         state['trace'].append([name, op, *args])
         if not cpu or cpu['status'] != 'halted':
             return (1, 'physical target is not halted')
+        # All adapters see the same physical target, including the pre-write checks.
+        model = state.get('fixture_model')
+        plus = model in ('plus', 'wrong_pmcr', 'revision') or (model == 'drift' and not cpu.get('r52_data_reads'))
+        if model == 'switch_mid_probe':
+            plus = not (op == 'r52_read' and args[0] == 'mpuir')
+        if model == 'truncated':
+            if op == 'banked': return (0, 'midr 0x411fd134 dscr')
+            if op == 'gic': return (0, 'view physical midr 0x411fd134 dscr')
+        midr = cpu.get('r52_midr', '0x410fd151' if model == 'alien' else '0x410fd161' if plus else '0x411fd134')
+        if model == 'revision': midr = '0x410fd162'
+        part = int(midr, 16) & 0xff0ffff0
         if op == 'debugtui_adapter':
             return (0, 'old-adapter' if fault == 'adapter_mismatch' else
                     'debugtui-armv8-1 mrrc isb scratch-readback stop-on-fault')
@@ -171,13 +182,15 @@ def evaluate(data):
                     'debugtui-r52-core-1 external-identity current-el2 dspsr dlr fresh-capacity scratch-readback stop-on-fault')
         if op == 'debugtui_r52_selector_protocol':
             return (0, 'old-selector-adapter' if fault == 'r52_selector_protocol' else
-                    'debugtui-r52-selector-1 external-identity current-el2 dspsr dlr fresh-capacity selector-readback isb scratch-readback stop-on-fault')
+                    'debugtui-r52-selector-2 expected-midr external-identity current-el2 dspsr dlr fresh-capacity selector-readback isb scratch-readback stop-on-fault')
         if op == 'r52_select':
-            assert len(args) == 3 and args[0] in ('el1', 'el2')
+            assert len(args) == 4 and args[0] in ('el1', 'el2')
+            assert re.fullmatch(r'0x[0-9a-f]{8}', args[3])
+            if args[3] != midr or part not in (0x410fd130, 0x410fd160):
+                return (1, 'debugtui-r52:midr-changed', -308)
             bank, index, expected = args[0], int(args[1]), int(args[2])
             assert expected in (16, 20, 24) and 0 <= index < expected
             dscr = cpu.get('r52_dscr', '0x01050213')
-            midr = cpu.get('r52_midr', '0x411fd134')
             if int(dscr,16) & (1 << 15) or (bank == 'el2' and (int(dscr,16) >> 8) & 3 != 2):
                 return (1, 'debugtui-r52:access-restricted', -308)
             if (int(dscr,16) >> 8) & 3 != 2:
@@ -196,6 +209,7 @@ def evaluate(data):
             base = (0x30000000 if name == 'cpu1' else 0x20000000) + index * 0x10000
             cpu[selector] = original_selector
             cpu['native_selector_writes'] += int(index != original_selector)
+            if fault == 'r52_selector_forged_midr': midr = '0x411fd135'
             restored = original_selector ^ 1 if fault in ('r52_selector_forged_restore', 'r52_selector_bad_context_restore') else original_selector
             if fault in ('r52_selector_context_change', 'r52_selector_bad_context_restore'):
                 Path(state['context_file']).write_text('{"thread":"2","frame":1}', encoding='utf-8')
@@ -206,18 +220,17 @@ def evaluate(data):
         if op == 'r52_read':
             assert len(args) == 1
             reg = args[0]
-            scalars = {'midr', 'mpidr', 'sctlr', 'hsctlr', 'cpacr', 'hcr', 'mpuir',
+            scalars = {'midr', 'id_pfr1', 'id_dfr0', 'mpidr', 'sctlr', 'hsctlr', 'cpacr', 'hcr', 'mpuir',
                        'hmpuir', 'prselr', 'hprselr', 'hprenr', 'mair0', 'mair1', 'hmair0', 'hmair1'}
             region = re.fullmatch(r'(h?)pr([bl])ar(0|[1-9][0-9]?)', reg)
             assert reg in scalars or (region and int(region[3]) < 24)
             dscr = cpu.get('r52_dscr', '0x01050213')
-            midr = cpu.get('r52_midr', '0x411fd134')
             current_el = (int(dscr, 16) >> 8) & 3
             reason = cpu.get('r52_errors', {}).get(reg)
             if int(dscr, 16) & (1 << 15): reason = 'access-restricted'
             elif current_el != 2:
                 reason = 'access-restricted' if reg.startswith('h') else 'access-unknown'
-            if int(midr, 16) & 0xff0ffff0 != 0x410fd130: reason = 'reader-unsupported'
+            if part not in (0x410fd130, 0x410fd160): reason = 'reader-unsupported'
             bank = 'el2' if reg in ('hprselr', 'hprenr', 'hmair0', 'hmair1') or (region and region[1]) else \
                    'el1' if reg in ('prselr', 'mair0', 'mair1') or region else 'none'
             count = cpu['el2_count' if bank == 'el2' else 'el1_count'] if bank != 'none' else 0
@@ -232,7 +245,8 @@ def evaluate(data):
                 cpu['status'] = 'unknown'
                 return (1, 'Core state restoration failed: R52 fixture outcome unknown', -1)
             base = 0x30000000 if name == 'cpu1' else 0x20000000
-            values = {'midr':midr, 'mpidr':'0x80000001' if name == 'cpu1' else '0x80000000',
+            values = {'midr':midr, 'id_pfr1':cpu.get('id_pfr1','0x10111011'), 'id_dfr0':cpu.get('id_dfr0','0x03010066'),
+                      'mpidr':'0x80000001' if name == 'cpu1' else '0x80000000',
                       'sctlr':'0x00c50078', 'hsctlr':'0x30c50078', 'cpacr':'0x00000000', 'hcr':'0x00000002',
                       'mpuir':f'0x{cpu["el1_count"] << 8:08x}', 'hmpuir':f'0x{cpu["el2_count"]:08x}',
                       'prselr':f'0x{cpu["prselr"]:08x}', 'hprselr':f'0x{cpu["hprselr"]:08x}',
@@ -292,7 +306,7 @@ def evaluate(data):
             if fault == 'gic_context_change':
                 Path(state['context_file']).write_text('{"thread":"2","frame":1}',encoding='utf-8')
             dspsr = cpu.get('gic_dspsr','0xa2000410')
-            return (0,f"view {view} midr 0x411fd134 dscr {dscr} dspsr {dspsr} dlr 0x81234568 id_pfr1 0x10111011 icc_hsre {controls['icc_hsre']} icc_sre {controls['icc_sre']} icc_ctlr {controls['icc_ctlr']} ich_vtr {controls['ich_vtr']} hcr 0x00000038 ich_hcr {controls['ich_hcr']} hstr 0x00001000 value {raw}")
+            return (0,f"view {view} midr {midr} dscr {dscr} dspsr {dspsr} dlr 0x81234568 id_pfr1 0x10111011 icc_hsre {controls['icc_hsre']} icc_sre {controls['icc_sre']} icc_ctlr {controls['icc_ctlr']} ich_vtr {controls['ich_vtr']} hcr 0x00000038 ich_hcr {controls['ich_hcr']} hstr 0x00001000 value {raw}")
         if op == 'pmu':
             assert len(args) == 1
             reg = args[0]
@@ -305,13 +319,14 @@ def evaluate(data):
             if reason:
                 return (1, 'debugtui-pmu:' + reason, -300 if reason == 'reader-unsupported' else -308)
             dscr = cpu.get('pmu_dscr', '0x01000200')
-            pmcr = cpu.get('pmu_pmcr', '0x41132048')
+            expected_pmcr = 0x41162000 if part == 0x410fd160 else 0x41132000
+            pmcr = cpu.get('pmu_pmcr', f'0x{expected_pmcr | 0x48:08x}')
             sel = int(cpu['pmselr'])
             if ((int(dscr, 16) >> 8) & 3) != 2:
                 return (1, 'debugtui-pmu:access-unknown', -308)
             if int(dscr, 16) & (1 << 15):
                 return (1, 'debugtui-pmu:access-restricted', -308)
-            if int(pmcr, 16) & 0xffffff80 != 0x41132000:
+            if int(pmcr, 16) & 0xffffff80 != expected_pmcr:
                 return (1, 'debugtui-pmu:reader-unsupported', -300)
             if (reg == 'pmxevcntr' and sel >= 4) or (reg == 'pmxevtyper' and sel >= 4 and sel != 31):
                 return (1, 'debugtui-pmu:access-restricted', -308)
@@ -321,6 +336,7 @@ def evaluate(data):
             if re.fullmatch('pmevtyper[0-3]', reg): default = '0x00140011'
             if re.fullmatch('pmevcntr[0-3]', reg): default = f'0x{0xf123ab00+int(reg[-1]):08x}'
             raw = cpu.get('pmu_values', {}).get(reg, default)
+            if model == 'wrong_pmcr': pmcr = '0x41132048'
             if reg == 'pmcr': raw = pmcr
             if reg == 'pmselr': raw = f'0x{sel:08x}'
             if fault == 'pmu_short': raw = '0x76543210'
@@ -329,7 +345,7 @@ def evaluate(data):
             if fault == 'pmu_context_change':
                 Path(state['context_file']).write_text('{"thread":"2","frame":1}', encoding='utf-8')
             dspsr = cpu.get('pmu_dspsr', '0xa2000410')
-            return (0, f'midr 0x411fd134 dscr {dscr} dspsr {dspsr} dlr 0x81234568 id_dfr0 0x03010066 pmcr {pmcr} hdcr 0x00400e02 pmselr 0x{sel:08x} value {raw}')
+            return (0, f'midr {midr} dscr {dscr} dspsr {dspsr} dlr 0x81234568 id_dfr0 0x03010066 pmcr {pmcr} hdcr 0x00400e02 pmselr 0x{sel:08x} value {raw}')
         if op == 'timer':
             assert len(args) == 1
             reg = args[0]
@@ -353,7 +369,7 @@ def evaluate(data):
             if fault == 'timer_context_change':
                 Path(state['context_file']).write_text('{"thread":"2","frame":1}', encoding='utf-8')
             dspsr = cpu.get('timer_dspsr', '0xa2000410')
-            return (0, f'midr 0x411fd134 dscr {dscr} dspsr {dspsr} dlr 0x81234568 value {raw}')
+            return (0, f'midr {midr} dscr {dscr} dspsr {dspsr} dlr 0x81234568 value {raw}')
         if op == 'debugtui_banked_protocol':
             return (0, 'old-banked-adapter' if fault == 'bank_protocol' else
                     'debugtui-armv8-banked-2 external-identity current-el dspsr dlr mrs physical-readback no-mode-change stop-on-fault')
@@ -362,16 +378,21 @@ def evaluate(data):
                     'debugtui-armv8-vfp-2 external-identity current-el dspsr dlr vmrs pair-readback no-enable stop-on-fault')
         if op == 'debugtui_vfp_write_protocol':
             return (0, 'old-vfp-writer' if fault == 'vfp_write_protocol' else
-                    'debugtui-armv8-vfp-write-2 external-identity current-el dspsr dlr vmov raw-pair fresh-merge scratch-readback no-enable stop-on-fault')
+                    'debugtui-armv8-vfp-write-3 expected-d13-midr external-identity current-el dspsr dlr vmov raw-pair fresh-merge scratch-readback no-enable stop-on-fault')
         vfp_dscr = cpu.get('vfp_dscr', '0x01000200')
         vfp_dspsr = cpu.get('vfp_dspsr', '0xa2000410')
-        vfp_midr = '0x511fd134' if fault == 'vfp_forged_identity' else '0x411fd134'
+        vfp_midr = '0x511fd134' if fault == 'vfp_forged_identity' else midr
+        if fault == 'vfp_d13_revision': vfp_midr = '0x411fd135'
         if fault == 'vfp_forged_el': vfp_dscr = '0x01000100'
         vfp_hcptr = '0x00000400' if fault == 'vfp_forged_trap' else '0x00000000'
         vfp_proof = f'midr {vfp_midr} dscr {vfp_dscr} dspsr {vfp_dspsr} dlr 0x81234568 hcptr {vfp_hcptr}'
         if op == 'vfp_write':
-            assert len(args) == 2 and re.fullmatch(r'[sdq](0|[1-9][0-9]?)', args[0])
-            reg, raw = args
+            assert len(args) == 3 and re.fullmatch(r'[sdq](0|[1-9][0-9]?)', args[0])
+            reg, raw, expected_midr = args
+            assert re.fullmatch(r'0x[0-9a-f]{8}', expected_midr)
+            observed_midr = {'vfp_switch_part': '0x410fd161', 'vfp_switch_revision': '0x411fd135'}.get(fault, vfp_midr)
+            if expected_midr != observed_midr or int(observed_midr, 16) & 0xff0ffff0 != 0x410fd130:
+                return (0, 'outcome not_sent reason midr-changed')
             index = int(reg[1:])
             bits = 32 if reg[0] == 's' else 64 if reg[0] == 'd' else 128
             assert index < (16 if bits == 128 else 32)
@@ -394,6 +415,7 @@ def evaluate(data):
             if fault == 'vfp_write_neighbour_mismatch':
                 observed ^= 1 << (0 if shift else 127)
                 outcome = 'mismatch'
+            cpu['physical_vfp_writes'] = cpu.get('physical_vfp_writes', 0) + (2 if bits == 128 else 1)
             pairs[str(pair)] = str(observed)
             if fault == 'vfp_write_unknown':
                 cpu['status'] = 'unknown'
@@ -404,6 +426,7 @@ def evaluate(data):
                 expected ^= 1 << (0 if shift else 127)
             fpexc = 0x700 if fault == 'vfp_write_forged_enable' else 0x40000700
             receipt_proof = vfp_proof
+            if fault == 'vfp_write_d13_revision': receipt_proof = receipt_proof.replace('0x411fd134', '0x411fd135')
             if fault == 'vfp_write_forged_el': receipt_proof = receipt_proof.replace('0x01000200', '0x01000100')
             if fault == 'vfp_write_forged_identity': receipt_proof = receipt_proof.replace('0x411fd134', '0x511fd134')
             if fault == 'vfp_write_forged_trap': receipt_proof = receipt_proof.replace('0x00000000', '0x00000400')
@@ -429,7 +452,7 @@ def evaluate(data):
                 mvfr1 = 0x12113111
             enabled = fault != 'vfp_disabled'
             fpexc = 0x40000700 if enabled else 0x700
-            controls = {'fpsid':0x41034025, 'fpscr':0xa000009f, 'mvfr0':mvfr0,
+            controls = {'fpsid':0x41034021 if part == 0x410fd160 else 0x41034025, 'fpscr':0xa000009f, 'mvfr0':mvfr0,
                         'mvfr1':mvfr1, 'mvfr2':0x40 if single else 0x43, 'fpexc':fpexc}
             data = reg.startswith(('d','q'))
             if fault == 'vfp_unknown' and data:
@@ -445,6 +468,8 @@ def evaluate(data):
                 value = f'0x{int(cpu.setdefault("vfp_pairs", {}).get(str(pair), str(initial))):032x}'
             else:
                 value = f'0x{controls[reg]:08x}'
+            if fault == 'vfp_forged_capacity' and reg == 'mvfr0':
+                value = '0x10110021'
             if fault == 'vfp_short':
                 value = '0x1'
             if fault == 'vfp_context_change':
@@ -485,7 +510,7 @@ def evaluate(data):
             method = ('mrs32' if reg.startswith('spsr') else 'mov32') if current else 'banked_mrs32'
             el = 0 if mode == 0x10 else 2 if mode == 0x1a else 1
             dscr = cpu.get('bank_dscr', f'0x{0x01000000 | (el << 8):08x}')
-            midr = '0x511fd134' if fault == 'bank_forged_identity' else '0x411fd134'
+            if fault == 'bank_forged_identity': midr = '0x511fd134'
             if fault == 'bank_forged_mode': dscr = '0x01000100'
             if fault == 'bank_forged_method': method = 'mov32'
             value = f'0x{0x51000000 + names.index(reg) + (0x10000000 if name == "cpu1" else 0):08x}'
@@ -544,7 +569,7 @@ def evaluate(data):
             if not changed and fault == 'invalid_original':
                 value = 0xffffffff
             return (0, f'0x{value:08x}')
-        scalar = {'15 0 0 0 0': 0x411fd134, '15 0 0 0 4': cpu['el1_count'] << 8,
+        scalar = {'15 0 0 0 0': int(midr, 16), '15 0 0 0 4': cpu['el1_count'] << 8,
                   '15 4 0 0 4': cpu['el2_count'], '15 0 9 12 0': 0x41130000 | cpu['pmu_count'] << 11,
                   '15 0 1 0 0': cpu['sync'], '15 4 1 0 0': cpu['sync'],
                   '15 0 10 2 0': cpu.get('mair0', 0xff440400), '15 0 10 2 1': cpu.get('mair1', 0xff440400),

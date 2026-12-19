@@ -18,11 +18,14 @@ void debugtui_mmio_probe_capture(volatile struct debugtui_mmio_probe_snapshot *s
  if ((snapshot->cpsr&31)!=26) return;
  __asm__ volatile("mrc p15,0,%0,c0,c0,0" : "=r"(snapshot->midr));
  snapshot->error=2;
- if ((snapshot->midr&UINT32_C(0xff0ffff0))!=UINT32_C(0x410fd130)) return;
+ const uint32_t plus = snapshot->midr == UINT32_C(0x410fd161);
+ if (!plus && (snapshot->midr&UINT32_C(0xff0ffff0))!=UINT32_C(0x410fd130)) return;
  SAVE(0,debug,0xd00);if(snapshot->raw[0]!=snapshot->midr)return;
  SAVE(1,debug,0xff0);SAVE(2,debug,0xff4);SAVE(3,debug,0xff8);SAVE(4,debug,0xffc);
  SAVE(5,debug,0xfa8);SAVE(6,debug,0xfac);SAVE(7,debug,0xd28);SAVE(8,debug,0xd2c);
- SAVE(9,gicd,8);SAVE(10,gicd,0xfff0);SAVE(11,gicd,0xfff4);SAVE(12,gicd,0xfff8);SAVE(13,gicd,0xfffc);SAVE(14,gicd,4);
- SAVE(15,gicr,4);SAVE(16,gicr,0xfff0);SAVE(17,gicr,0xfff4);SAVE(18,gicr,0xfff8);SAVE(19,gicr,0xfffc);PAIR(20,gicr,8);
+ SAVE(9,gicd,8);if(plus && snapshot->raw[9]!=UINT32_C(0x0500143b))return;
+ SAVE(10,gicd,0xfff0);SAVE(11,gicd,0xfff4);SAVE(12,gicd,0xfff8);SAVE(13,gicd,0xfffc);SAVE(14,gicd,4);
+ SAVE(15,gicr,4);if(plus && snapshot->raw[15]!=UINT32_C(0x0500143b))return;
+ SAVE(16,gicr,0xfff0);SAVE(17,gicr,0xfff4);SAVE(18,gicr,0xfff8);SAVE(19,gicr,0xfffc);PAIR(20,gicr,8);
  snapshot->error=0;snapshot->ready=1;debugtui_mmio_probe_fixture_stop();
 }

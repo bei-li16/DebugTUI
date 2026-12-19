@@ -1,7 +1,7 @@
 //! Server-owned drafts. Preview performs capability queries, never assignments.
 use super::*;
 use crate::{
-    registers::{Context, Implementation, Scope, Writer},
+    registers::{Context, Implementation, RawValue, Register, Scope, Writer},
     writes::{Input, OnceState, Outcome, Prepared, Selection},
 };
 use std::{collections::BTreeMap, path::PathBuf, sync::atomic::AtomicU64};
@@ -30,6 +30,7 @@ impl Drafts {
 }
 struct Draft {
     context: Context,
+    epoch: u64,
     thread: String,
     elf: PathBuf,
     created: Instant,
@@ -68,6 +69,59 @@ impl Engine {
         self.stopped()?;
         Ok(selected)
     }
+    fn checked_write_register(&self, id: &str) -> Result<&Register, String> {
+        let register = self
+            .register_catalogue
+            .as_ref()
+            .map_err(Clone::clone)?
+            .as_ref()
+            .ok_or("Select a register catalogue first")?
+            .0
+            .register(id)
+            .ok_or("Unknown register ID")?;
+        if register.scope != Scope::Core {
+            return Err("A GDB register writer must belong to one physical core".into());
+        }
+        // A new observation can revoke an optional register within the same stop.
+        // Physical VFP writers establish their own evidence on the adapter route.
+        if matches!(register.writer, Some(Writer::GdbInteger { .. }))
+            && (!register.conditions.is_empty() || register.present_if.is_some())
+        {
+            let (implementation, evidence) =
+                register.implementation(&self.effective_register_facts());
+            if implementation != Implementation::Yes {
+                return Err(format!(
+                    "Register implementation is not confirmed: {evidence}"
+                ));
+            }
+        }
+        Ok(register)
+    }
+    fn register_write_thread(&mut self) -> Result<String, String> {
+        let thread = self.write_thread()?;
+        // Query the actual level without replacing the UI's selected frame.
+        let frame = self.mi("-stack-info-frame")?;
+        if frame
+            .data
+            .field("frame")
+            .is_none_or(|frame| frame.string("level") != "0")
+        {
+            return Err("Register write requires actual GDB frame 0".into());
+        }
+        self.drain_memory_notices();
+        self.stopped()?;
+        Ok(thread)
+    }
+    fn check_register_write_context(&mut self, draft: &Draft) -> Result<(), String> {
+        // A thread-selected notice can arrive while the draft is already in flight.
+        if self.register_write_thread()? != draft.thread
+            || self.memory_context_epoch != draft.epoch
+            || self.register_context() != draft.context
+        {
+            return Err("Write thread or context changed".into());
+        }
+        Ok(())
+    }
     pub(super) fn preview_write(&mut self, p: &Json) -> Result<Json, String> {
         if let Some(error) = &self.register_access_fault {
             return Err(format!(
@@ -96,28 +150,9 @@ impl Engine {
             return Err("Writer for this object kind is not adapted yet".into());
         }
         let id = p["target"]["id"].as_str().ok_or("Register ID required")?;
-        let catalogue = self
-            .register_catalogue
-            .as_ref()
-            .map_err(Clone::clone)?
-            .as_ref()
-            .ok_or("Select a register catalogue first")?
-            .0
-            .clone();
-        let register = catalogue.register(id).ok_or("Unknown register ID")?;
-        if register.scope != Scope::Core {
-            return Err("A GDB register writer must belong to one physical core".into());
-        }
+        let register = self.checked_write_register(id)?.clone();
         if matches!(register.writer, Some(Writer::Vfp { .. })) {
-            return self.preview_vfp_write(p, expected, register);
-        }
-        let (implementation, evidence) = register.implementation(&self.effective_register_facts());
-        if implementation == Implementation::No
-            || (implementation == Implementation::Unknown && !register.conditions.is_empty())
-        {
-            return Err(format!(
-                "Register implementation is not confirmed: {evidence}"
-            ));
+            return self.preview_vfp_write(p, expected, &register);
         }
         let (Some(Writer::GdbInteger { name }), Some(spec)) = (&register.writer, &register.write)
         else {
@@ -141,7 +176,8 @@ impl Engine {
             .iter()
             .map(|s| s.acquire(false))
             .collect::<Result<Vec<_>, _>>()?;
-        let thread = self.write_thread()?;
+        let epoch = self.memory_context_epoch;
+        let thread = self.register_write_thread()?;
         self.write_permission()?;
         let command = self.mi("-info-gdb-mi-command data-write-register-values")?;
         if command
@@ -171,7 +207,10 @@ impl Engine {
         if indices.len() != 1 {
             return Err("GDB writer register name is missing or ambiguous".into());
         }
-        if self.register_context() != expected || self.snapshot.state != state::STOPPED {
+        if self.register_context() != expected
+            || self.snapshot.state != state::STOPPED
+            || self.memory_context_epoch != epoch
+        {
             return Err("Write context changed during preview".into());
         }
         let token = format!(
@@ -198,6 +237,7 @@ impl Engine {
             token,
             Draft {
                 context: expected,
+                epoch,
                 thread,
                 elf: self.project.program.elf.clone(),
                 created: Instant::now(),
@@ -233,12 +273,20 @@ impl Engine {
                 "Write draft belongs to an expired core, frame, stop, session or ELF".into(),
             );
         }
-        let thread = self.write_thread()?;
+        self.checked_write_register(&draft.register)?;
         self.write_permission()?;
-        if thread != draft.thread || self.register_context() != draft.context {
-            return Err("Write thread or context changed".into());
-        }
-        Ok(())
+        self.check_register_write_context(draft)
+    }
+    fn register_write_readback(
+        &mut self,
+        draft: &Draft,
+        bits: u16,
+    ) -> Result<RawValue, (&'static str, String)> {
+        let changed = |error| ("verification_context_changed", error);
+        self.check_register_write_context(draft).map_err(changed)?;
+        let value = self.gdb_register_value(&draft.gdb_name, bits);
+        self.check_register_write_context(draft).map_err(changed)?;
+        value.map_err(|(_, error)| ("verification_unavailable", error))
     }
     pub(super) fn apply_write(&mut self, p: &Json) -> Result<Json, String> {
         let token = p["draft"].as_str().ok_or("Write draft ID required")?;
@@ -285,16 +333,14 @@ impl Engine {
         let resolved = (|| {
             self.validate_write_draft(&draft)?;
             let fresh = if draft.plan.needs_fresh_read {
-                Some(
-                    self.gdb_register_value(&draft.gdb_name, draft.plan.selected_mask.bits)
-                        .map_err(|(_, e)| e)?,
-                )
+                let value = self
+                    .gdb_register_value(&draft.gdb_name, draft.plan.selected_mask.bits)
+                    .map_err(|(_, e)| e)?;
+                self.check_register_write_context(&draft)?;
+                Some(value)
             } else {
                 None
             };
-            if self.register_context() != draft.context || self.snapshot.state != state::STOPPED {
-                return Err("Write context changed during the fresh read".into());
-            }
             let resolved = draft.plan.resolve(fresh.as_ref())?;
             if self.cancellation.load(Ordering::Relaxed) {
                 return Err("Write cancelled before sending".into());
@@ -339,11 +385,8 @@ impl Engine {
                 Outcome::Accepted
             }
             Ok(_) if resolved.verification_mask.integer()? == 0 => Outcome::Accepted,
-            Ok(_) => match self.gdb_register_value(&draft.gdb_name, resolved.command.bits) {
-                Ok(value)
-                    if self.register_context() == draft.context
-                        && self.snapshot.state == state::STOPPED =>
-                {
+            Ok(_) => match self.register_write_readback(&draft, resolved.command.bits) {
+                Ok(value) => {
                     result["observed"] = json!(value);
                     if resolved.matches(&value)? {
                         Outcome::Verified
@@ -351,13 +394,9 @@ impl Engine {
                         Outcome::Mismatch
                     }
                 }
-                Ok(_) => {
-                    result["error"] = json!("Target context changed during verification");
-                    Outcome::Accepted
-                }
-                Err((_, error)) => {
+                Err((code, error)) => {
                     result["error"] = json!(error);
-                    result["code"] = json!("verification_unavailable");
+                    result["code"] = json!(code);
                     Outcome::Accepted
                 }
             },

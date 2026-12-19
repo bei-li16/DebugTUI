@@ -167,6 +167,141 @@ fn fresh_probe_gates_data_and_keeps_exact_shared_evidence_after_an_ordinary_read
     );
 }
 #[test]
+fn r52_plus_fresh_probe_checks_both_gic_products_before_typers_and_requires_fresh_identity() {
+    let (mut p, out, mut memory) = proof_fixture("R52+ GIC");
+    p.registers.cpu = "cortex-r52+".into();
+    p.gdb.env.insert(
+        "DEBUGTUI_TEST_REGISTER_VALUES".into(),
+        json!({"cpsr":"0x1a","midr":"0x410fd161"}).to_string(),
+    );
+    let words = &mut memory["localhost:6430"];
+    words["0x40000d00"] = json!("61d10f41");
+    for addr in ["0x30000008", "0x70000004"] {
+        words[addr] = json!("3b140005");
+    }
+    fs::write(out.join("memory.json"), memory.to_string()).unwrap();
+    let e = coordinator::spawn(p);
+    call(&e, 1, "connect", json!({}));
+    call(&e, 2, "select_core", json!({"index":0}));
+    let r = probe(&e, 3);
+    assert_eq!(r["probe"]["identity"]["model"], "Cortex-R52+");
+    assert_eq!(r["probe"]["facts"]["gicd.interrupts"]["value"], 64);
+    assert_eq!(r["probe"]["facts"]["gicr.target_id"]["value"], 2);
+    assert_eq!(
+        r["probe"]["facts"]["debug_external.breakpoints"]["value"],
+        8
+    );
+    assert_eq!(memory_reads(&out).len(), 42);
+
+    // Leave variant and revision matching the CPU, replace only ProductID.
+    for addr in ["0x30000008", "0x70000004"] {
+        memory["localhost:6430"][addr] = json!("3b140001");
+    }
+    fs::write(out.join("memory.json"), memory.to_string()).unwrap();
+    let failed = probe(&e, 5);
+    assert!(failed["probe"]["facts"]["gicd.present"].is_null());
+    assert!(failed["probe"]["facts"]["gicr.present"].is_null());
+    let reads = memory_reads(&out);
+    assert_eq!(reads.len(), 42 + 18 + 2);
+    assert!(
+        !reads[42..]
+            .iter()
+            .any(|s| s.contains("0x30000004") || s.contains("0x70000008"))
+    );
+    let denied = call(
+        &e,
+        7,
+        "registers_read",
+        json!({"ids":["gicd_typer", "gicr_typer"], "manual":true}),
+    );
+    for sample in denied["samples"].as_array().unwrap() {
+        assert_eq!(sample["reason"], "reader_unsupported");
+        assert!(sample["value"].is_null());
+    }
+    assert_eq!(memory_reads(&out), reads);
+    call(&e, 8, "quit", json!({}));
+}
+
+#[test]
+fn external_midr_constrains_the_entire_stop_without_granting_legacy_access() {
+    for (cpu_visible, refresh) in [(true, true), (true, false), (false, true)] {
+        let (mut p, out, mut memory) = proof_fixture("ED MIDR drift");
+        if !cpu_visible {
+            p.registers.cpu = "cortex-r52+".into();
+            p.registers.cp15_command = "arm mrc".into();
+            p.registers.cp15_64_command = "aarch64 mrrc".into();
+            p.gdb.env.insert(
+                "DEBUGTUI_TEST_REGISTERS".into(),
+                json!(["cpsr"]).to_string(),
+            );
+        }
+        let e = coordinator::spawn(p);
+        call(&e, 1, "connect", json!({}));
+        call(&e, 2, "select_core", json!({"index":0}));
+        let first = probe(&e, 3);
+        assert_eq!(first["probe"]["identity"].is_object(), cpu_visible);
+        assert_eq!(first["facts"]["debug_external.breakpoints"], 8);
+        if !cpu_visible {
+            let r = call(
+                &e,
+                5,
+                "registers_read",
+                json!({"ids":["sctlr", "cntpct"], "manual":true}),
+            );
+            for sample in r["samples"].as_array().unwrap() {
+                assert_eq!(sample["reason"], "reader_unsupported");
+                assert!(sample["detail"].as_str().unwrap().contains("Legacy CP15"));
+                assert!(sample["provenance"]["access"].is_null());
+            }
+        }
+        let reads = memory_reads(&out).len();
+        memory["localhost:6430"]["0x40000d00"] =
+            json!(if cpu_visible { "64d11f41" } else { "35d11f41" });
+        fs::write(out.join("memory.json"), memory.to_string()).unwrap();
+        if refresh {
+            let error = try_call(
+                &e,
+                6,
+                "registers_probe",
+                json!({"context":first["context"]}),
+            )
+            .unwrap_err();
+            assert!(error.contains("MIDR mismatch"), "{error}");
+        } else {
+            let read = call(
+                &e,
+                6,
+                "registers_read",
+                json!({"ids":["ed_midr", "gicd_typer"], "manual":true}),
+            );
+            assert_eq!(read["samples"].as_array().unwrap().len(), 1);
+            assert_eq!(read["samples"][0]["reason"], "reader_unsupported");
+        }
+        let status = call(&e, 7, "status", json!({}));
+        assert!(status["register_probe"].is_null());
+        let old = status["register_samples"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["id"] == "mmio_probe.ed_midr")
+            .unwrap();
+        assert_eq!(old["state"], "stale");
+        assert_eq!(memory_reads(&out).len(), reads + 1);
+        assert!(
+            try_call(
+                &e,
+                8,
+                "registers_read",
+                json!({"ids":["gicd_typer"],"manual":true})
+            )
+            .is_err()
+        );
+        assert_eq!(memory_reads(&out).len(), reads + 1);
+        call(&e, 9, "quit", json!({}));
+    }
+}
+
+#[test]
 fn fresh_probe_rejects_early_identity_mismatch_and_failed_refresh_without_data_io() {
     for (address, bytes, expected_reads) in [
         ("0x40000d00", "64d11f41", 1),
@@ -179,17 +314,34 @@ fn fresh_probe_rejects_early_identity_mismatch_and_failed_refresh_without_data_i
         let e = coordinator::spawn(p);
         call(&e, 1, "connect", json!({}));
         call(&e, 90, "select_core", json!({"index":0}));
-        let r = probe(&e, 2);
-        assert!(r["probe"]["facts"]["gicd.present"].is_null());
+        let midr_conflict = address == "0x40000d00";
+        if midr_conflict {
+            let ctx = call(&e, 2, "registers_list", json!({}))["context"].clone();
+            let error = try_call(&e, 3, "registers_probe", json!({"context": ctx})).unwrap_err();
+            assert!(error.contains("MIDR mismatch"), "{error}");
+            let status = call(&e, 91, "status", json!({}));
+            assert!(status["register_probe"].is_null());
+            assert_ne!(call(&e, 92, "registers_list", json!({}))["context"], ctx);
+        } else {
+            let r = probe(&e, 2);
+            assert!(r["probe"]["facts"]["gicd.present"].is_null());
+        }
         assert_eq!(memory_reads(&out).len(), expected_reads);
-        let r = call(
+        let transcript = out.join("commands.txt");
+        let before = fs::read(&transcript).unwrap();
+        let result = try_call(
             &e,
             4,
             "registers_read",
             json!({"ids":["gicd_typer"],"manual":true}),
         );
-        assert_eq!(r["samples"][0]["reason"], "reader_unsupported");
-        assert_eq!(memory_reads(&out).len(), expected_reads);
+        if midr_conflict {
+            let error = result.unwrap_err();
+            assert!(error.contains("probe the current context"), "{error}");
+        } else {
+            assert_eq!(result.unwrap()["samples"][0]["reason"], "reader_unsupported");
+        }
+        assert_eq!(fs::read(&transcript).unwrap(), before);
         call(&e, 5, "quit", json!({}));
     }
     let (p, out, mut memory) = proof_fixture("failed refresh");

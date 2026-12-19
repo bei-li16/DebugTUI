@@ -33,7 +33,7 @@ fn probe(values: &[(&str, u64)]) -> Probe {
             context: context.clone(),
             view: crate::registers::SampleView::PhysicalCore,
             owner_generation: None,
-            provenance: None,
+            provenance: r52_identity::test_provenance(&context, id),
             last_value_provenance: None,
             eligibility: None,
             last_value_eligibility: None,
@@ -55,9 +55,7 @@ fn identity_decodes_actual_midr_and_keeps_other_parts_unknown() {
         (identity.implementer, identity.architecture, identity.part),
         (0x41, 15, 0xd13)
     );
-    // 0xd16 is the Cortex-R52+ family member: recognized as a model label
-    // since F-04, while every capability gate still requires the audited
-    // original R52 until the R52+ TRM audit opens chip-specific values.
+    // Family classification ignores variant and revision.
     assert_eq!(
         probe(&[("midr", 0x411fd164)])
             .identity
@@ -72,8 +70,44 @@ fn identity_decodes_actual_midr_and_keeps_other_parts_unknown() {
 }
 
 #[test]
+fn r52_plus_uses_observed_mpu_and_vfp_capacity_and_requires_a_physical_midr() {
+    for (count, m0, m1, d, neon) in [
+        (16, 0x10110021, 0x11000011, 16, 0),
+        (20, 0x10110222, 0x12111111, 32, 1),
+        (24, 0x10110222, 0x12111111, 32, 1),
+    ] {
+        let mut p = probe(&[
+            ("midr", 0x410fd161),
+            ("mpuir", count << 8),
+            ("hmpuir", 0),
+            ("mvfr0", m0),
+            ("mvfr1", m1),
+            ("pmcr", 0x41162000),
+        ]);
+        assert_eq!(p.r52_family(), Some(r52_identity::R52Family::R52Plus));
+        assert_eq!(p.facts["mpu.el1.regions"].value, count);
+        assert_eq!(p.facts["mpu.el2.regions"].value, 0);
+        assert_eq!(p.facts["vfp.d_registers"].value, d);
+        assert_eq!(p.facts["vfp.neon"].value, neon);
+        assert!(!p.facts.contains_key("pmu.counters"));
+        p.samples[0].view = SampleView::SelectedFrame;
+        p.decode();
+        assert!(p.r52_family().is_none());
+        assert!(p.facts.is_empty());
+    }
+    let p = probe(&[
+        ("midr", 0x410fd161),
+        ("mpuir", 17 << 8),
+        ("hmpuir", 32),
+        ("mvfr0", 0x10110021),
+        ("mvfr1", 0x12111111),
+    ]);
+    assert!(p.facts.is_empty());
+}
+
+#[test]
 fn unadapted_or_unreadable_cpu_identity_cannot_enable_optional_capabilities() {
-    for raw in [0x411fd164, 0x421fd134, 0x411ed134] {
+    for raw in [0x411fd154, 0x421fd134, 0x411ed134, 0x420fd161, 0x410ed161] {
         let p = probe(&[
             ("midr", raw),
             ("cpsr", 0x1a),
@@ -81,16 +115,8 @@ fn unadapted_or_unreadable_cpu_identity_cannot_enable_optional_capabilities() {
             ("icc_ctlr", 0x400),
             ("id_pfr1", 0x10111001),
         ]);
-        // R52+ is labeled but not authorized: optional capability decoding
-        // stays unknown until its TRM audit opens the specific values.
-        let model = p.identity.as_ref().unwrap().model.as_deref();
-        assert!(model.is_none() || model == Some("Cortex-R52+"));
-        assert!(
-            p.identity
-                .as_ref()
-                .and_then(|i| i.model.as_deref())
-                .is_none_or(|m| m != "Cortex-R52")
-        );
+        assert!(p.identity.as_ref().unwrap().model.is_none());
+        assert!(p.r52_family().is_none());
         assert_eq!(p.facts.len(), 1);
         assert_eq!(p.facts["cpu.mode"].value, 0x1a);
         assert!(p.notes.iter().any(|n| n.contains("not an adapted")));
@@ -104,7 +130,7 @@ fn unadapted_or_unreadable_cpu_identity_cannot_enable_optional_capabilities() {
 
 #[test]
 fn capability_evidence_rejects_other_owners_frames_generations_and_failed_samples() {
-    for mismatch in 0..8 {
+    for mismatch in 0..15 {
         let mut p = probe(&[("mpuir", 0x1800)]);
         match mismatch {
             0 => p.samples[0].owner = Some("core:core0".into()),
@@ -114,12 +140,99 @@ fn capability_evidence_rejects_other_owners_frames_generations_and_failed_sample
             4 => p.samples[0].context.session += 1,
             5 => p.samples[0].state = State::Error,
             6 => p.samples[0].value = Some(RawValue::parse("0x1800", 64).unwrap()),
-            _ => p.samples[0].value = None,
+            7 => p.samples[0].value = None,
+            8 => p.samples[0].view = SampleView::SelectedFrame,
+            9 => p.samples[0].provenance = None,
+            10 => p.samples[0].provenance = r52_identity::test_provenance(&p.context, "hmpuir"),
+            11 => p.samples.push(p.samples[0].clone()),
+            12 => p.samples[0].source = "gdb:hmpuir".into(),
+            _ => {
+                let access = p.samples[0]
+                    .provenance
+                    .as_mut()
+                    .unwrap()
+                    .access
+                    .as_mut()
+                    .unwrap();
+                if mismatch == 13 {
+                    access.context.generation += 1;
+                } else {
+                    access.completed_ms = Some(access.timestamp_ms - 1);
+                }
+            }
         }
+        assert!(p.mpu_count(mpu::Bank::El1).is_none());
         p.decode();
         assert!(p.facts.is_empty(), "mismatch {mismatch}");
         assert_eq!(p.raw("mpuir"), None);
     }
+}
+
+#[test]
+fn native_capacity_requires_the_exact_midr_operation_definition_and_raw_count() {
+    use crate::registers::{
+        mpu::Bank,
+        provenance::Route,
+        r52_core::{Request, Response},
+    };
+    let mut p = probe(&[("midr", 0x410fd161), ("mpuir", 0x1800)]);
+    let sample = &mut p.samples[1];
+    sample.source = "openocd:aarch64 r52_read".into();
+    let provenance = sample.provenance.as_mut().unwrap();
+    let request = Request::from_reader(&provenance.catalogue_reader).unwrap();
+    let access = provenance.access.as_mut().unwrap();
+    access.route = Route::TclRegister {
+        endpoint: "localhost:2".into(),
+        target: "cpu1".into(),
+        operation: "R52 read mpuir".into(),
+    };
+    access.r52_core = Some(Response::parse("midr 0x410fd161 dscr 0x01050213 dspsr 0xa2000410 dlr 0x81234568 bank none capacity 0x00000000 value 0x00001800", &request).unwrap().evidence);
+    p.decode();
+    assert_eq!(p.mpu_count(Bank::El1), Some(24));
+    let mut wrong_count = p.clone();
+    wrong_count.facts.get_mut("mpu.el1.regions").unwrap().value = 16;
+    assert_eq!(wrong_count.mpu_count(Bank::El1), None);
+    for mismatch in 0..4 {
+        let mut bad = p.clone();
+        let access = bad.samples[1]
+            .provenance
+            .as_mut()
+            .unwrap()
+            .access
+            .as_mut()
+            .unwrap();
+        match mismatch {
+            0 | 1 => {
+                access.r52_core.as_mut().unwrap().midr = RawValue::parse(
+                    if mismatch == 0 {
+                        "0x410fd162"
+                    } else {
+                        "0x411fd134"
+                    },
+                    32,
+                )
+                .unwrap()
+            }
+            2 => access.r52_core = None,
+            _ => {
+                if let Route::TclRegister { operation, .. } = &mut access.route {
+                    *operation = "R52 read hmpuir".into();
+                }
+            }
+        }
+        bad.decode();
+        assert!(!bad.facts.contains_key("mpu.el1.regions"));
+    }
+    let mut catalogue = Catalogue::builtin("cortex-r52+").unwrap();
+    let redirected = catalogue.register("hmpuir").unwrap().reader.clone();
+    catalogue
+        .registers
+        .iter_mut()
+        .find(|r| r.id == "mpuir")
+        .unwrap()
+        .reader = redirected;
+    p.decode_with_catalogue(&catalogue, &Topology::default());
+    assert!(!p.facts.contains_key("mpu.el1.regions"));
 }
 
 #[test]
@@ -396,7 +509,7 @@ fn pmu_physical_capacity_requires_matching_current_native_read_evidence_not_stop
         p.decode();
         assert_eq!(p.facts["pmu.counters"].value, 4);
         assert_eq!(p.facts["pmu.guest_partition"].value, 2);
-        for mismatch in 0..9 {
+        for mismatch in 0..11 {
             let mut bad = p.clone();
             let sample = bad.samples.iter_mut().find(|s| s.id == "pmcr").unwrap();
             let access = sample.provenance.as_mut().unwrap().access.as_mut().unwrap();
@@ -409,6 +522,8 @@ fn pmu_physical_capacity_requires_matching_current_native_read_evidence_not_stop
                 5 => access.pmu.as_mut().unwrap().pmcr = RawValue::parse("0x41132049", 32).unwrap(),
                 6 => access.pmu.as_mut().unwrap().read_method = ReadMethod::Unknown,
                 7 => sample.view = crate::registers::SampleView::SelectedFrame,
+                8 => access.completed_ms = None,
+                9 => access.completed_ms = Some(28),
                 _ => access.pmu = None,
             }
             bad.decode();

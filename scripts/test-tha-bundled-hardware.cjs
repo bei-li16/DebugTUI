@@ -5,8 +5,31 @@
 const fs=require('node:fs'), path=require('node:path'), assert=require('node:assert/strict');
 const {spawnSync}=require('node:child_process');
 const {root,quote,hash,delay,outputDirectory,parseOptions,Cases,Session}=require('./test-support/session.cjs');
-const options=parseOptions(process.argv.slice(2),['--binary','--project-root'],['--run','--build-download']);
-assert(options.run&&options.binary&&options['project-root'],'Requires --run --binary EXE --project-root MCAL_ROOT [--build-download]');
+const options=parseOptions(process.argv.slice(2),['--binary','--project-root'],['--run','--build-download','--expect-disabled-readers']);
+const modes=[[0],[1],[0,1]];
+const out=outputDirectory('tha-bundled-hardware');
+function skipMissing(suite){
+ const skip=(id,description,reason)=>{
+  if(!suite.results.some(test=>test.id===id))suite.skip(id,description,reason);
+ };
+ const blocked=options.run?'Earlier THA prerequisite failed':null;
+ for(const id of ['THA-BUILD','THA-DOWNLOAD'])skip(id,'Optional MCAL firmware workflow',
+  options.run&&options['build-download']?blocked:'Requires separate rebuild and flash authorization');
+ for(const ids of modes){
+  const label=ids.join('+');
+  for(const phase of ['CONNECT','ELF','RUN','SOURCE-WATCH','BREAK-STEP','SVD','LIVE','SYSTEM-REGS','RECONNECT','CLEANUP'])
+   skip(`THA-${label}-${phase}`,'THA6206 selected physical cores',blocked||'Requires explicit --run, isolated MCAL project, matching image and exclusive probe');
+  skip(ids.includes(0)?`THA-${label}-RESET`:'THA-CORE1-ATTACH','Reset policy',blocked||'Requires verified core0 initialization and chip reset policy');
+ }
+ for(const id of ['THA-MULTI-SCOPE','THA-MULTI-BREAK'])skip(id,'Dual-core controls',blocked||'Requires both physical cores');
+ skip('THA-PROJECT-PRESERVED','Verify original project hashes','No physical session or project opened');
+}
+if(!options.run){
+ const deferred=new Cases(out,{board_tests_executed:false,board_support_verified:false,build_download:false,
+  layer:'THA6206 MCAL deferred; no project, firmware, probe or tool access'});
+ skipMissing(deferred);deferred.finish();process.exit(0);
+}
+assert(options.binary&&options['project-root'],'Requires --run --binary EXE --project-root MCAL_ROOT [--build-download]');
 const binary=path.resolve(options.binary), projectRoot=path.resolve(options['project-root']);
 const example=path.join(projectRoot,'debug-builtin.toml');
 const firmware=path.join(projectRoot,'DemoWorkspace/CodeProject/Debug/THA6206_Demo_Prj.elf');
@@ -16,10 +39,11 @@ assert(source.includes('profile = "builtin:arm-openocd"'),'Use the installed bui
 const protectedFiles=['debug.toml','debug-chip.toml','debug-core0.toml','debug-core1.toml','debug-multi.toml','debug-builtin.toml']
  .map(file=>path.join(projectRoot,file)).filter(file=>fs.existsSync(file));
 const protectedHashes=Object.fromEntries(protectedFiles.map(file=>[file,hash(file)]));
-const out=outputDirectory('tha-bundled-hardware');
-const suite=new Cases(out,{binary,binary_sha256:hash(binary),projectRoot,board_tests_executed:true,
+const {readerBaseline,checkExternalMidr,checkDisabled}=require('../tests/fixtures/r52-reader-baseline.cjs');
+const disabled=!!options['expect-disabled-readers'];
+const suite=new Cases(out,{binary,binary_sha256:hash(binary),projectRoot,board_tests_executed:true,board_support_verified:false,
  build_download:!!options['build-download'],layer:'THA6206 physical board; installed GDB/OpenOCD/SVD; MCAL reset authorized',
- limitations:['R52+ injected CP15/banked/VFP/timer/PMU/GIC readers are not implemented by the bundled R52-only adapter; refusal is tested, availability is not claimed.']});
+ reader_baseline:disabled?'legacy disabled readers; denial only':'D16 r0p1; native core reads only, other reader classes require independent fixtures'});
 const configurations=[];
 const status=s=>s.command('status');
 function netstat() {
@@ -191,24 +215,28 @@ async function mode(ids) {
     return {frame:hit.frame,cores:hit.cores};
    });
   }
-  await suite.test(`THA-${label}-SYSTEM-REGS`,'Observe R52+ identity on APB and verify R52-only injected readers remain disabled',async()=>{
+  if(!await suite.test(`THA-${label}-SYSTEM-REGS`,disabled?'Verify legacy reader denial':'Compare native core receipts to independent APB MIDR',async()=>{
    const evidence=[];
    for(const id of ids) {
     await select(s,id);const listing=await s.command('registers_list');
-    assert.equal(listing.catalogue.cpu,'cortex-r52+');
-    const physicalMidr=await s.command('memory_read',{address:(id===0?0x80410000:0x80510000)+0xd00,bits:32,little_endian:true,channel:'apb'});
-    assert.equal(physicalMidr.value>>>4&0xfff,0xd16,'Observed processor must match the R52+ catalogue');
+    const core=`core.${id}`,address=(id===0?0x80410000:0x80510000)+0xd00;
+    const baseline=readerBaseline({expected_midr:'0x410fd161',target:core,endpoint:'127.0.0.1:6666'},core,'bundled');
+    baseline.listing(listing,core,disabled);
+    const physicalMidr=await s.command('memory_read',{context:listing.context,address,bits:32,little_endian:true,channel:'apb'});
+    checkExternalMidr(physicalMidr,listing.context,address,baseline.midr);
     const probe=await s.command('registers_probe',{context:listing.context},true,60000);
-    const current=await s.command('registers_list');
-    const result=await s.command('registers_read',{context:current.context,ids:['midr','mpidr','sctlr','mpuir','hmpuir'],manual:true},true,60000);
-    assert(result.samples.every(sample=>sample.owner===`core:core.${id}`));
-    assert.equal(result.samples.find(sample=>sample.id==='midr').state,'unsupported');
-    assert(result.samples.every(sample=>['unsupported','unavailable'].includes(sample.state)&&sample.value===null),JSON.stringify(result.samples));
-    assert(result.samples.every(sample=>!sample.provenance.access),'No unsupported CP15 instruction may be sent');
+    if(!disabled)baseline.probe(probe.probe,listing.context);
+    const current=await s.command('registers_list');assert.deepEqual(current.context,listing.context);
+    const requested=['midr','mpidr','sctlr','mpuir','hmpuir'];
+    const result=await s.command('registers_read',{context:current.context,ids:requested,manual:true},true,60000);
+    assert.deepEqual(result.samples.map(sample=>sample.id).sort(),[...requested].sort());
+    assert(result.samples.every(sample=>sample.owner===`core:${core}`));
+    if(disabled)checkDisabled(result.samples);
+    else for(const sample of result.samples)baseline.receipt(sample,current.context,'cp15');
     evidence.push({core:id,physicalMidr,probe,result});
    }
    return evidence;
-  });
+  }))return false;
   if(ids.includes(0)) await suite.test(`THA-${label}-RESET`,'Three chip resets recover both cold/warm sessions and reach _main',async()=>{
    const frames=[];
    for(let cycle=0;cycle<3;cycle++) {
@@ -243,13 +271,13 @@ async function mode(ids) {
  try {
   assert(!netstat().split(/\r?\n/).some(line=>/LISTENING/.test(line)&&/^\s*TCP\s+\S+:(3333|3334|6666)\s/.test(line)),'Existing debug session owns probe ports');
   if(options['build-download']&&!await firmwareWorkflow())return;
-  for(const ids of [[0],[1],[0,1]]) if(!await mode(ids))break;
+  for(const ids of modes) if(!await mode(ids))break;
  } catch(error) {await suite.test('THA-SETUP','Prepare the installed THA regression',async()=>{throw error;});}
  finally {
   await suite.test('THA-PROJECT-PRESERVED','Existing project configurations remain byte-for-byte unchanged',async()=>{
    for(const [file,digest] of Object.entries(protectedHashes))assert.equal(hash(file),digest,file);
    return protectedHashes;
   });
-  suite.metadata.configurations=configurations;suite.finish();
+  suite.metadata.configurations=configurations;skipMissing(suite);suite.finish();
  }
 })().catch(error=>{console.error(error);process.exitCode=1;});

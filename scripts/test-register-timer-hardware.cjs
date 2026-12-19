@@ -34,6 +34,7 @@ for (const entry of spec.counters) {
   reference(entry.reference);
   assert(BigInt(entry.max_delta_ticks) > 0n && BigInt(entry.max_delta_ticks) < (1n<<63n));
 }
+const reader = require('../tests/fixtures/r52-reader-baseline.cjs').readerBaseline(spec, options.core, 'timer');
 const projectHash = hash(project);
 Object.assign(suite.metadata, {binary, binary_sha256:hash(binary), project, project_sha256:projectHash,
   case_file:caseFile, case_sha256:hash(caseFile), evidence_source:spec.evidence_source,
@@ -49,18 +50,13 @@ const read = async (ids, bits) => {
   return Object.fromEntries(ids.map(id => {
     const sample = response.samples.find(s=>s.id===id);
     assert.equal(sample?.state, 'valid', `Fresh ${id}: ${sample?.detail}`);
-    assert.equal(sample.owner, `core:${current.core}`); raw(sample.value.hex, bits);
-    assert.equal(sample.value.bits, bits);
+    assert.equal(sample.owner, `core:${current.core}`); assert.deepEqual(sample.context,current);
+    raw(sample.value.hex, bits); assert.equal(sample.value.bits, bits);
+    if (reader.plus && !timerIds.has(id) && id !== 'cpsr') reader.receipt(sample,current,id === 'pmselr' ? 'pmu' : 'cp15');
     if (spec.require_timer_adapter && timerIds.has(id)) {
       assert.equal(sample.source, 'openocd:aarch64 timer', 'Use the independent checked Timer adapter');
       assert.equal(sample.view, 'physical_core');
-      const evidence = sample.provenance?.access?.timer;
-      for (const field of ['midr','dscr','dspsr','dlr']) {
-        assert.equal(evidence?.[field]?.bits,32,`Missing physical Timer ${field}`);
-        raw(evidence[field].hex,32);
-      }
-      assert.equal(evidence.midr.hex,spec.expected_midr);
-      assert.equal((raw(evidence.dscr.hex,32)>>8n)&3n,2n,'Dedicated baseline requires current Debug EL2 evidence');
+      const evidence = reader.receipt(sample,current,'timer');
       assert.equal(raw(evidence.dspsr.hex,32)&31n,26n,'Dedicated firmware baseline stopped in Hyp');
       assert.equal(evidence.read_method,bits===64?'mrrc64':'mrc32');
       const access=sample.provenance.access;
@@ -74,7 +70,10 @@ const read = async (ids, bits) => {
   }));
 };
 const halted = async () => { const s=await session.command('status'); assert.equal(s.state,'STOPPED'); assert.equal(s.frame.level,0); assert.equal(s.frame.function,spec.frame_function); };
-const select = async core => { if (core !== 'default' || spec.peer_core) await session.command('select_core',{name:core}); await halted(); };
+const select = async core => {
+  if (core !== 'default' || spec.peer_core) await session.command('select_core',{name:core});
+  await halted(); reader.listing(await session.command('registers_list'),core);
+};
 // This fixture captures normal-execution Hyp-only firmware baselines. It is
 // not a generic Debug-state permission decision for EL0/EL1 or EDSCR.HDD.
 const hyp = async () => assert.equal(raw((await read(['cpsr'],32)).cpsr,32)&31n,26n, 'Dedicated firmware baseline requires Hyp; no mode change performed');
@@ -97,8 +96,7 @@ const firmware = async symbol => {
     })) return;
     if (!await suite.test(phases[1],'Observe actual R52 identity on this core',async()=>{
       const probe=await session.command('registers_probe',{context});
-      assert.equal(probe.probe.identity.model,'Cortex-R52');
-      assert.equal(probe.probe.samples.find(s=>s.id==='midr').value.hex,spec.expected_midr);
+      reader.probe(probe.probe,context);
       return probe;
     })) return;
     if (!await suite.test(phases[2],'Independently validate complete 64-bit stable values and high words',async()=>{
@@ -139,5 +137,9 @@ const firmware = async symbol => {
       assert.equal(hash(project),projectHash);return {controls_unchanged:true,peer_unchanged:!!peerBefore};
     });
   } catch(error) { await suite.test('REG-H05-DRIVER','Driver failure',async()=>{throw error;}); }
-  finally { if(session) await suite.test('REG-H05-CLEANUP','Close the owned debugger session',()=>session.close()); assert.equal(hash(project),projectHash); suite.finish(); }
+  finally {
+    if(session) await suite.test('REG-H05-CLEANUP','Close the owned debugger session',()=>session.close());
+    for(const id of phases)if(!suite.results.some(r=>r.id===id))suite.skip(id,'Timer fixture','Earlier precondition failed');
+    assert.equal(hash(project),projectHash); suite.finish();
+  }
 })();

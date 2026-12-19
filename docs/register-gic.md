@@ -1,5 +1,7 @@
 # R52 GIC 能力与只读访问自检
 
+当 GDB 未提供 ID_PFR1 时，已配置的 `aarch64 r52_read` 可按固定编码读取 `id_pfr1`。ICC_CTLR 和 ICH_VTR 的原生事务还会独立复核 ID_PFR1。只有通过当前目标、完整 MIDR、权限和回执检查后才发布能力。芯片目录的显式禁读、读副作用、额外条件和已知缺失仍会阻止探测。
+
 当前补充：[R52 EDSCR 修正](register-r52-debug-state.md) 使用 HDD[15] 并接受 RES1[16]；本文后续构建证据属于旧补丁，新候选仍待构建验证。
 
 2026-10-06，源码基线 0.9.3，开发分支 `codex/register-debugging`。本批覆盖 REG-408 的软件要求与 REG-405 的系统寄存器子集。按本任务要求不执行上板；十项环境 case 与可执行驱动已准备，均不能计为物理验证。完整 Debug、GIC Distributor/Redistributor MMIO、低 EL ICV 和 R52+ 实际身份仍未完成。
@@ -33,7 +35,7 @@ gic_command = "aarch64 gic"
 
 默认空值保持原路径；这段是开发功能示例，不代表当前正式 v0.9.3 安装的 OpenOCD 已具备协议。配置必须结合现有工程的每核 targets 和 Tcl 服务。读取按原始 CP15 编码与 32 位宽精确路由，不以客户自定义名称截获其他编码。选择专用通道后，无论协议、身份、权限还是传输失败，都不回退 GDB 或普通 MRC/MRRC。
 
-独立握手为 `debugtui-armv8-gic-1 external-identity current-el fresh-capacity physical-icc hyp-ich no-ack no-enable stop-on-fault`。每项请求从当前物理 target 的外部 AP 读取 MIDR/EDSCR，确认 Arm/D13/AArch32、当前 Debug EL2、指令完成、无故障且 HDD 不禁止；低 EL 保留 Unknown，在任何 GIC opcode 前拒绝；已知 EL2 HDD 禁止为 AccessRestricted。
+独立握手为 `debugtui-armv8-gic-1 external-identity current-el fresh-capacity physical-icc hyp-ich no-ack no-enable stop-on-fault`。每项请求从当前物理 target 的外部 AP 读取 MIDR/EDSCR，确认 Arm D13 或 D16、AArch32、当前 Debug EL2、指令完成、无故障且 HDD 不禁止；低 EL 保留 Unknown，在任何 GIC opcode 前拒绝；已知 EL2 HDD 禁止为 AccessRestricted。
 
 十项前后证明是 DSPSR、DLR、ID_PFR1、ICC_HSRE、ICC_SRE、ICC_CTLR、ICH_VTR、HCR、ICH_HCR、HSTR。逐步确认使能/实现再访问后续控制；R52 的 ID_PFR1.GIC 在 [31:28]，HSRE=`0xf`、SRE=`0x7`、CTL 除低两位为 `0x400`、VTR=`0x90180003`。在数据指令之前判定 AP 未实现或 IAR 有副作用。只读单个 MRC32，保存/恢复/物理回读 R0，复核控制、状态、身份与 PC；控制/传输/scratch 不确定时停止、标 UNKNOWN 并隔离服务，不猜测回滚或重试。
 

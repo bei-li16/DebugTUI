@@ -35,6 +35,140 @@ fn writes(f: &Fixture) -> Vec<Value> {
 }
 
 #[test]
+fn r52_plus_physical_pair_is_readable_but_cannot_authorize_preview_or_apply() {
+    let f = configured("");
+    let engine = session::spawn(f.project.clone());
+    ok(&engine, 1, "connect", json!({}));
+    let draft = preview(&engine, 2, "s0", "unsigned", "0").unwrap();
+    f.state.lock().unwrap()["fixture_model"] = json!("plus");
+    let result = ok(&engine, 4, "write_apply", json!({"draft": draft["draft"]}));
+    assert_eq!(result["outcome"], "not_sent");
+    assert!(result["error"].as_str().unwrap().contains("D13"));
+    assert!(
+        preview(&engine, 5, "s0", "unsigned", "0")
+            .unwrap_err()
+            .contains("D13")
+    );
+    assert!(writes(&f).is_empty());
+    ok(&engine, 7, "quit", json!({}));
+}
+
+#[test]
+fn vfp_identity_change_in_an_ordinary_read_expires_pending_writes() {
+    let f = configured("");
+    let engine = session::spawn(f.project.clone());
+    ok(&engine, 1, "connect", json!({}));
+    probe(&engine, 2);
+    let draft = preview(&engine, 4, "s0", "unsigned", "0").unwrap();
+    f.state.lock().unwrap()["fixture_model"] = json!("plus");
+    let read = ok(
+        &engine,
+        6,
+        "registers_read",
+        json!({"ids":["d0"],"manual":true}),
+    );
+    assert_eq!(read["samples"][0]["reason"], "reader_unsupported");
+    f.state.lock().unwrap()["fixture_model"] = Value::Null;
+    let result = ok(&engine, 7, "write_apply", json!({"draft":draft["draft"]}));
+    assert_eq!(result["code"], "draft_expired");
+    assert_eq!(result["outcome"], "not_sent");
+    assert!(writes(&f).is_empty());
+    ok(&engine, 8, "quit", json!({}));
+}
+
+#[test]
+fn vfp_identity_change_inside_the_writer_refuses_before_mutating_either_lane() {
+    for fault in ["vfp_switch_part", "vfp_switch_revision"] {
+        let f = configured("");
+        let engine = session::spawn(f.project.clone());
+        ok(&engine, 1, "connect", json!({}));
+        let draft = preview(&engine, 2, "q0", "unsigned", "0").unwrap();
+        f.state.lock().unwrap()["fault"] = json!(fault);
+        let result = ok(&engine, 4, "write_apply", json!({"draft":draft["draft"]}));
+        assert_eq!(result["outcome"], "not_sent", "{result}");
+        assert_eq!(result["error"], "midr-changed");
+        let requests = writes(&f);
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0][4], "0x411fd134");
+        let cpu = f.state.lock().unwrap()["targets"]["cpu0"].clone();
+        assert_eq!(cpu["physical_vfp_writes"].as_u64().unwrap_or_default(), 0);
+        assert!(cpu["vfp_pairs"]["0"].is_null());
+        ok(&engine, 5, "quit", json!({}));
+    }
+}
+
+#[test]
+fn vfp_identity_conflict_after_first_probe_cannot_reactivate_an_earlier_draft() {
+    let mut f = configured("");
+    let mut values: Value =
+        serde_json::from_str(&f.project.gdb.env["DEBUGTUI_TEST_REGISTER_VALUES"]).unwrap();
+    values["midr"] = json!("0x410fd161");
+    f.project
+        .gdb
+        .env
+        .insert("DEBUGTUI_TEST_REGISTER_VALUES".into(), values.to_string());
+    let e = session::spawn(f.project.clone());
+    ok(&e, 1, "connect", json!({}));
+    let draft = preview(&e, 2, "s0", "unsigned", "0").unwrap();
+    f.state.lock().unwrap()["fixture_model"] = json!("plus");
+    let context = ok(&e, 4, "registers_list", json!({}))["context"].clone();
+    let error = request(&e, 5, "registers_probe", json!({"context":context})).unwrap_err();
+    assert!(error.contains("MIDR changed"), "{error}");
+    probe(&e, 40);
+    f.state.lock().unwrap()["fixture_model"] = Value::Null;
+    let read = ok(&e, 6, "registers_read", json!({"ids":["q0"],"manual":true}));
+    assert_eq!(read["samples"][0]["reason"], "reader_unsupported");
+    let result = ok(&e, 7, "write_apply", json!({"draft":draft["draft"]}));
+    assert_eq!(result["code"], "draft_expired");
+    assert!(writes(&f).is_empty());
+    ok(&e, 8, "quit", json!({}));
+}
+
+#[test]
+fn vfp_identity_must_match_preview_before_and_after_sending() {
+    for (fault, outcome, count) in [
+        ("vfp_d13_revision", "not_sent", 0),
+        ("vfp_write_d13_revision", "unknown", 1),
+    ] {
+        let f = configured("");
+        let engine = session::spawn(f.project.clone());
+        ok(&engine, 1, "connect", json!({}));
+        let draft = preview(&engine, 2, "s0", "unsigned", "0").unwrap();
+        f.state.lock().unwrap()["fault"] = json!(fault);
+        let result = ok(&engine, 4, "write_apply", json!({"draft":draft["draft"]}));
+        assert_eq!(result["outcome"], outcome, "{result}");
+        assert!(result["error"].as_str().unwrap().contains("MIDR"));
+        assert_eq!(writes(&f).len(), count);
+        let status = ok(&engine, 5, "status", json!({}));
+        assert_eq!(status["state"] == "FAULT", count == 1);
+        ok(&engine, 6, "quit", json!({}));
+    }
+}
+
+#[test]
+fn a_d13_pair_reply_cannot_override_a_current_r52_plus_probe() {
+    let mut f = configured("");
+    let mut values: Value =
+        serde_json::from_str(&f.project.gdb.env["DEBUGTUI_TEST_REGISTER_VALUES"]).unwrap();
+    values["midr"] = json!("0x410fd161");
+    values["pmcr"] = json!("0x41162000");
+    f.project
+        .gdb
+        .env
+        .insert("DEBUGTUI_TEST_REGISTER_VALUES".into(), values.to_string());
+    let engine = session::spawn(f.project.clone());
+    ok(&engine, 1, "connect", json!({}));
+    f.state.lock().unwrap()["fixture_model"] = json!("plus");
+    probe(&engine, 2);
+    f.state.lock().unwrap()["fixture_model"] = Value::Null;
+    let error = preview(&engine, 4, "s0", "unsigned", "0").unwrap_err();
+    assert!(error.contains("MIDR mismatch"), "{error}");
+    assert!(ok(&engine, 6, "status", json!({}))["register_probe"].is_null());
+    assert!(writes(&f).is_empty());
+    ok(&engine, 7, "quit", json!({}));
+}
+
+#[test]
 fn vfp_permission_or_actual_frame_changes_stop_before_any_data_write() {
     for initially_off in [true, false] {
         let mut f = configured("");

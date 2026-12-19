@@ -4,11 +4,16 @@
 const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict');
 const {spawnSync} = require('node:child_process');
 const {root, outputDirectory, parseOptions, Cases, hash} = require('./test-support/session.cjs');
-const options = parseOptions(process.argv.slice(2), ['--binary']);
-const binary = path.resolve(options.binary || path.join(root, 'target/debug/debugtui.exe'));
+const options = parseOptions(process.argv.slice(2), ['--binary'], ['--guards-only']);
+const guardsOnly = options['guards-only'];
+assert(!(guardsOnly && options.binary), 'Use --guards-only without an EXE');
+// The tiny skip reports are the evidence. Do not start the Windows cleanup helper here.
+if (guardsOnly) process.env.DEBUGTUI_KEEP_TEST_PAYLOADS = '1';
+const binary = guardsOnly ? null : path.resolve(options.binary || path.join(root, 'target/debug/debugtui.exe'));
 const out = outputDirectory('register-readonly-readiness');
-const suite = new Cases(out, {layer: 'actual EXE offline templates and guarded default deferred drivers',
-  board_tests_executed: false, binary, binary_sha256: hash(binary)});
+const suite = new Cases(out, {layer: guardsOnly ? 'offline fixture checks and guarded defaults only' :
+  'actual EXE offline templates and guarded default deferred drivers', board_tests_executed: false,
+  board_support_verified: false, binary, binary_sha256: binary && hash(binary)});
 
 function template(name, cores) {
   const directory = path.join(out, name), config = path.join(directory, 'config');
@@ -48,26 +53,50 @@ function row(matrix, id) {
   const entry = matrix.rows.find(row => row.id === id); assert(entry, `Missing ${id}`); return entry;
 }
 
-const drivers = [
-  ['test-m-profile-modules-hardware.cjs', 5], ['test-m-profile-mpu-hardware.cjs', 3],
-  ['test-m7-cache-hardware.cjs', 4], ['test-m-profile-multicore-hardware.cjs', 4],
-  ['test-register-running-hardware.cjs', 4], ['test-register-r52-core-hardware.cjs', 4],
-  ['test-mpu-regions-hardware.cjs', 4], ['test-register-selectors-hardware.cjs', 4],
-];
-// A default driver may write reports, but may not launch anything or open sockets.
-// The guard is generated outside the repository and loaded before each driver.
-const guard = path.join(out, 'deny-target-io.cjs');
-fs.writeFileSync(guard, `const fs=require('node:fs');
-function deny(api){return function(){fs.appendFileSync(process.env.DEBUGTUI_READINESS_IO_LOG,api+'\\n');throw Error('Default hardware driver attempted '+api);};}
-const child=require('node:child_process');
-for(const name of ['spawn','spawnSync','exec','execSync','execFile','execFileSync','fork'])child[name]=deny('child_process.'+name);
-const net=require('node:net');net.Socket.prototype.connect=deny('net.Socket.connect');
-for(const name of ['connect','createConnection'])net[name]=deny('net.'+name);
-`);
+// Only drivers with an audited zero-argument contract belong here.
+const drivers = {
+  'bus-provenance': 3, 'f429-optional': 1, 'm-profile-modules': 5, 'm-profile-mpu': 3,
+  'm-profile-multicore': 4, 'm7-cache': 4, 'memory-write': 4, 'mpu-regions': 4,
+  'register-banked': 4, 'register-capabilities': 4, 'register-gic': 5, 'register-matrix': 4,
+  'register-mmio': 5, 'register-mmio-probe': 5, 'register-modules-stm32': 1, 'register-pmu': 5,
+  'register-r52-core': 4, 'register-running': 4, 'register-selectors': 4, 'register-state-stm32': 1,
+  'register-stm': 5, 'register-timer': 5, 'register-vfp': 4, 'register-vfp-write': 4,
+  'register-write': 4, 'variable-bitfield': 4, 'variable-write': 4, 'tha-bundled': 38,
+};
+const fixtures = path.join(root, 'tests', 'fixtures');
+const guard = path.join(fixtures, 'deny-target-io.cjs');
+function guardedDefault(name, count) {
+  const directory = path.join(out, name); fs.mkdirSync(directory);
+  const ioLog = path.join(directory, 'target-io.log');
+  const source = path.join(root, 'scripts', name);
+  const permissions = process.allowedNodeEnvironmentFlags.has('--permission') ? ['--permission',
+    `--allow-fs-read=${__dirname}`, `--allow-fs-read=${fixtures}`, `--allow-fs-read=${directory}`,
+    `--allow-fs-write=${directory}`] : [];
+  const result = spawnSync(process.execPath, [...permissions, '--require', guard, source], {
+    encoding: 'utf8', windowsHide: true, timeout: 15000, maxBuffer: 1024 * 1024,
+    env: {SystemRoot: process.env.SystemRoot, DEBUGTUI_TEST_ARTIFACT_ROOT: directory,
+      DEBUGTUI_READINESS_IO_LOG: ioLog, DEBUGTUI_KEEP_TEST_PAYLOADS: '1'},
+  });
+  fs.writeFileSync(path.join(directory, 'stdout.log'), result.stdout || '');
+  fs.writeFileSync(path.join(directory, 'stderr.log'), result.stderr || '');
+  assert.ifError(result.error); assert.equal(result.status, 0, result.stderr);
+  assert.equal(fs.readFileSync(ioLog, 'utf8'), 'armed\n', 'guard missing or attempted process/network I/O');
+  const reports = fs.readdirSync(directory, {withFileTypes: true}).filter(e => e.isDirectory())
+    .map(e => path.join(directory, e.name, 'report.json')).filter(file => fs.existsSync(file));
+  assert.equal(reports.length, 1);
+  const report = JSON.parse(fs.readFileSync(reports[0], 'utf8'));
+  assert.equal(report.board_tests_executed, false); assert.equal(report.passed, false);
+  assert.equal(report.board_support_verified ?? false, false);
+  assert.deepEqual(report.counts, {passed: 0, failed: 0, skipped: count});
+  assert.equal(report.cases.length, count);
+  assert.equal(new Set(report.cases.map(item => item.id)).size, count);
+  assert(report.cases.every(item => item.id && item.status === 'skipped' && item.reason?.trim()));
+  return {source, sha256: hash(source), report: reports[0], counts: report.counts, target_io_attempts: 0};
+}
 
 (async () => {
   try {
-    await suite.test('READONLY-TEMPLATE-M', 'Actual EXE keeps M7/M4 catalogue, PPB route and owner distinct', async () => {
+    if (!guardsOnly) await suite.test('READONLY-TEMPLATE-M', 'Actual EXE keeps M7/M4 catalogue, PPB route and owner distinct', async () => {
       const result = template('registers-readonly-multicore', ['m7', 'm4']);
       for (const [i, matrix] of result.matrices.entries()) {
         const core = i ? 'm4' : 'm7', cpuid = row(matrix, 'scb.cpuid');
@@ -81,7 +110,7 @@ for(const name of ['connect','createConnection'])net[name]=deny('net.'+name);
       return {source: result.source, sha256: result.sha256, directory: result.directory,
         routes: result.matrices.map(matrix => row(matrix, 'scb.cpuid'))};
     });
-    await suite.test('READONLY-TEMPLATE-R52', 'Actual EXE inherits native R52 readers and distinct physical targets', async () => {
+    if (!guardsOnly) await suite.test('READONLY-TEMPLATE-R52', 'Actual EXE inherits native R52 readers and distinct physical targets', async () => {
       const result = template('registers-readonly-r52', ['core0', 'core1']);
       for (const [i, matrix] of result.matrices.entries()) {
         assert.equal(result.lists[i].catalogue.cpu, 'cortex-r52');
@@ -99,29 +128,20 @@ for(const name of ['connect','createConnection'])net[name]=deny('net.'+name);
       return {source: result.source, sha256: result.sha256, directory: result.directory,
         routes: result.matrices.map(matrix => row(matrix, 'midr'))};
     });
-    for (const [name, count] of drivers) {
-      await suite.test(`READONLY-DEFERRED-${name}`, 'Default driver reports SKIPPED with guarded zero target I/O', async () => {
-        const directory = path.join(out, name); fs.mkdirSync(directory);
-        const ioLog = path.join(directory, 'target-io.log'); fs.writeFileSync(ioLog, '');
-        const source = path.join(root, 'scripts', name);
-        const result = spawnSync(process.execPath, ['--require', guard, source], {
-          encoding: 'utf8', windowsHide: true, timeout: 15000, maxBuffer: 1024 * 1024,
-          env: {...process.env, DEBUGTUI_TEST_ARTIFACT_ROOT: directory, DEBUGTUI_READINESS_IO_LOG: ioLog},
-        });
-        fs.writeFileSync(path.join(directory, 'stdout.log'), result.stdout || '');
-        fs.writeFileSync(path.join(directory, 'stderr.log'), result.stderr || '');
-        assert.ifError(result.error); assert.equal(result.status, 0, result.stderr);
-        assert.equal(fs.readFileSync(ioLog, 'utf8'), '', 'no child process or TCP connection attempted');
-        const reports = fs.readdirSync(directory, {withFileTypes: true}).filter(e => e.isDirectory())
-          .map(e => path.join(directory, e.name, 'report.json')).filter(file => fs.existsSync(file));
-        assert.equal(reports.length, 1);
-        const report = JSON.parse(fs.readFileSync(reports[0], 'utf8'));
-        assert.equal(report.board_tests_executed, false); assert.equal(report.passed, false);
-        assert.deepEqual(report.counts, {passed: 0, failed: 0, skipped: count});
-        assert(report.cases.every(item => item.status === 'skipped' && item.reason));
-        return {source, sha256: hash(source), report: reports[0], counts: report.counts, target_io_attempts: 0};
+    await require('../tests/fixtures/r52-reader-baseline.test.cjs')(suite);
+    const skipped = {};
+    for (const [driver, count] of Object.entries(drivers)) {
+      const name = `test-${driver}-hardware.cjs`;
+      await suite.test(`READONLY-DEFERRED-${name}`, `Guard default invocation and verify ${count} SKIPPED cases`, () => {
+        const evidence = guardedDefault(name, count);
+        skipped[driver] = evidence.counts.skipped;
+        return evidence;
       });
     }
+    // The suite counts software assertions only. Board counts come from validated child reports.
+    suite.metadata.deferred = {drivers_checked: Object.keys(skipped).length, drivers_expected: Object.keys(drivers).length,
+      skipped_by_driver: skipped, skipped: Object.values(skipped).reduce((sum, n) => sum + n, 0)};
+    console.log('DEFERRED ' + JSON.stringify(suite.metadata.deferred));
   } catch (error) {
     await suite.test('READONLY-READINESS-SETUP', 'Finish software readiness checks', async () => {throw error;});
   } finally {

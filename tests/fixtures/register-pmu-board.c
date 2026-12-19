@@ -23,13 +23,15 @@ void debugtui_pmu_capture(volatile struct debugtui_pmu_snapshot *snapshot)
     snapshot->midr = READ32(0,0,0);
     snapshot->id_dfr0 = READ32(0,1,2);
     snapshot->error = 2;
-    if ((snapshot->midr & 0xff0ffff0) != 0x410fd130 ||
+    const uint32_t family = snapshot->midr & UINT32_C(0xff0ffff0);
+    if ((family != UINT32_C(0x410fd130) && family != UINT32_C(0x410fd160)) ||
         ((snapshot->id_dfr0 >> 24) & 15) != 3) return;
+    const uint32_t pmcr_id = family == UINT32_C(0x410fd160) ? UINT32_C(0x41162000) : UINT32_C(0x41132000);
     snapshot->raw[0] = READ32(9,12,0);
     snapshot->hdcr = READH32(1,1,1);
     snapshot->raw[4] = READ32(9,12,5);
     snapshot->error = 3;
-    if ((snapshot->raw[0] & 0xffffff80) != 0x41132000 ||
+    if ((snapshot->raw[0] & UINT32_C(0xffffff80)) != pmcr_id ||
         (snapshot->raw[0] & 1) || (snapshot->hdcr & 128) || snapshot->raw[4] >= 4) return;
     snapshot->raw[1] = READ32(9,12,1); snapshot->raw[2] = READ32(9,12,2);
     snapshot->raw[3] = READ32(9,12,3);

@@ -1,4 +1,5 @@
 {
+  "software_example": true,
   "frame_function": "debug_capability_fixture",
   "stable_registers": ["cpsr", "cpacr", "pmcr"],
   "expected_raw": {"midr": "0x411fd134"},

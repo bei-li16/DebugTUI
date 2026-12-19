@@ -24,11 +24,17 @@ void debugtui_mmio_capture(volatile struct debugtui_mmio_snapshot *snapshot,
     if ((snapshot->cpsr & 31) != 26) return;
     __asm__ volatile("mrc p15,0,%0,c0,c0,0" : "=r"(snapshot->midr));
     snapshot->error=2;
-    if ((snapshot->midr & UINT32_C(0xff0ffff0)) != UINT32_C(0x410fd130)) return;
+    /* Only R52+ r0p1 has a reviewed GICD/GICR IIDR pair. */
+    const uint32_t plus = snapshot->midr == UINT32_C(0x410fd161);
+    if (!plus && (snapshot->midr & UINT32_C(0xff0ffff0)) != UINT32_C(0x410fd130)) return;
     SAVE(14,debug,0xd00);
     if (snapshot->raw[14] != snapshot->midr) return;
-    SAVE(0,gicd,0);SAVE(1,gicd,4);SAVE(2,gicd,8);
-    SAVE(3,gicr,0);SAVE(4,gicr,4);PAIR(5,gicr,8);
+    SAVE(2,gicd,8);
+    if (plus && snapshot->raw[2] != UINT32_C(0x0500143b)) return;
+    SAVE(4,gicr,4);
+    if (plus && snapshot->raw[4] != UINT32_C(0x0500143b)) return;
+    SAVE(0,gicd,0);SAVE(1,gicd,4);
+    SAVE(3,gicr,0);PAIR(5,gicr,8);
     SAVE(6,gicr,0x14);SAVE(7,gicr,0x10080);SAVE(8,gicr,0x10100);
     SAVE(9,gicr,0x10180);SAVE(10,gicr,0x10c00);SAVE(11,gicr,0x10c04);
     SAVE(12,gicr,0x10400);

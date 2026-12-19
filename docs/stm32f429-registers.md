@@ -2,6 +2,20 @@
 
 DebugTUI 从 1.1.5 起通过 npm 和完整 ZIP 提供 `profiles/registers/stm32f429.toml`。它与仓库 `reference/stm32f429-system-registers.toml` 字节一致，继承同目录的 `cortex-m4.toml` 和 `armv7m-common.toml`，展开后包含 **617 项寄存器定义、1466 项普通/读取位域和 32 项写入载荷位域**。计数包含别名和架构容量位置，不等于芯片上独立实现的寄存器数量。
 
+## 可选：为 D0–D15 开放原始 64 位写入
+
+**Automatic 默认不变**，仍只有 16 个通用核心寄存器可写。需要单独启用时，在含生成器的源码或完整包根目录运行以下命令。目标须为工程内已存在的目录。
+
+```powershell
+node .\profiles\registers\generate-stm32f429-d-writes.cjs .\registers
+```
+
+生成器校验随附的 F429、Cortex-M4 和 ARMv7-M 三份模板，生成独立文件 `registers/stm32f429-d-writes.toml`。加载时不再查找同目录的父文件，只有 D0–D15 新增写入权限。重复生成会返回 `EEXIST`，保留已有文件和工程配置。在 Setup → Register catalogue 显式选择生成的文件，恢复 **Automatic** 即停用。已发布的 v1.4.0 安装包不含此生成器。
+
+预览前须在当前暂停核心的物理 frame 0 取得有效的 M4 CPUID 和 MVFR0，并由 GDB 提供唯一的目标 D 寄存器名。应用草稿时会复核当前观测。即使仍在同一次暂停中，若最新观测已无法确认硬件条件，也会返回 `not_sent`。预览、发送前和回读前后均核对 GDB 实际选中的线程与 frame 0。发送前选帧或线程发生变化会阻止写入，GDB 已接受写入后若回读上下文发生变化，结果为 `accepted`。
+
+写一个 D 会同时替换两个 S 半字，结果使三个视图失效，须重新读取。S 别名、FPSCR 及 FPU 控制项不提供独立写入。`verified` 仅指 GDB 视图回读匹配，**不是**物理存储的独立验证。本轮未在实板执行。
+
 ## 在现有工程启用
 
 目录现提供只读 ETM/TPIU discovery：先核对 M4 CPUID 及 ROM 表项 PRESENT/FORMAT/offset，再读取受 TRCENA 保护的 CID/PID/DEVTYPE。TPIU 需要匹配 Arm part 0x9A1 及 M4 DEVID；ETM 需要匹配 part 0x925，并进一步核对 ETMv3.5 IDR、CCR、CCER 和 PDSR 的供电证据。Host 不包含 F429 地址或芯片识别分支。判据来自 Arm 100166_0001、DDI0440C 和 RM0090，并保存在此芯片 TOML 的 discovery 规则中。

@@ -14,7 +14,9 @@ void debugtui_gic_capture(volatile struct debugtui_gic_snapshot *snapshot)
     __asm__ volatile("mrs %0,cpsr" : "=r"(snapshot->cpsr));
     if ((snapshot->cpsr & 31) != 26) return;
     snapshot->midr=READ(0,0,0,0);snapshot->id_pfr1=READ(0,0,1,1);snapshot->error=2;
-    if ((snapshot->midr & 0xff0ffff0) != 0x410fd130 || (snapshot->id_pfr1 >> 28) != 1) return;
+    const uint32_t family = snapshot->midr & UINT32_C(0xff0ffff0);
+    if ((family != UINT32_C(0x410fd130) && family != UINT32_C(0x410fd160)) ||
+        (snapshot->id_pfr1 >> 28) != 1) return;
     snapshot->raw[2]=READ(4,12,9,5);snapshot->error=3;
     if (snapshot->raw[2] != 15) return;
     snapshot->raw[1]=READ(0,12,12,5);

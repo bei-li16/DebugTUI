@@ -58,7 +58,7 @@ class Fixture(socketserver.ThreadingTCPServer):
                 return f'{proof} mvfr0 0x10110222 mvfr1 0x12111111 fpexc 0x40000700 value 0x{raw:032x}'
             if body == 'aarch64 vfp fpscr':
                 return f'{proof} mvfr0 0x10110222 mvfr1 0x12111111 fpexc 0x40000700 value 0xa000009f'
-            found = re.fullmatch(r'aarch64 vfp_write ([sdq]\d+) (0x[0-9a-fA-F]+)', body)
+            found = re.fullmatch(r'aarch64 vfp_write ([sdq]\d+) (0x[0-9a-fA-F]+) 0x411fd134', body)
             assert found, 'Unexpected command: ' + body
             assert target == 'board.cpu0', 'No write to peer permitted'
             name, raw = found.groups()

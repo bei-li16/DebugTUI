@@ -21,6 +21,11 @@ assert(/^[A-Za-z_]\w*$/.test(spec.reference),'Use a core-private unsigned-int fi
 assert(['r0','r1','pc','cpsr','hcptr'].every(id=>spec.stable_registers?.includes(id)),'Guard both scratch registers, PC, CPSR and HCPTR');
 const controls=['fpsid','mvfr0','mvfr1','mvfr2','fpexc','fpscr'];
 const exact=(text,bits=32)=>{assert(new RegExp(`^0x[0-9a-f]{${bits/4}}$`,'i').test(text),`Exact ${bits}-bit raw required: ${text}`);return BigInt(text);};
+const baseline=require('../tests/fixtures/r52-reader-baseline.cjs').readerBaseline(spec,options.core,'vfp');
+if(baseline.plus && spec.expected_trapped){
+  for(const id of phases)suite.skip(id,'D16 trapped VFP','Requires a controlled trap fixture and independent HCPTR route');
+  suite.metadata.board_tests_executed=false;suite.finish();process.exit(0);
+}
 const projectHash=hash(project);
 Object.assign(suite.metadata,{binary,binary_sha256:hash(binary),project,project_sha256:projectHash,
   case_file:caseFile,case_sha256:hash(caseFile),evidence_source:spec.evidence_source,
@@ -28,14 +33,23 @@ Object.assign(suite.metadata,{binary,binary_sha256:hash(binary),project,project_
 let session,context,before,peerBefore,trapped,enabled,count,neon,reference;
 const stable=async()=>{
   const ctx=(await session.command('registers_list')).context;
-  const read=await session.command('registers_read',{context:ctx,ids:spec.stable_registers,manual:true});
-  return Object.fromEntries(spec.stable_registers.map(id=>{const sample=read.samples.find(s=>s.id===id);
-    assert.equal(sample?.state,'valid',`${id}: ${sample?.detail}`);assert.equal(sample.owner,`core:${ctx.core}`);exact(sample.value.hex);return [id,sample.value.hex];}));
+  // The bounded D16 core reader has no HCPTR operation. Use the physical
+  // VFP receipt and still compare it with the independent firmware word.
+  const ids=spec.stable_registers.map(id=>baseline.plus&&id==='hcptr'?'fpsid':id);
+  const read=await session.command('registers_read',{context:ctx,ids,manual:true});
+  return Object.fromEntries(spec.stable_registers.map((id,i)=>{
+    const sample=read.samples.find(s=>s.id===ids[i]);
+    assert.equal(sample?.state,'valid',`${id}: ${sample?.detail}`);assert.equal(sample.owner,`core:${ctx.core}`);
+    assert.deepEqual(sample.context,ctx);
+    const value=ids[i]!==id?baseline.receipt(sample,ctx,'vfp').hcptr:sample.value;
+    assert.equal(value.bits,32);exact(value.hex);return [id,value.hex];
+  }));
 };
 const select=async core=>{
   if(core!=='default'||spec.peer_core)await session.command('select_core',{name:core});
   const status=await session.command('status');assert.equal(status.state,'STOPPED');
   assert.equal(status.frame.level,0);assert.equal(status.frame.function,spec.frame_function);
+  baseline.listing(await session.command('registers_list'),core);
 };
 const word=async index=>{
   const result=await session.command('evaluate',{expression:`((unsigned int *)&${spec.reference})[${index}]`});
@@ -47,17 +61,17 @@ const word=async index=>{
     session=new Session(binary,project,out);await session.command('connect');
     if(spec.control_scope){assert(['core','all'].includes(spec.control_scope));await session.command('control_scope',{scope:spec.control_scope});}
     if(!await suite.test(phases[0],'Capture physical owner, independent ready hook and peer controls',async()=>{
-      if(spec.peer_core){assert.notEqual(spec.peer_core,options.core);await select(spec.peer_core);peerBefore=await stable();}
-      await select(options.core);context=(await session.command('registers_list')).context;
-      assert.equal(context.core,options.core);before=await stable();assert.equal(Number(exact(before.cpsr)&31n),0x1a);
+      await select(options.core);
       const ready=await session.command('evaluate',{expression:`*(unsigned int *)&${spec.reference}_ready`});assert.equal(BigInt(ready.value),1n);
+      if(spec.peer_core){assert.notEqual(spec.peer_core,options.core);await select(spec.peer_core);peerBefore=await stable();await select(options.core);}
+      context=(await session.command('registers_list')).context;
+      assert.equal(context.core,options.core);before=await stable();assert.equal(Number(exact(before.cpsr)&31n),0x1a);
       assert.equal(await word(0),exact(before.hcptr));trapped=(exact(before.hcptr)&(1n<<10n))!==0n;
       assert.equal(trapped,!!spec.expected_trapped);return {context,before,peerBefore,trapped};
     }))return;
     if(!await suite.test(phases[1],'Compare MVFR/FPEXC raw controls and capability provenance with independent samples',async()=>{
       const probe=await session.command('registers_probe',{context});
-      assert.equal(probe.probe.identity.model,'Cortex-R52');
-      assert.equal(probe.probe.samples.find(s=>s.id==='midr').value.hex,spec.expected_midr);
+      baseline.probe(probe.probe,context);
       reference={};
       if(trapped){
         for(const id of controls.filter(id=>id!=='fpscr')){const sample=probe.probe.samples.find(s=>s.id===id);assert.equal(sample.reason,'access_restricted');assert.equal(sample.value,null);}
@@ -78,6 +92,7 @@ const word=async index=>{
       const d=[];if(!trapped&&enabled)for(let index=0;index<count;index++)d.push((await word(8+2*index))|((await word(9+2*index))<<32n));
       const ids=[...Array.from({length:32},(_,n)=>`d${n}`),...Array.from({length:32},(_,n)=>`s${n}`),...Array.from({length:16},(_,n)=>`q${n}`),...controls];
       const read=await session.command('registers_read',{context,ids,manual:true});
+      assert.deepEqual(read.samples.map(s=>s.id).sort(),[...ids].sort());
       for(const sample of read.samples){
         assert.equal(sample.owner,`core:${context.core}`);assert.deepEqual(sample.context,context);
         const id=sample.id,index=Number(id.slice(1)),data=/^[dsq]\d+$/.test(id);
@@ -85,11 +100,9 @@ const word=async index=>{
         const reason=trapped?'access_restricted':absent?'hardware_not_implemented':!enabled&&(data||id==='fpscr')?'feature_disabled':null;
         if(reason){assert.equal(sample.reason,reason,`${id}: ${sample.detail}`);assert.equal(sample.value,null);if(absent)assert.equal(sample.implementation,'no');continue;}
         assert.equal(sample.state,'valid',`${id}: ${sample.detail}`);
-        const current=sample.provenance?.access?.vfp;
-        for(const field of ['midr','dscr','dspsr','dlr','hcptr']){assert.equal(current?.[field]?.bits,32);exact(current[field].hex);}
-        assert.equal(current.midr.hex,spec.expected_midr);
-        const dscr=exact(current.dscr.hex);assert.equal(Number((dscr>>8n)&3n),spec.expected_debug_el);
-        assert((dscr&(1n<<24n))!==0n);assert.equal(dscr&BigInt(0x1c0010c0|(1<<16)),0n);
+        const current=baseline.receipt(sample,context,'vfp');
+        assert.equal(current.hcptr.bits,32);
+        if(!baseline.plus)assert.equal(exact(current.dscr.hex)&(1n<<16n),0n);
         assert.equal(exact(current.hcptr.hex),exact(before.hcptr));
         const expected=!data?reference[id]:id[0]==='d'?d[index]:id[0]==='s'?(d[Math.floor(index/2)]>>BigInt(32*(index%2)))&0xffffffffn:d[index*2]|(d[index*2+1]<<64n);
         assert.equal(exact(sample.value.hex,data?(id[0]==='d'?64:id[0]==='q'?128:32):32),expected,id);
@@ -108,7 +121,11 @@ const word=async index=>{
     }))return;
     await suite.test(phases[3],'Verify controls, peer, physical context and customer configuration unchanged',async()=>{
       await select(options.core);assert.deepEqual((await session.command('registers_list')).context,context);assert.deepEqual(await stable(),before);
-      if(!trapped){const read=await session.command('registers_read',{context,ids:['fpexc'],manual:true});assert.equal(exact(read.samples[0].value.hex),reference.fpexc);}
+      if(!trapped){
+        const read=await session.command('registers_read',{context,ids:['fpexc'],manual:true});
+        assert.equal(read.samples[0].id,'fpexc');baseline.receipt(read.samples[0],context,'vfp');
+        assert.equal(exact(read.samples[0].value.hex),reference.fpexc);
+      }
       if(spec.peer_core){await select(spec.peer_core);assert.deepEqual(await stable(),peerBefore);await select(options.core);}
       assert(!session.logs('mi>').some(log=>/-exec-|\b-data-write-|\b-var-assign/.test(log.text)));assert.equal(hash(project),projectHash);
       return {controls_unchanged:true,peer_unchanged:!!peerBefore,no_enable_or_mode_write:true};

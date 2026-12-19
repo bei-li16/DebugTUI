@@ -439,7 +439,7 @@ GDB writer 的依据为 [GDB 14 MI 实现](https://gnu.googlesource.com/binutils
 
 ### F-07/F-08/F-09 交付（2026-12-13，提交 c00fa92 / e9cdfc0）
 
-M4 浮点 writer（d0-d15/FPSCR 目录声明 + S 别名待硬件具名记录）、64 位 MMIO 双 32 位传输写入（BE/LE 模型对齐）、GDB 通道 MMIO writer（8/16/32 位，-data-write-memory-bytes 传输 + 同字节序回读验证）。全量回归 **917 通过 / 0 失败 / 3 既有 ignored**（F-00 基线 914 + 3 项新测试，零退化）；Clippy `-D warnings`、`cargo fmt --check`、`--demo` 快照哈希 `d5eae0c9…` 全部通过。硬件 case 维持 SKIPPED。
+勘误：F429 的 Automatic 不含浮点 writer；后续源码仅通过[可选生成器](stm32f429-registers.md)提供 D0–D15 的 GDB 写入，S 和 FPSCR 不开放独立写入。原轮次的其他范围：64 位 MMIO 双 32 位传输写入（BE/LE 模型对齐）、GDB 通道 MMIO writer（8/16/32 位，-data-write-memory-bytes 传输 + 同字节序回读验证）。全量回归 **917 通过 / 0 失败 / 3 既有 ignored**（F-00 基线 914 + 3 项新测试，零退化）；Clippy `-D warnings`、`cargo fmt --check`、`--demo` 快照哈希 `d5eae0c9…` 全部通过。硬件 case 维持 SKIPPED。
 
 ### F-16R 基准（2026-12-12，同文档基线轮次）
 

@@ -20,12 +20,16 @@ fn sample(id: &str, n: &str) -> Sample {
         context: context(),
         view: crate::registers::SampleView::PhysicalCore,
         owner_generation: None,
-        provenance: None,
+        provenance: crate::registers::r52_identity::test_provenance(&context(), id),
         last_value_provenance: None,
         eligibility: None,
         last_value_eligibility: None,
         timestamp_ms: 10,
-        source: "openocd:cp15".into(),
+        source: if crate::registers::capabilities::PROBE_IDS.contains(&id) {
+            format!("gdb:{id}")
+        } else {
+            "openocd:cp15".into()
+        },
     }
 }
 #[test]
@@ -120,6 +124,8 @@ fn mpu_regions_decode_only_matching_core_stop_and_mair_half_with_raw_errors_reta
         sample("prlar0", "0x2000ffc1"),
         sample("prbar1", "0xffffffff"),
         sample("prlar1", "0xffffffcf"),
+        sample("midr", "0x411fd134"),
+        sample("mpuir", "0x1000"),
     ];
     let view = View::from_samples(Bank::El1, 16, &context(), &samples).unwrap();
     assert_eq!(view.regions.len(), 16);
@@ -135,13 +141,19 @@ fn mpu_regions_decode_only_matching_core_stop_and_mair_half_with_raw_errors_reta
     );
     assert!(view.regions[1].attribute.is_none());
     assert!(view.regions[1].issues[0].contains("MAIR"));
-    for mutation in 0..5 {
+    for mutation in 0..11 {
         let mut changed = samples.clone();
         match mutation {
             0 => changed[2].context.generation += 1,
             1 => changed[2].context.session += 1,
             2 => changed[2].context.frame = 1,
             3 => changed[2].owner = Some("core:core1".into()),
+            4 => changed[2].view = crate::registers::SampleView::SelectedFrame,
+            5 => changed[2].provenance = changed[3].provenance.clone(),
+            6 => changed[2].provenance = None,
+            7 => changed[6].view = crate::registers::SampleView::SelectedFrame,
+            8 => changed[7].value = Some(RawValue::parse("0x1800", 32).unwrap()),
+            9 => changed[6].value = Some(RawValue::parse("0x410fd161", 32).unwrap()),
             _ => {
                 changed[2].state = State::Unavailable;
                 changed[2].detail = "access denied".into();
@@ -171,6 +183,8 @@ fn el2_control_permissions_and_enable_alias_do_not_borrow_el1_evidence() {
         sample("hprenr", "0"),
         sample("hprbar0", "0x20000002"),
         sample("hprlar0", "0x2000ffc1"),
+        sample("midr", "0x411fd134"),
+        sample("hmpuir", "0x10"),
     ];
     let view = View::from_samples(Bank::El2, 16, &context(), &samples).unwrap();
     assert_eq!(view.global_enabled, Some(false));

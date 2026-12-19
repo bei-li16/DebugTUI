@@ -19,7 +19,7 @@ Source 沿用 REG-102 的 `file:`、`user:`、`builtin:` 和原 GDB 列表语义
 - 已有当前 Probe 的 adapted 身份与目录不同：Setup F1 和 Registers status 显示对应核心的警告。只使用当前 STOPPED、session、stop generation、core、frame 全部相同的 Probe；打开详情不会提交 Probe 或任何读请求。
 - Setup 的目标设置已改动：原会话身份不用于新草稿。Chip、核心、endpoint、target、GDB、service、启动配置，以及寄存器 TCL endpoint／target／命令和 live-watch 路由参与目标比较；只改变 CPU／目录时可以继续核对原目标。运行、切核、复位／重连后的旧身份与其他核心身份均不能复用。没有当前核心证据时显示 Unknown，独立列出所有配置核心，不借 core.0 推断 core.2。
 
-现有实际 MIDR 解码只适配 Cortex-R52 D13。选择 cortex-r52+ 的目录不会令 R52 或未适配 MIDR 变成 R52+，不会令可选扩展变成已实现，也不会使能 reader/writer。R52+ 实际身份和专有差异仍按 REG-001／REG-008 及后续类别验收。
+当前软件根据实际 MIDR 区分 Cortex-R52（D13）和 R52+（D16）。选择 cortex-r52+ 的目录不会令 R52 或未适配 MIDR 变成 R52+，不会令可选扩展变成已实现，也不会使能 reader/writer。R52+ 实际身份和专有差异仍按 REG-001／REG-008 及后续类别验收。
 
 ## 软件证据
 

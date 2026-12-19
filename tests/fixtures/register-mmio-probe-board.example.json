@@ -1,6 +1,7 @@
 {
   "software_example": true,
   "mapping_verified": true,
+  "expected_midr": "0x411fd134",
   "frame_function": "debugtui_mmio_probe_fixture_stop",
   "evidence_source": "Replace this fictional example with independently verified per-core static firmware MMIO capture",
   "ready": "debugtui_mmio_probe_reference[0].ready",

@@ -1,7 +1,7 @@
 //! Saved/restored MPU and PMU reads on one physical target under service leases.
 use super::*;
 use crate::registers::{
-    Catalogue, Implementation, Reason, Sample, State,
+    Implementation, Reason, Sample, State,
     selector::{Kind, NativePlan, Plan, Request as SelectorRequest, decode_mpu},
 };
 
@@ -25,33 +25,34 @@ impl Engine {
             .filter(|p| p.context == request.context)
             .ok_or("Probe this physical R52 core at the current stop before using a selector")?
             .clone();
-        if probe
-            .identity
-            .as_ref()
-            .is_none_or(|i| i.model.as_deref() != Some("Cortex-R52"))
-        {
-            return Err("Actual Cortex-R52 identity is not adapted".into());
-        }
+        let family = probe
+            .r52_family()
+            .ok_or("Actual Cortex-R52 identity is not adapted")?;
+        let midr = probe.physical_midr().ok_or("Probe MIDR missing")?;
+        self.check_midr(midr.into())?;
         let native = self.project.registers.cp15_command == crate::registers::r52_core::COMMAND;
+        if !native && !family.audited_r52() {
+            return Err("Cortex-R52+ selectors require the native R52 MPU transaction".into());
+        }
         if native && request.kind == Kind::Pmu {
             return Err("Native selector only supports adapted R52 MPU banks and indices".into());
         }
-        let key = match request.kind {
-            Kind::MpuEl1 => "mpu.el1.regions",
-            Kind::MpuEl2 => "mpu.el2.regions",
-            Kind::Pmu => "pmu.counters",
-        };
-        let count = probe
-            .facts
-            .get(key)
-            .ok_or("Selector count has not been observed from this core")?
-            .value;
+        let count = match request.kind {
+            Kind::MpuEl1 => probe
+                .mpu_count(crate::registers::mpu::Bank::El1)
+                .map(u64::from),
+            Kind::MpuEl2 => probe
+                .mpu_count(crate::registers::mpu::Bank::El2)
+                .map(u64::from),
+            Kind::Pmu => probe.facts.get("pmu.counters").map(|f| f.value),
+        }
+        .ok_or("Selector count has not been observed from this core")?;
         let native_plan = if native {
             if self.project.registers.selector_command != crate::registers::selector::NATIVE_COMMAND
             {
                 return Err("Declare aarch64 r52_select for the native R52 MPU selector".into());
             }
-            Some(NativePlan::new(request.kind, request.index, count)?)
+            Some(NativePlan::new(request.kind, request.index, count, midr)?)
         } else {
             None
         };
@@ -77,10 +78,11 @@ impl Engine {
                     plan.count,
                     plan.selector,
                     plan.ids.clone(),
-                    plan.script_with_sync(
+                    plan.script_for_midr(
                         &self.project.registers.cp15_command,
                         &self.project.registers.selector_command,
                         &self.project.registers.isb_command,
+                        Some(midr),
                     )?,
                 )
             };
@@ -91,55 +93,40 @@ impl Engine {
             .get(&request.context.core)
             .ok_or("Declare this core's system-register target")?
             .clone();
-        let builtin = Catalogue::builtin("cortex-r52")?;
-        let (catalogue, catalogue_source) = if native {
-            self.register_catalogue
-                .as_ref()
-                .map_err(Clone::clone)?
-                .as_ref()
-                .ok_or("Select an R52 register catalogue")?
-                .clone()
-        } else {
-            (builtin.clone(), "builtin:cortex-r52".into())
+        let (catalogue, catalogue_source) = self
+            .register_catalogue
+            .as_ref()
+            .map_err(Clone::clone)?
+            .as_ref()
+            .ok_or("Select an R52 register catalogue")?
+            .clone();
+        let facts = self.effective_register_facts();
+        let count_id = match request.kind {
+            Kind::MpuEl1 => "mpuir",
+            Kind::MpuEl2 => "hmpuir",
+            Kind::Pmu => "pmcr",
         };
-        if native {
-            let facts = self.effective_register_facts();
-            let count_id = if request.kind == Kind::MpuEl2 {
-                "hmpuir"
-            } else {
-                "mpuir"
-            };
-            for id in ["midr", count_id, plan_selector, &plan_ids[0], &plan_ids[1]] {
-                let actual = catalogue
-                    .register(id)
-                    .ok_or_else(|| format!("Selector catalogue entry missing: {id}"))?;
-                let expected = builtin
-                    .register(id)
-                    .ok_or("Built-in MPU selector definition missing")?;
-                if actual.reader != expected.reader
-                    || actual.bits != 32
-                    || actual.scope != crate::registers::Scope::Core
-                    || actual.read_side_effect
-                    || !actual.access.readable()
-                {
-                    return Err(format!(
-                        "Selector action requires the verified direct definition for {id}"
-                    ));
-                }
-                if let Some((reason, detail)) =
-                    catalogue.checked_el2_backend_denial(actual, &facts, true)
-                {
-                    return Err(format!(
-                        "Selector read {reason:?}: selector action {id}: {detail}; no read sent"
-                    ));
-                }
-                if catalogue.has_presence_rule(actual)
-                    && catalogue.implementation(actual, &facts).0 != Implementation::Yes
-                {
-                    return Err(format!(
-                        "Selector action {id}: presence not proven; no read sent"
-                    ));
-                }
+        for id in ["midr", count_id, plan_selector, &plan_ids[0], &plan_ids[1]] {
+            let actual = catalogue
+                .register(id)
+                .ok_or_else(|| format!("Selector catalogue entry missing: {id}"))?;
+            if !crate::registers::r52_identity::reviewed(actual) || actual.read_side_effect {
+                return Err(format!(
+                    "Selector action requires the verified direct definition for {id}"
+                ));
+            }
+            if let Some((reason, detail)) = self.register_access_denial(&catalogue, actual, &facts)
+            {
+                return Err(format!(
+                    "Selector read {reason:?}: selector action {id}: {detail}; no read sent"
+                ));
+            }
+            if catalogue.has_presence_rule(actual)
+                && catalogue.implementation(actual, &facts).0 != Implementation::Yes
+            {
+                return Err(format!(
+                    "Selector action {id}: presence not proven; no read sent"
+                ));
             }
         }
         let eligibility: std::collections::BTreeMap<_, _> = plan_ids
@@ -201,8 +188,13 @@ impl Engine {
         let raw = match response {
             Ok(raw) => raw,
             Err((reason, error)) => {
+                if error.contains("Physical MIDR is not an adapted R52")
+                    || error.contains("debugtui-r52:midr-changed")
+                {
+                    self.invalidate_r52_identity();
+                    return Err(format!("Selector read ReaderUnsupported: {error}"));
+                }
                 if error.contains("Physical capability count changed")
-                    || error.contains("Physical MIDR is not an adapted R52")
                     || error.contains("debugtui-r52:capacity-changed")
                 {
                     self.snapshot.register_probe = None;
@@ -275,11 +267,6 @@ impl Engine {
         };
         let parsed = if let Some(plan) = &native_plan {
             plan.parse(&raw).and_then(|(evidence, proof)| {
-                if proof.midr.integer()?
-                    != u128::from(probe.raw("midr").ok_or("Probe MIDR missing")?)
-                {
-                    return Err("Selector physical identity changed since probe".into());
-                }
                 let provenance = access
                     .as_mut()
                     .filter(|a| {

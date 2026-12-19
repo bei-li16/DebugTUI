@@ -8,7 +8,7 @@
 struct fixture {
 	unsigned int bank, index, count, operations, fail_at, writes, reads, data_reads;
 	unsigned int capacity_reads, status_reads, pc_reads, midr_reads, dscr_reads, barriers;
-	uint32_t r0, selector, original, midr, dscr, dspsr, dlr, capacity;
+	uint32_t r0, selector, original, midr, expected_midr, dscr, dspsr, dlr, capacity;
 	uint32_t capacity_change, status_change, pc_change, midr_change, dscr_change;
 	bool bad_select, bad_restore, bad_scratch, transport_flags;
 };
@@ -79,7 +79,7 @@ static struct fixture fresh(unsigned int bank, unsigned int count, unsigned int 
 {
 	return (struct fixture){.bank = bank, .count = count, .index = index,
 		.original = original, .selector = original, .r0 = 0x11223344,
-		.midr = 0x411fd134, .dscr = 0x01050213, .dspsr = 0xa2000410,
+		.midr = 0x411fd134, .expected_midr = 0x411fd134, .dscr = 0x01050213, .dspsr = 0xa2000410,
 		.dlr = 0x81234568, .capacity = bank ? count : count << 8};
 }
 static int transfer(struct fixture *f, unsigned int expected,
@@ -89,7 +89,7 @@ static int transfer(struct fixture *f, unsigned int expected,
 		.core = {.context = f, .read_gpr = read_gpr, .write_gpr = write_gpr, .execute = execute},
 		.read_debug = read_debug,
 	};
-	return armv8_debugtui_r52_select(&io, f->bank, f->index, expected, result, uncertain);
+	return armv8_debugtui_r52_select(&io, f->bank, f->index, expected, f->expected_midr, result, uncertain);
 }
 int main(void)
 {
@@ -155,9 +155,10 @@ int main(void)
 		if (mutation >= 7) { const unsigned int bits[] = {8, 15, 16, 18, 10, 6, 24, 12, 7}; f.dscr_change = 1u << bits[mutation-7]; }
 		struct armv8_debugtui_r52_selector_result result = {.base = 11}; bool uncertain = false;
 		assert(transfer(&f, 20, &result, &uncertain) != 0 && uncertain && result.base == 11);
+		if (mutation == 5) assert(f.writes == 0 && !f.data_reads);
 		if (mutation == 1) assert(f.writes == 1 && !f.data_reads && f.selector == 19);
 	}
-	for (unsigned int preflight = 0; preflight < 6; preflight++) {
+	for (unsigned int preflight = 0; preflight < 8; preflight++) {
 		struct fixture f = fresh(0, 24, 3, 1);
 		if (preflight == 0) f.dscr = 0x01050013;
 		if (preflight == 1) f.dscr = 0x01050113;
@@ -165,6 +166,8 @@ int main(void)
 		if (preflight == 3) f.midr = 0x411fd143;
 		if (preflight == 4) f.dscr &= ~(1u << 24);
 		if (preflight == 5) f.dscr |= 1u << 6;
+		if (preflight == 6) f.expected_midr ^= 1;
+		if (preflight == 7) f.expected_midr = 0x410fd161;
 		struct armv8_debugtui_r52_selector_result result = {.base = 11}; bool uncertain = false;
 		assert(transfer(&f, 24, &result, &uncertain) != 0 && uncertain == (preflight == 5));
 		assert(!f.status_reads && !f.writes && !f.data_reads && result.base == 11);

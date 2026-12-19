@@ -39,6 +39,7 @@ if (spec.current_debug) {
   }
   for (const request of spec.requests) { assert(request.kind!=='pmu', 'Native selector scope is MPU only'); exact(request.expected_capacity); }
 }
+const baseline = require('../tests/fixtures/r52-reader-baseline.cjs').readerBaseline(spec, options.core, 'selector');
 const projectHash = hash(project);
 Object.assign(suite.metadata, {binary, binary_sha256:hash(binary), project, project_sha256:projectHash, case_file:caseFile, case_sha256:hash(caseFile), peer_core:spec.peer_core || null});
 let session, context, before, probe, peerBefore;
@@ -56,11 +57,19 @@ const read = async ids => {
   for (const id of ids) {
     const sample = response.samples.find(s=>s.id===id);
     assert.equal(sample?.state, 'valid', `Fresh ${id} required for independent evidence`);
-    assert.equal(sample.owner, `core:${listed.context.core}`); result[id] = sample.value.hex; exact(result[id]);
+    assert.equal(sample.owner, `core:${listed.context.core}`); assert.deepEqual(sample.context,listed.context);
+    result[id] = sample.value.hex; exact(result[id]);
+    if (spec.current_debug && id !== 'cpsr') {
+      const proof = baseline.receipt(sample,listed.context,'cp15');
+      assert.equal(exact(proof.dspsr.hex),exact(spec.current_debug.saved_dspsr[listed.context.core]));
+    }
   }
   return result;
 };
-const select = async core => { if (core !== 'default' || spec.peer_core) await session.command('select_core', {name:core}); await halted(); };
+const select = async core => {
+  if (core !== 'default' || spec.peer_core) await session.command('select_core', {name:core});
+  await halted(); baseline.listing(await session.command('registers_list'), core);
+};
 (async () => {
   try {
     session = new Session(binary, project, out); await session.command('connect');
@@ -79,7 +88,7 @@ const select = async core => { if (core !== 'default' || spec.peer_core) await s
       probe = await session.command('registers_probe', {context});
       const midr = probe.probe.samples.find(s=>s.id==='midr');
       assert.equal(midr?.state, 'valid'); assert.equal(exact(midr.value.hex), exact(spec.expected_midr));
-      assert.equal(probe.probe.identity?.model, 'Cortex-R52');
+      baseline.probe(probe.probe,context);
       for (const request of spec.requests) {
         const count = probe.probe.facts[selection[request.kind][1]];
         assert(count?.source && request.index < count.value, 'Only an observed implemented index is usable');
@@ -103,13 +112,8 @@ const select = async core => { if (core !== 'default' || spec.peer_core) await s
           assert.equal(sample?.state, 'valid'); assert.equal(sample.owner, `core:${options.core}`);
           assert.deepEqual(sample.context, context); assert(sample.source.includes(`:selector:${result.target}:`));
           if (spec.current_debug) {
-            const access = sample.provenance?.access, proof = access?.r52_core;
-            assert.equal(access?.phase, 'responded'); assert.deepEqual(access.context, context);
-            assert.equal(access.route.target, spec.current_debug.targets[options.core]);
-            assert.equal(access.route.endpoint, spec.current_debug.endpoint);
-            assert.equal(proof?.bank, request.kind==='mpu_el2' ? 'el2' : 'el1');
-            assert.equal(exact(proof.capacity.hex),exact(request.expected_capacity));
-            assert.equal(exact(proof.midr.hex),exact(spec.expected_midr));
+            const proof = baseline.receipt(sample,context,'selector',request);
+            assert.equal(result.target,spec.current_debug.targets[options.core]);
             assert.equal(exact(proof.dspsr.hex),exact(spec.current_debug.saved_dspsr[options.core]));
             const dscr=exact(proof.dscr.hex);
             assert.equal((dscr>>8n)&3n,2n); assert.equal(dscr&(1n<<15n),0n);

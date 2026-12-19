@@ -170,21 +170,26 @@ expect_error {aarch64 isb 0} -601
 expect_error {aarch64 debugtui_timer_protocol 0} -601
 expect_error {aarch64 debugtui_r52_protocol 0} -601
 expect_error {aarch64 debugtui_r52_selector_protocol 0} -601
-foreach operands {{} {el1 0} {el1 0 16 0}} {expect_error [list aarch64 r52_select {*}$operands] -601}
+foreach operands {{} {el1 0} {el1 0 16} {el1 0 16 0 0}} {expect_error [list aarch64 r52_select {*}$operands] -601}
 foreach operands {{pmu 0 16} {EL2 0 20} {el1 16 16} {el2 20 20} {el2 24 24} {el1 0 0} {el2 0 255}} {
-    expect_error [list aarch64 r52_select {*}$operands] -603
+    expect_error [list aarch64 r52_select {*}$operands 0x410fd161] -603
 }
+foreach invalid {{} 0 0x0 0x411fd13 0x0411fd134 0X411FD134 0x411fd13g 0x411fd13; -0x411fd134 { 0x411fd134} {0x411fd134 } 0x00000000 0x410fd151 0x510fd161 0x410ed161} {
+    expect_error [list aarch64 r52_select el1 0 16 $invalid] -603
+    expect_error [list aarch64 vfp_write s0 0x00000000 $invalid] -603
+}
+expect_error {aarch64 r52_select el1 1 16 0x411FD134} -311
 foreach bank {el1 el2} {
     foreach count {16 20 24} {
         for {set index 0} {$index < $count} {incr index} {
-            expect_error [list aarch64 r52_select $bank $index $count] -311
+            expect_error [list aarch64 r52_select $bank $index $count 0x410fd161] -311
         }
     }
 }
 expect_error {aarch64 r52_read} -601
 expect_error {aarch64 r52_read sctlr 0} -601
-foreach invalid {MIDR prbar24 hprlar24 prbar00 prlar-1 pmselr bpiall sctlr;} {expect_error [list aarch64 r52_read $invalid] -603}
-foreach reg {midr mpidr sctlr hsctlr cpacr hcr mpuir hmpuir prselr hprselr hprenr mair0 mair1 hmair0 hmair1} {expect_error [list aarch64 r52_read $reg] -311}
+foreach invalid {MIDR ID_PFR1 id_pfr0 id_dfr1 id_dfr0; prbar24 hprlar24 prbar00 prlar-1 pmselr bpiall sctlr;} {expect_error [list aarch64 r52_read $invalid] -603}
+foreach reg {midr mpidr id_pfr1 id_dfr0 sctlr hsctlr cpacr hcr mpuir hmpuir prselr hprselr hprenr mair0 mair1 hmair0 hmair1} {expect_error [list aarch64 r52_read $reg] -311}
 foreach bank {pr hpr} {
     for {set index 0} {$index < 24} {incr index} {
         foreach part {bar lar} {expect_error [list aarch64 r52_read $bank$part$index] -311}
@@ -221,19 +226,20 @@ foreach control {fpsid fpscr mvfr0 mvfr1 mvfr2 fpexc} {expect_error [list aarch6
 for {set index 0} {$index < 32} {incr index} {expect_error [list aarch64 vfp d$index] -311}
 for {set index 0} {$index < 16} {incr index} {expect_error [list aarch64 vfp q$index] -311}
 expect_error {aarch64 debugtui_vfp_write_protocol 0} -601
-foreach operands {{} {s0} {s0 0x00000000 0}} {expect_error [list aarch64 vfp_write {*}$operands] -601}
+expect_error {aarch64 vfp_write s0 0x00000000 0x410fd161} -603
+foreach operands {{} {s0} {s0 0x00000000} {s0 0x00000000 0 0}} {expect_error [list aarch64 vfp_write {*}$operands] -601}
 foreach invalid {s32 s01 S0 s-1 d32 q16 d01 fpscr fpexc mvfr0} {
-    expect_error [list aarch64 vfp_write $invalid 0x00000000] -603
+    expect_error [list aarch64 vfp_write $invalid 0x00000000 0x411fd134] -603
 }
 foreach invalid {0 0x0 0x000000000 0x0000000g 0x1234567; 0X12345678 -0x12345678} {
-    expect_error [list aarch64 vfp_write s0 $invalid] -603
+    expect_error [list aarch64 vfp_write s0 $invalid 0x411fd134] -603
 }
 for {set index 0} {$index < 32} {incr index} {
-    expect_error [list aarch64 vfp_write s$index 0x7fa12345] -311
-    expect_error [list aarch64 vfp_write d$index 0x7ff0123456789abc] -311
+    expect_error [list aarch64 vfp_write s$index 0x7fa12345 0x411fd134] -311
+    expect_error [list aarch64 vfp_write d$index 0x7ff0123456789abc 0x411fd134] -311
 }
 for {set index 0} {$index < 16} {incr index} {
-    expect_error [list aarch64 vfp_write q$index 0x8123456789abcdef7ff0123456789abc] -311
+    expect_error [list aarch64 vfp_write q$index 0x8123456789abcdef7ff0123456789abc 0x411fd134] -311
 }
 puts "PASS: adapter protocol, command help, encoding bounds, unexamined target guards"
 shutdown

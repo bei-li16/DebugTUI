@@ -157,7 +157,11 @@ fn r52_native_selector_current_el2_saved_user_both_banks_and_multicore_isolation
         }
         let state = f.state.lock().unwrap().clone();
         assert_eq!(state["targets"]["cpu1"][selector], original);
-        assert!(selects(&state).iter().all(|r| r[0] == "cpu1"));
+        assert!(
+            selects(&state)
+                .iter()
+                .all(|r| r[0] == "cpu1" && r[5] == "0x411fd134")
+        );
         no_fallback(&state);
     }
     assert_eq!(selects(&f.state.lock().unwrap()).len(), 2);
@@ -174,6 +178,7 @@ fn r52_native_selector_current_el2_saved_user_both_banks_and_multicore_isolation
 #[test]
 fn r52_native_selector_capacity_permission_and_invalid_original_refuse_without_writes() {
     for (field, value, kind, error) in [
+        ("r52_midr", json!("0x411fd135"), "mpu_el2", "midr-changed"),
         ("el2_count", json!(0), "mpu_el2", "HardwareNotImplemented"),
         ("el2_count", json!(16), "mpu_el2", "capacity-changed"),
         ("hprselr", json!(20), "mpu_el2", "selector-invalid"),
@@ -213,6 +218,7 @@ fn r52_native_selector_protocol_refusal_preserves_old_origin_and_uncertain_recei
     for fault in [
         "r52_selector_protocol",
         "r52_selector_forged_restore",
+        "r52_selector_forged_midr",
         "r52_selector_fault",
         "r52_selector_bad_context_restore",
     ] {

@@ -1,5 +1,7 @@
 # R52 PMU 读取与证据
 
+当 GDB 未提供 ID_DFR0 时，已配置的 `aarch64 r52_read` 可按固定编码读取 `id_dfr0`。PMCR 的原生事务还会独立复核 ID_DFR0。只有通过当前目标、完整 MIDR、权限和回执检查后才发布能力。芯片目录的显式禁读、读副作用、额外条件和已知缺失仍会阻止探测。
+
 当前补充：[R52 EDSCR 修正](register-r52-debug-state.md) 使用 HDD[15] 并接受 RES1[16]；本文后续构建证据属于旧补丁，新候选仍待构建验证。
 
 本批落实 REG-404 的软件读取范围。源码仍为 0.9.3，未修改安装版本，未执行上板测试。目录、读取通道、实现数量和访问权限分别记录；目录中存在名称不证明目标可读。
@@ -10,7 +12,7 @@
 
 R52 有四个 32 位事件计数器、一个 64 位周期计数器。PMCR.N 不包括周期计数器；PMCR.E=0 不意味着未实现。PMCR.LC 选择周期溢出检测使用 bit 31 或 bit 63，周期存储仍为 64 位。本批 PMCCNTR 使用一次 `MRRC p15,0,Rt,Rt2,c9`，不拼接 32 位 MRC 或外部 MMIO 高低字。
 
-二十二项 32 位目录覆盖 PMCR、PMCNTENSET/CLR、PMOVSR/PMOVSSET、PMSELR、PMCEID0/1、PMXEVTYPER/PMXEVCNTR、PMUSERENR、PMINTENSET/CLR、PMCCFILTR、四项 PMEVCNTRn 和四项 PMEVTYPERn。事件项目直接使用 c14/c8 与 c14/c12 的 Op2=0–3 编码，保持 PMSELR；没有 PMSWINC reader 或 PMU writer。位域、注释、实现条件由 `register_pmu_metadata.py` 维护，R52/R52+ 目录同步生成；D16/R52+ 实际身份仍未适配，不能用目录名宣称支持。
+二十二项 32 位目录覆盖 PMCR、PMCNTENSET/CLR、PMOVSR/PMOVSSET、PMSELR、PMCEID0/1、PMXEVTYPER/PMXEVCNTR、PMUSERENR、PMINTENSET/CLR、PMCCFILTR、四项 PMEVCNTRn 和四项 PMEVTYPERn。事件项目直接使用 c14/c8 与 c14/c12 的 Op2=0–3 编码，保持 PMSELR；没有 PMSWINC reader 或 PMU writer。位域、注释、实现条件由 `register_pmu_metadata.py` 维护，R52/R52+ 目录同步生成，不能用目录名证明实际身份。当前原生协议按外部 MIDR 分别校验 PMCR：D13 要求 `PMCR & 0xffffff80 == 0x41132000`，D16 要求 `0x41162000`。仅有 GDB 名称或 PMCR.N 不证明物理计数器数量；当前 D16 的验证限于软件夹具。
 
 `registers.pmu_command="aarch64 pmu"` 是独立显式选择；默认空值不启用专用协议。选择后逐项校验原始 reader 编码与位宽，不按名称截获客户的其他编码，不在协议/权限/传输错误后回退到普通 MRC、MRRC 或 GDB。GDB 的停止前 CPSR、配置声明和旧 PMCR 样本不能替代当前权限或计数器数量证据。
 
@@ -18,7 +20,7 @@ PMSELR=0–3 时，PMXEVTYPER/PMXEVCNTR 使用当前索引；SEL=31 时 PMXEVTYP
 
 ## 当前 Debug 状态与数量
 
-原生后端从明确配置的当前 target 的外部 Debug AP 读取 EDSCR、MIDR，并在每次外部访问前检查 EDPRSR.HALT。只适配 Arm/D13/AArch32：当前 Debug EL2、ITE 已完成、无错误、HDD 不阻止 EL2。先读取 DSPSR、DLR、ID_DFR0、PMCR、HDCR、PMSELR；要求 PerfMon=3，实际 PMCR 的 IMP/IDCODE/N/RES0 符合 `0x41132000`，确认四项物理事件容量后才发送数据读指令。
+原生后端从明确配置的当前 target 的外部 Debug AP 读取 EDSCR、MIDR，并在每次外部访问前检查 EDPRSR.HALT。要求 Arm D13 或 D16、AArch32、当前 Debug EL2、ITE 已完成、无错误、HDD 不阻止 EL2。先读取 DSPSR、DLR、ID_DFR0、PMCR、HDCR、PMSELR；要求 PerfMon=3，实际 PMCR 的 IMP/IDCODE/N/RES0 符合上述对应型号的固定值，确认四项物理事件容量后才发送数据读指令。
 
 EL0/EL1 的 PMCR.N 可受 HDCR.HPMN 限制，PMU 访问还受 TPM、TPMCR、HSTR.T9 和用户使能控制。低 EL 无法读取 Hyp 控制来证明权限，本批返回 Unknown，保持 Halt 与模式，不注入 PMU 数据指令；HDD=0 或停止前 Hyp 不作为陷阱豁免。当前 EL2 且 HDD=1 的已知禁止状态为 AccessRestricted。低 EL 完整支持和通用系统权限补齐仍属于后续任务。
 

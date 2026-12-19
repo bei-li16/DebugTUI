@@ -15,7 +15,7 @@ assert(!spec.software_example||options['software-fixture'],'Replace software exa
 for(const key of ['revision','probe','openocd_version','gdb_version','evidence_source','target','endpoint','expected_midr'])assert(typeof spec[key]==='string'&&spec[key],`Declare ${key}`);
 assert(Number.isInteger(spec.ap)&&spec.ap>=0,'Declare the selected core AP');
 const exact=raw=>{assert(/^0x[0-9a-f]{8}$/i.test(raw),`Expected exact 32-bit raw value: ${raw}`);return BigInt(raw);};
-exact(spec.expected_midr);
+const baseline=require('../tests/fixtures/r52-reader-baseline.cjs').readerBaseline(spec,options.core,'cp15');
 const scalars=['midr','mpidr','sctlr','hsctlr','cpacr','hcr','mpuir','hmpuir','prselr','hprselr','hprenr','mair0','mair1','hmair0','hmair1'];
 const expected=values=>{assert(values&&Object.keys(values).length);for(const [id,raw] of Object.entries(values)){const region=/^(h?)pr[bl]ar(0|[1-9][0-9]?)$/.exec(id);assert(scalars.includes(id)||(region&&Number(region[2])<24),`Unreviewed read: ${id}`);exact(raw);}};
 expected(spec.values);
@@ -26,18 +26,15 @@ Object.assign(suite.metadata,{binary,binary_sha256:hash(binary),project,project_
 let session,context,before;
 const select=async core=>{if(core!=='default')await session.command('select_core',{name:core});};
 const read=async(core,target,values)=>{
-  const list=await session.command('registers_list');assert.equal(list.context.core,core);assert.equal(list.context.frame,0);
+  const list=await session.command('registers_list');baseline.listing(list,core);
   const result=await session.command('registers_read',{context:list.context,ids:Object.keys(values),manual:true});
+  assert.deepEqual(result.samples.map(s=>s.id).sort(),Object.keys(values).sort());
   for(const [id,raw] of Object.entries(values)){
     const sample=result.samples.find(s=>s.id===id);assert.equal(sample?.state,'valid',`${id}: ${sample?.detail}`);
     assert.equal(sample.owner,`core:${core}`);assert.equal(sample.view,'physical_core');assert.equal(sample.source,'openocd:aarch64 r52_read');
     assert.equal(exact(sample.value.hex),exact(raw));assert.equal(sample.value.bits,32);
-    const access=sample.provenance.access,proof=access.r52_core;
-    assert.equal(access.phase,'responded');assert.deepEqual(access.context,list.context);assert(access.completed_ms>=access.timestamp_ms);
-    assert.equal(access.route.target,target);assert.equal(access.route.endpoint,spec.endpoint);
-    assert.equal(exact(proof.midr.hex),exact(spec.expected_midr));
-    const dscr=exact(proof.dscr.hex);assert.equal((dscr>>8n)&3n,2n);assert.equal(dscr&0x8000n,0n);assert(dscr&0x1000000n);
-    assert.equal(proof.dspsr.bits,32);assert.equal(proof.dlr.bits,32);
+    const proof=baseline.receipt(sample,list.context,'cp15');
+    assert.equal(sample.provenance.access.route.target,target);
     if(spec.expected_dspsr)assert.equal(exact(proof.dspsr.hex),exact(spec.expected_dspsr));
   }
   return result;
@@ -46,15 +43,16 @@ const read=async(core,target,values)=>{
   session=new Session(binary,project,out);await session.command('connect');await session.command('control_scope',{scope:'all'});await select(options.core);
   if(!await suite.test(phases[0],'Inspect selected R52 identity and native capacity provenance',async()=>{
     assert.equal((await session.command('status')).state,'STOPPED');
-    const list=await session.command('registers_list');context=list.context;assert.equal(context.core,options.core);assert.equal(context.frame,0);assert.equal(list.catalogue.cpu,'cortex-r52');
-    const inspected=await session.command('registers_probe',{context});assert.equal(inspected.probe.identity.model,'Cortex-R52');
-    for(const id of ['midr','mpuir','hmpuir']){const sample=inspected.probe.samples.find(s=>s.id===id);assert.equal(sample?.state,'valid');assert.equal(sample.source,'openocd:aarch64 r52_read');assert(sample.provenance.access.r52_core);}
+    const list=await session.command('registers_list');context=list.context;baseline.listing(list);
+    const inspected=await session.command('registers_probe',{context});baseline.probe(inspected.probe,context);
+    for(const id of ['mpuir','hmpuir'])baseline.receipt(inspected.probe.samples.find(s=>s.id===id),context,'cp15');
     return inspected;
   }))return;
   if(!await suite.test(phases[1],'Read independent baseline with current Debug evidence',async()=>{before=await read(options.core,spec.target,spec.values);return before;}))return;
   if(spec.peer_core){
     if(!await suite.test(phases[2],'Select peer explicitly and keep same-address values isolated',async()=>{
-      await select(spec.peer_core);const peer=(await session.command('registers_list')).context;await session.command('registers_probe',{context:peer});
+      await select(spec.peer_core);const peer=await session.command('registers_list');baseline.listing(peer,spec.peer_core);
+      baseline.probe((await session.command('registers_probe',{context:peer.context})).probe,peer.context);
       const result=await read(spec.peer_core,spec.peer_target,spec.peer_values);await select(options.core);return result;
     }))return;
   }else suite.skip(phases[2],'Peer isolation','No separate physical peer provided; run the multicore case later');

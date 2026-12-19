@@ -19,21 +19,19 @@ const raw=text=>{assert(/^0x[0-9a-f]{8}$/i.test(text),'Exact raw 32 bits require
 const reference=symbol=>assert(/^[a-zA-Z_]\w*(?:\[\d+\]|\.[a-zA-Z_]\w*)*$/.test(symbol),'Use firmware variable/field/array element; no function evaluation');
 reference(spec.ready);if(spec.peer_core){assert(spec.peer_ready,'Peer capture readiness required');reference(spec.peer_ready);}
 for(const e of spec.registers){reference(e.reference);raw(e.expected);assert.equal(e.bits,32);}
+const baseline=require('../tests/fixtures/r52-reader-baseline.cjs').readerBaseline(spec,options.core,'gic');
 const projectHash=hash(project),samples=[];
 Object.assign(suite.metadata,{binary,binary_sha256:hash(binary),project,project_sha256:projectHash,case_file:caseFile,case_sha256:hash(caseFile),evidence_source:spec.evidence_source,gic_samples:samples});
 let session,context,before,peerBefore;
-const select=async core=>{if(core!=='default'||spec.peer_core)await session.command('select_core',{name:core});const s=await session.command('status');assert.equal(s.state,'STOPPED');assert.equal(s.frame.level,0);assert.equal(s.frame.function,spec.frame_function);};
+const select=async core=>{if(core!=='default'||spec.peer_core)await session.command('select_core',{name:core});const s=await session.command('status');assert.equal(s.state,'STOPPED');assert.equal(s.frame.level,0);assert.equal(s.frame.function,spec.frame_function);baseline.listing(await session.command('registers_list'),core);};
 const firmware=async symbol=>{const r=await session.command('evaluate',{expression:`(unsigned long long)${symbol}`});assert(/^(0x[0-9a-f]+|\d+)$/i.test(r.value));return BigInt(r.value);};
 const read=async requested=>{
   const ctx=(await session.command('registers_list')).context;
   const r=await session.command('registers_read',{context:ctx,ids:requested,manual:true});
   return Object.fromEntries(requested.map(id=>{
     const s=r.samples.find(s=>s.id===id);assert.equal(s?.state,'valid',`Fresh ${id}: ${s?.detail}`);assert.equal(s.owner,`core:${ctx.core}`);assert.equal(s.source,'openocd:aarch64 gic');assert.equal(s.view,'physical_core');assert.equal(s.value.bits,32);raw(s.value.hex);
-    const a=s.provenance?.access,e=a?.gic;assert(e,'Fresh GIC evidence missing');
-    for(const field of ['midr','dscr','dspsr','dlr','id_pfr1','icc_hsre','icc_sre','icc_ctlr','ich_vtr','hcr','ich_hcr','hstr']){assert.equal(e[field]?.bits,32);raw(e[field].hex);}
-    assert.equal(e.midr.hex,spec.expected_midr);assert.equal((raw(e.dscr.hex)>>8n)&3n,2n);assert.equal(raw(e.dspsr.hex)&31n,26n,'Independent firmware capture must stop in Hyp');
-    assert.equal(raw(e.id_pfr1.hex)>>28n,1n);assert.equal(raw(e.icc_hsre.hex),15n);assert.equal(raw(e.icc_sre.hex),7n);assert.equal(raw(e.icc_ctlr.hex)&~3n,0x400n);assert.equal(raw(e.ich_vtr.hex),0x90180003n);
-    assert.equal(e.view,id.startsWith('ich_')?'hypervisor_ich':'physical_icc');assert.equal(e.read_method,'mrc32');assert.equal(a.phase,'responded');assert(Number.isSafeInteger(a.timestamp_ms)&&Number.isSafeInteger(a.completed_ms)&&a.completed_ms>=a.timestamp_ms);
+    const e=baseline.receipt(s,ctx,'gic'),a=s.provenance.access;
+    assert.equal(raw(e.dspsr.hex)&31n,26n,'Independent firmware capture must stop in Hyp');
     samples.push({id,core:ctx.core,value:s.value,evidence:e,host_request_interval_ms:[a.timestamp_ms,a.completed_ms]});return [id,s.value.hex];
   }));
 };
@@ -48,7 +46,7 @@ const controls=['icc_ctlr','icc_sre','icc_hsre','icc_pmr','icc_bpr0','icc_bpr1',
       await select(options.core);context=(await session.command('registers_list')).context;assert.equal(context.core,options.core);before=await read(controls);return {context,before,peerBefore};
     }))return;
     if(!await suite.test(phases[1],'Probe physical ICC and virtual ICV/ICH capacities independently',async()=>{
-      const r=await session.command('registers_probe',{context});assert.equal(r.probe.identity.model,'Cortex-R52');
+      const r=await session.command('registers_probe',{context});baseline.probe(r.probe,context);
       for(const key of ['icc.physical.pribits','icc.physical.prebits','icv.virtual.pribits','icv.virtual.prebits']){assert.equal(r.facts[key],5);assert.equal(r.probe.facts[key].source,'openocd:aarch64 gic');}
       assert.equal(r.facts['ich.list_registers'],4);
       const absent=[];for(const prefix of ['icc','ich','icv'])for(let bank=0;bank<2;bank++)for(let n=1;n<4;n++)absent.push(`${prefix}_ap${bank}r${n}`);
