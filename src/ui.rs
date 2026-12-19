@@ -3731,6 +3731,39 @@ mod tests {
         assert_eq!(commands.try_recv().unwrap().method, method::DOWNLOAD);
     }
     #[test]
+    fn download_progress_waits_for_the_matching_command_result() {
+        let mut app = App::new(Project::default(), false);
+        app.fx.request(42, method::DOWNLOAD);
+        for percent in [25, 100] {
+            app.update(Event::Log {
+                channel: "progress".into(),
+                text: json!({"percent": percent}).to_string(),
+                timestamp: String::new(),
+                elapsed_ms: 0,
+            });
+            let (label, _) = app.fx.task_label(state::DOWNLOADING).unwrap();
+            assert!(label.contains(&format!("{percent}%")));
+            assert!(label.contains(state::DOWNLOADING));
+        }
+        app.update(Event::Response {
+            id: 41,
+            ok: true,
+            result: Value::Null,
+            error: None,
+        });
+        let (label, _) = app.fx.task_label(state::DOWNLOADING).unwrap();
+        assert!(label.contains(state::DOWNLOADING));
+        app.update(Event::Response {
+            id: 42,
+            ok: false,
+            result: Value::Null,
+            error: Some("load failed".into()),
+        });
+        let (label, _) = app.fx.task_label(state::STOPPED).unwrap();
+        assert!(label.contains("failed"));
+        assert!(!label.contains("completed"));
+    }
+    #[test]
     fn assembly_loads_on_entry_and_stop_without_repeated_requests() {
         let (engine, commands) = session::test_channel();
         let mut a = App::new(Project::default(), false);

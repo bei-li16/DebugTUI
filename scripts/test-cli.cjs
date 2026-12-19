@@ -85,13 +85,13 @@ const runScript = (name, text, file = project) => {
       const result = invoke(args, ''); assert.equal(result.status, 1); assert.match(result.stderr, /debugtui:/);
     }
   });
+  function download(name, fail) {
+    const file = path.join(out, `${name}.toml`);
+    fs.writeFileSync(file, `version=2\nwatch=[]\n[gdb]\nexecutable=${quote(process.execPath)}\nargs=[${quote(path.join(root, 'tests/mock-gdb.cjs'))}]\n[gdb.env]\nDEBUGTUI_TEST_REGISTERS='["pc","sp"]'\nDEBUGTUI_TEST_LOAD_ERROR='${fail ? 1 : 0}'\nDEBUGTUI_TEST_TRANSCRIPT=${quote(path.join(out, `${name}.mi.txt`))}\n[target]\nmode='remote'\nendpoint='localhost:1234'\n[actions]\ndownload=['load']\n[session]\non_exit='detach'\n`);
+    return runScript(name, '{"id":1,"method":"connect"}\n{"id":2,"method":"download"}\n', file);
+  }
   await suite.test('CLI-13', 'Environment download action surfaces anonymous-tuple progress records', () => {
-    // The mock GDB answers `load` with real ARM GDB async status records
-    // (`5+download,{section=...}`); the session must parse them (F-01) and
-    // publish percent progress instead of dropping the records.
-    const file = path.join(out, 'download-action.toml');
-    fs.writeFileSync(file, `version=2\nwatch=[]\n[gdb]\nexecutable=${quote(process.execPath)}\nargs=[${quote(path.join(root, 'tests/mock-gdb.cjs'))}]\n[gdb.env]\nDEBUGTUI_TEST_REGISTERS='["pc","sp"]'\nDEBUGTUI_TEST_TRANSCRIPT=${quote(path.join(out, 'download-action.mi.txt'))}\n[target]\nmode='remote'\nendpoint='localhost:1234'\n[actions]\ndownload=['load']\n[session]\non_exit='detach'\n`);
-    const {result, events} = runScript('download-action', '{"id":1,"method":"connect"}\n{"id":2,"method":"download"}\n', file);
+    const {result, events} = download('download-action', false);
     assert.equal(result.status, 0);
     const response = events.find(e => e.event === 'response' && e.id === 2);
     assert(response && response.ok, `download failed: ${JSON.stringify(response)}`);
@@ -100,6 +100,17 @@ const runScript = (name, text, file = project) => {
     // started: no percentage exists yet); the final record reports completion.
     assert.deepEqual(progress.map(e => JSON.parse(e.text).percent), [100], 'The completed anonymous-tuple download record must reach progress');
     assert(!events.some(e => e.event === 'log' && e.channel === 'protocol' && /expected identifier/.test(e.text)), 'Anonymous tuples must not be rejected as protocol errors');
+  });
+  await suite.test('CLI-14', 'Full transfer progress cannot override a failed load command', () => {
+    const {result, events} = download('download-error', true);
+    assert.equal(result.status, 1);
+    const progress = events.filter(e => e.event === 'log' && e.channel === 'progress');
+    assert.deepEqual(progress.map(e => JSON.parse(e.text).percent), [25, 100]);
+    const replies = events.filter(e => e.event === 'response' && e.id === 2);
+    assert.equal(replies.length, 1);
+    assert.equal(replies[0].ok, false);
+    assert.match(replies[0].error, /Fixture load failed after transfer/);
+    assert(events.indexOf(progress[1]) < events.indexOf(replies[0]));
   });
   suite.finish();
 })().catch(error => { console.error(error); process.exitCode = 1; });

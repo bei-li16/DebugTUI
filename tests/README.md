@@ -126,7 +126,7 @@ MMIO 软件夹具通过 TCP 模拟 Tcl target，检查物理 CPU 暂停、保留
 
 | 文件 | ID | 数量 | 检查 |
 |---|---|---:|---|
-| `scripts/test-cli.cjs` | CLI-01–12 | 12 | 真实进程版本/帮助/错误参数、UTF-8 路径、脚本协议、失败终止/清理、配置拒绝 |
+| `scripts/test-cli.cjs` | CLI-01–14 | 14 | 真实进程版本/帮助/错误参数、UTF-8 路径、脚本协议、失败终止/清理、配置拒绝；模拟 GDB 回放 `+download`，首条缺少 `total-sent` 不报 0%，25% → 100% 后 `^error` 仍失败 |
 | `scripts/test-terminal.ps1` | TERM-01–08 | 8 | 真实 ConPTY：Symbols 跳转、Files 输入焦点/清空、Setup 四按钮、Project Enter／F3 配置选择、F4 无动作、Appearance、缩放、退出 |
 | `scripts/test-distribution.ps1` | PKG-01–07 | 7 | 本地包边界、隔离前缀升级、入口、哈希、配置保留、重复安装、卸载/重装 |
 | `scripts/test-project-hardware.cjs` | HW-01–18 | 18 | STM32F429 FreeRTOS 实板调试，详见下表 |

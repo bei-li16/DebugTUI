@@ -206,7 +206,11 @@ readline.createInterface({ input: process.stdin }).on('line', input => {
     // record carries the completed totals (total-sent == total-size), as a
     // real loader emits once every section has been written.
     send(`5+download,{section=".isr_vector",section-size="428",total-size="1311248"}`);
+    if (process.env.DEBUGTUI_TEST_LOAD_ERROR === '1') {
+      send(`5+download,{section=".text",section-sent="327812",total-sent="327812",total-size="1311248"}`);
+    }
     send(`5+download,{section=".isr_vector",section-sent="428",section-size="428",total-sent="1311248",total-size="1311248"}`);
+    if (process.env.DEBUGTUI_TEST_LOAD_ERROR === '1') return send(`${token}^error,msg="Fixture load failed after transfer"`);
     return done('address="0x0800604c",load-size="27396",transfer-rate="120952",write-rate="3424"');
   }
   if (cmd === '-exec-interrupt --all' && pauseMode) {

@@ -94,15 +94,20 @@ pub fn parse(line: &str) -> Result<Option<Record>, String> {
     let mut fields = Vec::new();
     while p.peek() == Some(b',') {
         p.i += 1;
-        // GDB/MI async status records use an anonymous result tuple after the
-        // class, e.g. `5+download,{section=".text",section-size="428"}`. The
-        // tuple carries the record's own pairs, so merge them into the top
-        // level; existing field/string consumers then see them unchanged.
-        if p.peek() == Some(b'{') {
-            if let Value::Tuple(pairs) = p.value(0)? {
-                fields.extend(pairs);
+        // ARM GDB sends `+download,{...}` in place of the named result list.
+        // Limit the exception to this complete status payload. In particular
+        // a command result cannot smuggle fields through an anonymous tuple.
+        if kind == '+' && class == "download" && fields.is_empty() && p.peek() == Some(b'{') {
+            p.expect(b'{')?;
+            loop {
+                fields.push(p.result(1)?);
+                if p.peek() != Some(b',') {
+                    break;
+                }
+                p.i += 1;
             }
-            continue;
+            p.expect(b'}')?;
+            break;
         }
         fields.push(p.result(0)?);
     }
@@ -281,6 +286,28 @@ mod tests {
         assert!(parse("(gdb) ").unwrap().is_none());
     }
     #[test]
+    fn only_download_status_can_replace_its_results_with_one_anonymous_tuple() {
+        for record in [
+            r#"1^done,{value="ok"}"#,
+            r#"*stopped,{reason="signal-received"}"#,
+            r#"=thread-created,{id="1"}"#,
+            r#"+other,{total-sent="1"}"#,
+            r#"^download,{section=".text"}"#,
+            r#"+download,{}"#,
+            r#"+download,{section=".text",}"#,
+            r#"+download,{section=".text"},{total-size="1"}"#,
+            r#"+download,total-size="1",{section=".text"}"#,
+            r#"+download,{section=".text"},total-size="1""#,
+            "+download,{section=\"abc\\",
+        ] {
+            assert!(parse(record).is_err(), "{record}");
+        }
+        let named = parse(r#"+download,total-sent="1",total-size="2""#)
+            .unwrap()
+            .unwrap();
+        assert_eq!(named.data.string("total-size"), "2");
+    }
+    #[test]
     fn anonymous_tuple_status_records_keep_manual_samples() {
         // Recorded from a real ARM GDB `load`; see docs/usermanual.tex
         // "已确认的下载进度解析缺陷". The tuple carries no key before `{`.
@@ -297,6 +324,16 @@ mod tests {
             .unwrap();
         assert_eq!(r.data.string("total-sent"), "428");
         assert_eq!(r.data.string("total-size"), "1311248");
+        let last = parse(r#"5+download,{section=".isr_vector",section-sent="428",section-size="428",total-sent="1311248",total-size="1311248"}"#).unwrap().unwrap();
+        assert_eq!(
+            last.data.string("total-sent"),
+            last.data.string("total-size")
+        );
+        let done = parse(r#"5^done,address="0x0800604c",load-size="27396",transfer-rate="120952",write-rate="3424""#).unwrap().unwrap();
+        assert_eq!(done.token, Some(5));
+        assert_eq!(done.kind, '^');
+        assert_eq!(done.class, "done");
+        assert_eq!(done.data.string("load-size"), "27396");
         // Truncated anonymous tuples stay rejected, matching the existing boundary.
         assert!(parse("5+download,{section=\".isr_vector\"").is_err());
         assert!(parse("5+download,{section=\".isr_vector\"}garbage").is_err());
