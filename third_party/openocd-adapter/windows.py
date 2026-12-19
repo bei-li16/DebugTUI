@@ -70,6 +70,10 @@ def zip_directory(directory, archive):
 
 
 def recipe_manifest(lock):
+    # Match the LF files in Git even if an older Windows checkout predates .gitattributes.
+    for name in RECIPE_FILES:
+        if b'\r\n' in (HERE / name).read_bytes():
+            raise ValueError(f'Restore LF line endings before packaging the build recipe: {name}')
     return {name: digest(HERE / name) for name in (*RECIPE_FILES, lock['patch'])}
 
 
