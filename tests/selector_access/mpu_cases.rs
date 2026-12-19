@@ -135,11 +135,32 @@ fn direct_mpu_rejects_redirected_last_catalogue_entry_before_any_debugger_read()
     let engine = session::spawn(fixture.project.clone());
     ok(&engine, 1, "connect", json!({}));
     let context = probe(&engine, 2);
+    let samples = ok(
+        &engine,
+        3,
+        "registers_read",
+        json!({"ids":["prbar0","prlar0"], "manual":true}),
+    );
+    assert!(
+        samples["samples"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|s| s["state"] == "valid")
+    );
     clear_trace(&fixture);
     let transcript = fs::read(&fixture.transcript).unwrap();
-    let error = request(
+    let cached = ok(
         &engine,
         4,
+        "registers_mpu",
+        json!({"context":context,"bank":"el1","read":false}),
+    );
+    assert!(cached["view"]["regions"][0]["decoded"].is_object());
+    assert!(cached["view"]["regions"][23]["decoded"].is_null());
+    let error = request(
+        &engine,
+        6,
         "registers_mpu",
         json!({"context":context,"bank":"el1","read":true}),
     )

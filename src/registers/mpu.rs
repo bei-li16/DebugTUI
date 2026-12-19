@@ -211,6 +211,7 @@ pub struct View {
 pub fn current<'a>(sample: Option<&'a Sample>, context: &Context) -> Option<&'a RawValue> {
     let sample = sample?;
     if context.frame != 0
+        || sample.view != super::SampleView::PhysicalCore
         || sample.state != State::Valid
         || sample.context != *context
         || sample.owner.as_deref() != Some(format!("core:{}", context.core).as_str())
@@ -219,6 +220,27 @@ pub fn current<'a>(sample: Option<&'a Sample>, context: &Context) -> Option<&'a 
     }
     sample.value.as_ref().filter(|v| v.bits == 32)
 }
+fn native_halt(sample: &Sample) -> Option<(&super::r52_core::Evidence, &str, &str)> {
+    let access = sample.provenance.as_ref()?.access.as_ref()?;
+    let super::provenance::Route::TclRegister {
+        endpoint, target, ..
+    } = &access.route
+    else {
+        return None;
+    };
+    Some((access.r52_core.as_ref()?, endpoint, target))
+}
+
+fn same_sample_halt(a: &Sample, b: &Sample) -> bool {
+    match (native_halt(a), native_halt(b)) {
+        (Some((a, a_endpoint, a_target)), Some((b, b_endpoint, b_target))) => {
+            a_endpoint == b_endpoint && a_target == b_target && a.same_halt(b)
+        }
+        (None, None) => true, // Retain the supported D13 legacy view.
+        _ => false,
+    }
+}
+
 impl View {
     pub fn from_samples(
         bank: Bank,
@@ -227,15 +249,35 @@ impl View {
         samples: &[Sample],
     ) -> Result<Self, String> {
         let count = bank.validate_count(count)?;
+        let owner = format!("core:{}", context.core);
+        let lookup = |id: &str| {
+            let mut matching = samples.iter().filter(|s| {
+                s.id == id && s.context.core == context.core && s.owner.as_ref() == Some(&owner)
+            });
+            let sample = matching.next()?;
+            matching.next().is_none().then_some(sample)
+        };
+        // Identity and capacity must be physical samples, even for a cached
+        // view. Preserve stale raw inputs for diagnosis without deriving fields.
+        let anchor = (|| {
+            let identity = lookup("midr")?;
+            let midr = current(Some(identity), context)?.integer().ok()?;
+            super::r52_identity::midr_family(midr)?;
+            let observed = lookup(bank.count_id())?;
+            let capacity = current(Some(observed), context)?;
+            (bank.count(capacity).ok()? == count
+                && super::r52_identity::physical_sample(identity, context, Some(midr), None)
+                && super::r52_identity::physical_sample(observed, context, Some(midr), None))
+            .then_some((midr, capacity))
+        })();
         let find = |id: &str| {
-            samples
-                .iter()
-                .find(|s| {
-                    s.id == id
-                        && s.context.core == context.core
-                        && s.owner.as_deref() == Some(format!("core:{}", context.core).as_str())
-                })
-                .cloned()
+            let mut sample = lookup(id)?.clone();
+            if !anchor.is_some_and(|(midr, capacity)| {
+                super::r52_identity::physical_sample(&sample, context, Some(midr), Some(capacity))
+            }) {
+                sample.stale();
+            }
+            Some(sample)
         };
         let control = find(bank.control_id());
         let control_raw = current(control.as_ref(), context).and_then(|v| v.integer().ok());
@@ -246,7 +288,20 @@ impl View {
             let [a, b] = bank.kind().ids(index).map(|id| find(&id));
             let mut issues = vec![];
             let decoded = match (current(a.as_ref(), context), current(b.as_ref(), context)) {
-                (Some(a), Some(b)) => Some(decode_mpu(bank.kind(), a, b)?),
+                (Some(base), Some(limit))
+                    if a.as_ref()
+                        .zip(b.as_ref())
+                        .is_some_and(|(a, b)| same_sample_halt(a, b)) =>
+                {
+                    Some(decode_mpu(bank.kind(), base, limit)?)
+                }
+                (Some(_), Some(_)) => {
+                    issues.push(
+                        "Region pair has different physical halt evidence; raw evidence retained"
+                            .into(),
+                    );
+                    None
+                }
                 _ => {
                     issues.push(
                         "Region pair is missing, unavailable or stale; raw evidence retained"
@@ -256,7 +311,11 @@ impl View {
                 }
             };
             let attribute = decoded.as_ref().and_then(|r| {
-                let raw = current(mair[usize::from(r.attribute_index / 4)].as_ref(), context)?;
+                let mair = mair[usize::from(r.attribute_index / 4)].as_ref()?;
+                if !same_sample_halt(a.as_ref()?, mair) {
+                    return None;
+                }
+                let raw = current(Some(mair), context)?;
                 Attribute::decode(r.attribute_index, raw).ok()
             });
             if let Some(region) = &decoded {
@@ -276,7 +335,14 @@ impl View {
                 {
                     issues.push("Normal memory with SH=01 is UNPREDICTABLE".into());
                 }
-                if let Some(raw) = current(hprenr.as_ref(), context) {
+                if let Some(raw) = hprenr
+                    .as_ref()
+                    .filter(|enable| {
+                        a.as_ref()
+                            .is_some_and(|base| same_sample_halt(base, enable))
+                    })
+                    .and_then(|enable| current(Some(enable), context))
+                {
                     let enabled = (raw.integer()? >> index) & 1 != 0;
                     if enabled != region.enabled {
                         issues

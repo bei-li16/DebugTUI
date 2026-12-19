@@ -641,6 +641,8 @@ struct Engine {
     register_value_access: Option<crate::registers::provenance::Access>,
     register_catalogue: Result<Option<(crate::registers::Catalogue, String)>, String>,
     register_session: u64,
+    // Replaced on a real stop or a new session, not on sample invalidation.
+    r52_identity: Option<(u64, registers::StopMidr)>,
     register_access_fault: Option<String>,
     write_drafts: writes::Drafts,
     guest_return: Option<guest::ReturnOperation>,
@@ -815,6 +817,7 @@ impl Engine {
             register_value_access: None,
             register_catalogue,
             register_session: registers::new_session(),
+            r52_identity: None,
             register_access_fault: None,
             execution_failure: None,
             write_drafts: Default::default(),
@@ -984,6 +987,7 @@ impl Engine {
                 if r.kind == '*' && r.class == "running" {
                     self.state(state::RUNNING);
                 } else if r.kind == '*' && r.class == "stopped" {
+                    self.r52_identity = None;
                     self.guest_return_stop(&r);
                     if r.data.string("reason").starts_with("exited") {
                         self.snapshot.generation += 1;
@@ -1528,6 +1532,7 @@ impl Engine {
         {
             return Ok(false);
         }
+        self.r52_identity = None;
         self.snapshot.generation += 1;
         self.snapshot.assembly.clear();
         self.snapshot.memory.clear();

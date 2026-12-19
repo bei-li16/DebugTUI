@@ -5,7 +5,7 @@
   "compiler_version": "x86_64-w64-mingw32-gcc-win32 (GCC) 10-win32 20220113\nCopyright (C) 2020 Free Software Foundation, Inc.\nThis is free software; see the source for copying conditions.  There is NO\nwarranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.",
   "corresponding_source": {
     "name": "corresponding-source.zip",
-    "sha256": "730162c76365514e768873e30de07cfd47e1c1c48028f03c639cace08a9a9381"
+    "sha256": "baf8ecc6a15eb09e77290d13bb22b1883e77b4953a3c6698638aa411a7a69079"
   },
   "dependency_sources": {
     "format": 1,
@@ -58,20 +58,20 @@
       "sha256": "edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6"
     },
     "PROVENANCE.txt": {
-      "bytes": 1290,
-      "sha256": "5c99d73e86c4615a7860d9df2f75b9a4be3ef8728937ee0bb0181b1bfe875a93"
+      "bytes": 1304,
+      "sha256": "5d3f6896dc91e6fe89e208d5115e21890b551405b05935e16245d0315cf45e25"
     },
     "bin/libhidapi-0.dll": {
-      "bytes": 586234,
-      "sha256": "a4477b08e86a2841b00e9b0510d128742a48456204513aa4243e7b04b025b8e3"
+      "bytes": 62665,
+      "sha256": "3a8beef35cc7b9077ec46b892c029f4905e24b82ac246e7c9036d68be27968cd"
     },
     "bin/libusb-1.0.dll": {
-      "bytes": 1532581,
-      "sha256": "fb00fff58b6ca909e27a0e520ddbbb65bc6b1e2480b65925eb8eb371e3af122f"
+      "bytes": 226971,
+      "sha256": "8890aea879c9717cc017b93ca11f359babf119f52f32a942ec2c6711cc06e86b"
     },
     "bin/openocd.exe": {
-      "bytes": 23915198,
-      "sha256": "6000759cc50eeea73a2a013ed88fa107bcc75c64e0792ad68da3bc875819522a"
+      "bytes": 4242917,
+      "sha256": "aa49549d5d295cb6fc5a7b015368eeb5fa60d6dec54db299e6675557cd4f9377"
     },
     "licenses/COPYING.LibJaylink": {
       "bytes": 18092,
@@ -316,40 +316,43 @@
   "native_backend_test": {
     "backend_commands_passed": true,
     "backend_path": "bin/openocd.exe",
-    "backend_sha256": "6000759cc50eeea73a2a013ed88fa107bcc75c64e0792ad68da3bc875819522a",
-    "backend_version": "Open On-Chip Debugger 0.12.0+dev-snapshot (2026-12-17-13:37)\nLicensed under GNU GPL v2\nFor bug reports, read\n\thttp://openocd.org/doc/doxygen/bugs.html",
+    "backend_sha256": "aa49549d5d295cb6fc5a7b015368eeb5fa60d6dec54db299e6675557cd4f9377",
+    "backend_version": "Open On-Chip Debugger 0.12.0+dev-gd3ebb8d-dirty (2026-12-19-16:00)\nLicensed under GNU GPL v2\nFor bug reports, read\n\thttp://openocd.org/doc/doxygen/bugs.html",
     "banked_protocol": "debugtui-armv8-banked-2 external-identity current-el dspsr dlr mrs physical-readback no-mode-change stop-on-fault",
-    "banked_transaction_binary_sha256": "d71b51782c7787d8d77d8e07322ed4bf7018fd7df5f08afd6c3afbea4d0bfe27",
+    "banked_transaction_binary_sha256": "84ee2e4a6677c7ff66497d473a0223e8bc7f3e92ba36b75c97cb180395eee0cc",
     "banked_transaction_passed": true,
     "board_tests_executed": false,
     "gic_protocol": "debugtui-armv8-gic-1 external-identity current-el fresh-capacity physical-icc hyp-ich no-ack no-enable stop-on-fault",
-    "gic_transaction_binary_sha256": "8481369afa7b93329e82759f559a74b37d3de44b972443061ec3f367e2a017e5",
+    "gic_transaction_binary_sha256": "5f3cf9243076ea1b1aefde0043d7cc8a98ffc4f882d223317ed633d252747074",
     "gic_transaction_passed": true,
     "limitations": [
       "Transport/exception execution requires the deferred physical-core cases."
     ],
-    "patch_sha256": "72e0ccbe26a240eaa538dcb1f0b0ef4b0f3e70a3448a05dc480e6f1746478794",
+    "patch_sha256": "44f25f5fd3c286e1f668bc414e2b38a31a4432fbc76f167c268f046560b2c6a0",
     "pmu_protocol": "debugtui-armv8-pmu-1 external-identity current-el fresh-count direct-index mrrc64 no-enable no-selector-write stop-on-fault",
-    "pmu_transaction_binary_sha256": "b6aa35c7a6ec985b226fa0e019fe3c02974e86d7a28707b85104d9f3d97cf5e8",
+    "pmu_transaction_binary_sha256": "dd5c68dd17177845ed58b5880ffb389bfea9ad87b37c66ef3ffbe45537a501a2",
     "pmu_transaction_passed": true,
     "r52_core_protocol": "debugtui-r52-core-1 external-identity current-el2 dspsr dlr fresh-capacity scratch-readback stop-on-fault",
-    "r52_core_transaction_binary_sha256": "7c44f50a8c611cb0471c0d67c7e70bf4fda5f119bbc87b19487995ce499b0085",
+    "r52_core_transaction_binary_sha256": "df70c4d5ef4f6d6f5ca5066e94ee02ed15f7c571e4e56e946fcba9e6a7ad1405",
     "r52_core_transaction_passed": true,
     "r52_selector_protocol": "debugtui-r52-selector-1 external-identity current-el2 dspsr dlr fresh-capacity selector-readback isb scratch-readback stop-on-fault",
-    "r52_selector_transaction_binary_sha256": "96673b6a78806590f1bf5c24be1034749c2af3d2aa4e4f5b02acd5fe572afaf1",
+    "r52_selector_transaction_binary_sha256": "aff46941b40e9db75ba7121f8a237c72a6c6043ebfd4ed11ab81fca9a2560728",
     "r52_selector_transaction_passed": true,
     "revision": "d3ebb8d2b9adbfd9a13072e8e446f424b5ff3c0e",
     "timer_protocol": "debugtui-armv8-timer-1 external-identity current-el dspsr dlr scratch-readback no-mode-change stop-on-fault",
-    "timer_transaction_binary_sha256": "588c113cd5976579cbcc0cbdbc6e6cc8b6fb66b3439bbefe83f40313be1696b6",
+    "timer_transaction_binary_sha256": "7da7a8680ff45af80b273f3d652444679b35e2c935f43b7aabb95c42ad3a4377",
     "timer_transaction_passed": true,
-    "transaction_binary_sha256": "49f42b41ee735e6804fd08da63451762c21563075e7d3ee533e3091464a8346d",
+    "transaction_binary_sha256": "ff599ef610df61e9cfa44f91ad65f2e0510ecc30df200cc1f63b4aa27607294b",
     "transaction_passed": true,
+    "vfp_control_write_protocol": "debugtui-armv8-vfp-write-3 fpscr raw32 vmsr vmrs fresh-merge external-identity current-el scratch-readback no-enable stop-on-fault expected-proof",
+    "vfp_control_write_transaction_binary_sha256": "745a8ca8efdbff7c6b63eacf956eb5e35761a2ddd13f0a0ae69c033a09b1cd15",
+    "vfp_control_write_transaction_passed": true,
     "vfp_protocol": "debugtui-armv8-vfp-2 external-identity current-el dspsr dlr vmrs pair-readback no-enable stop-on-fault",
-    "vfp_transaction_binary_sha256": "665e6328b334b234d2266efb5e043ef76f81273d007caeac8e226b76b337cb5e",
+    "vfp_transaction_binary_sha256": "b24b12179eafd19908d07d7f699d2cd33d7a97312d8a32560e464c6d393ec0ea",
     "vfp_transaction_passed": true,
     "vfp_write_deferred_driver_passed": true,
     "vfp_write_protocol": "debugtui-armv8-vfp-write-2 external-identity current-el dspsr dlr vmov raw-pair fresh-merge scratch-readback no-enable stop-on-fault",
-    "vfp_write_transaction_binary_sha256": "1ee53e0b03d03ef2a8d05853e1ae55600b0f59130c4a89175f5cdc5c7054c71d",
+    "vfp_write_transaction_binary_sha256": "745a8ca8efdbff7c6b63eacf956eb5e35761a2ddd13f0a0ae69c033a09b1cd15",
     "vfp_write_transaction_passed": true
   },
   "native_profiles_verified": [
@@ -359,7 +362,7 @@
     "cmsis-dap-both-backends"
   ],
   "native_windows_verified": true,
-  "patch_sha256": "72e0ccbe26a240eaa538dcb1f0b0ef4b0f3e70a3448a05dc480e6f1746478794",
+  "patch_sha256": "44f25f5fd3c286e1f668bc414e2b38a31a4432fbc76f167c268f046560b2c6a0",
   "pe_dependencies": {
     "libhidapi-0.dll": [
       "kernel32.dll",
@@ -383,16 +386,17 @@
   "r52_core_protocol": "debugtui-r52-core-1 external-identity current-el2 dspsr dlr fresh-capacity scratch-readback stop-on-fault",
   "r52_selector_protocol": "debugtui-r52-selector-1 external-identity current-el2 dspsr dlr fresh-capacity selector-readback isb scratch-readback stop-on-fault",
   "recipe_sha256": {
-    "0001-debugtui-armv8-register-adapter.patch": "72e0ccbe26a240eaa538dcb1f0b0ef4b0f3e70a3448a05dc480e6f1746478794",
+    "0001-debugtui-armv8-register-adapter.patch": "44f25f5fd3c286e1f668bc414e2b38a31a4432fbc76f167c268f046560b2c6a0",
     "build-windows.sh": "457ef342bd2b69837010060406730f06a8aed0320ac4ac66fe6c38649cf1ed9b",
-    "source.lock.json": "45d3add1f2b15b6e176f911066002cee1f490a3053fc57c80e5dc5e381425a29",
-    "test.py": "2591cd815c13ff36d1c9be152d73e444a5cf62c56e86a74f9136e7d1f30dff35",
+    "source.lock.json": "5d695e86dc66c5ab65c725d6610101f7646241b014f8abd3915a7905428af258",
+    "test.py": "f597cc6fdbb92c2e83614a1364ceab86328ed2825468a4c119b010318fa2b6c9",
     "windows-dependencies.lock.json": "f5ddb6ef226bce85981dfec853a10c9bebd721857341b55ecc07caaacd84c2c1",
-    "windows.py": "d029f9ada45cb19aa8329e902cbafaa6085f55456893213b9793699b8c8b1b9f"
+    "windows.py": "8b13f69c42ac574faa4f32efa379f570abab5834b660146767cdb1521b8e563b"
   },
   "source_revision": "d3ebb8d2b9adbfd9a13072e8e446f424b5ff3c0e",
   "target": "x86_64-w64-mingw32",
   "timer_protocol": "debugtui-armv8-timer-1 external-identity current-el dspsr dlr scratch-readback no-mode-change stop-on-fault",
+  "vfp_control_write_protocol": "debugtui-armv8-vfp-write-3 fpscr raw32 vmsr vmrs fresh-merge external-identity current-el scratch-readback no-enable stop-on-fault expected-proof",
   "vfp_protocol": "debugtui-armv8-vfp-2 external-identity current-el dspsr dlr vmrs pair-readback no-enable stop-on-fault",
   "vfp_write_protocol": "debugtui-armv8-vfp-write-2 external-identity current-el dspsr dlr vmov raw-pair fresh-merge scratch-readback no-enable stop-on-fault"
 }

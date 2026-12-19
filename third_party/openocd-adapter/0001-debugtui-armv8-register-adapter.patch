@@ -1,5 +1,5 @@
 diff --git a/src/target/Makefile.am b/src/target/Makefile.am
-index 3d855ab..ac80e97 100644
+index 3d855ab52fc34b27b5f31126fa8ffa8cf0918a46..ac80e97e0e242f62671b9070880e0671e64a86dc 100644
 --- a/src/target/Makefile.am
 +++ b/src/target/Makefile.am
 @@ -187,6 +187,14 @@ ARC_SRC = \
@@ -18,7 +18,7 @@ index 3d855ab..ac80e97 100644
  	%D%/armv8_cache.h \
  	%D%/avrt.h \
 diff --git a/src/target/aarch64.c b/src/target/aarch64.c
-index 19ab923..1943ad4 100644
+index 19ab92319900a3547dfcc2c411d106cfb38fbce0..3a5ac14971a0d4eaf5103172f1c1152db30d8647 100644
 --- a/src/target/aarch64.c
 +++ b/src/target/aarch64.c
 @@ -15,6 +15,13 @@
@@ -75,7 +75,7 @@ index 19ab923..1943ad4 100644
  
  		command_print(CMD, "0x%" PRIx32, value);
  	}
-@@ -3229,7 +3248,569 @@ COMMAND_HANDLER(aarch64_mcrmrc_command)
+@@ -3229,7 +3248,639 @@ COMMAND_HANDLER(aarch64_mcrmrc_command)
  	return ERROR_OK;
  }
  
@@ -228,19 +228,66 @@ index 19ab923..1943ad4 100644
 +
 +COMMAND_HANDLER(aarch64_debugtui_vfp_write_protocol_command)
 +{
++	if (CMD_ARGC > 1 || (CMD_ARGC == 1 && strcmp(CMD_ARGV[0], "bound-midr")))
++		return ERROR_COMMAND_SYNTAX_ERROR;
++	command_print(CMD, "%s%s", DEBUGTUI_VFP_WRITE_PROTOCOL, CMD_ARGC ? " expected-midr" : "");
++	return ERROR_OK;
++}
++
++COMMAND_HANDLER(aarch64_debugtui_vfp_control_write_protocol_command)
++{
 +	if (CMD_ARGC)
 +		return ERROR_COMMAND_SYNTAX_ERROR;
-+	command_print(CMD, "%s", DEBUGTUI_VFP_WRITE_PROTOCOL);
++	command_print(CMD, "%s", DEBUGTUI_VFP_CONTROL_WRITE_PROTOCOL);
 +	return ERROR_OK;
++}
++
++/* AArch32 fpscr aliases ARMV8_FPSR. The ARM32 cache shares arch_info
++ * with the primary register but has independent dirty/valid flags. */
++static bool aarch64_debugtui_pending(struct reg_cache *cache, unsigned int index)
++{
++	struct reg *reg = &cache->reg_list[index];
++	if (reg->dirty)
++		return true;
++	for (struct reg_cache *shadow = cache->next; shadow; shadow = shadow->next) {
++		for (unsigned int i = 0; i < shadow->num_regs; i++) {
++			if (shadow->reg_list[i].arch_info == reg->arch_info && shadow->reg_list[i].dirty)
++				return true;
++		}
++	}
++	return false;
++}
++
++static void aarch64_debugtui_invalidate(struct reg_cache *cache, unsigned int index)
++{
++	struct reg *reg = &cache->reg_list[index];
++	reg->valid = false;
++	for (struct reg_cache *shadow = cache->next; shadow; shadow = shadow->next) {
++		for (unsigned int i = 0; i < shadow->num_regs; i++) {
++			if (shadow->reg_list[i].arch_info == reg->arch_info)
++				shadow->reg_list[i].valid = false;
++		}
++	}
 +}
 +
 +COMMAND_HANDLER(aarch64_debugtui_vfp_write_command)
 +{
-+	if (CMD_ARGC != 2)
-+		return ERROR_COMMAND_SYNTAX_ERROR;
++	bool control = strcmp(CMD_NAME, "vfp_control_write") == 0;
 +	struct armv8_debugtui_vfp_write_request request;
-+	if (!armv8_debugtui_vfp_write_request(CMD_ARGV[0], CMD_ARGV[1], &request))
-+		return ERROR_COMMAND_ARGUMENT_INVALID;
++	struct armv8_debugtui_vfp_control_write_request fpscr;
++	if (control) {
++		if (CMD_ARGC != 4 + DEBUGTUI_FPSCR_PROOF_WORDS)
++			return ERROR_COMMAND_SYNTAX_ERROR;
++		if (!armv8_debugtui_vfp_control_write_request(CMD_ARGV[0], CMD_ARGV[1],
++			CMD_ARGV[2], CMD_ARGV[3], CMD_ARGV + 4, &fpscr))
++			return ERROR_COMMAND_ARGUMENT_INVALID;
++	} else {
++		if (CMD_ARGC != 2 && CMD_ARGC != 3)
++			return ERROR_COMMAND_SYNTAX_ERROR;
++		if (!armv8_debugtui_vfp_write_request(CMD_ARGV[0], CMD_ARGV[1],
++			CMD_ARGC == 3 ? CMD_ARGV[2] : NULL, &request))
++			return ERROR_COMMAND_ARGUMENT_INVALID;
++	}
 +	struct target *target = get_current_target(CMD_CTX);
 +	if (!target || !target_was_examined(target))
 +		return ERROR_TARGET_NOT_EXAMINED;
@@ -250,46 +297,56 @@ index 19ab923..1943ad4 100644
 +	if (target->state != TARGET_HALTED)
 +		return ERROR_TARGET_NOT_HALTED;
 +	struct reg_cache *cache = arm->core_cache;
-+	unsigned int index = ARMV8_V0 + request.read.pair;
-+	if (!cache || cache->num_regs <= ARMV8_FPCR)
++	if (!cache || !cache->reg_list || cache->num_regs <= ARMV8_FPCR)
 +		return ERROR_TARGET_INVALID;
-+	/* GDB register assignments are deferred until resume. Do not discard them
-+	 * or let a dirty vector/status cache overwrite this physical transaction. */
-+	const unsigned int guarded[] = {index, ARMV8_PC, ARMV8_XPSR, ARMV8_FPSR, ARMV8_FPCR};
-+	for (unsigned int i = 0; i < ARRAY_SIZE(guarded); i++) {
-+		if (cache->reg_list[guarded[i]].dirty) {
-+			command_print(CMD, "outcome not_sent reason pending-register-write");
-+			return ERROR_OK;
-+		}
-+	}
-+	struct armv8_debugtui_vfp_write_result result;
-+	bool sent = false, uncertain = false;
-+	int retval = armv8_dpm_debugtui_vfp_write(arm->dpm, &request, &result, &sent, &uncertain);
-+	if (sent) {
-+		struct reg *pair = &cache->reg_list[index];
-+		pair->valid = false;
-+		/* ARM32 D aliases share the pair's storage, but have separate validity. */
-+		for (struct reg_cache *shadow = cache->next; shadow; shadow = shadow->next) {
-+			for (unsigned int i = 0; i < shadow->num_regs; i++) {
-+				if (shadow->reg_list[i].arch_info == pair->arch_info)
-+					shadow->reg_list[i].valid = false;
-+			}
-+		}
-+	}
-+	if (uncertain) {
-+		target->state = TARGET_UNKNOWN;
-+		command_print(CMD, "Core state restoration failed: VFP write outcome unknown; reconnect required");
-+		return retval == ERROR_OK ? ERROR_FAIL : retval;
-+	}
-+	if (retval > 0 && retval != DEBUGTUI_VFP_WRITE_MISMATCH) {
-+		const char *reason = retval == DEBUGTUI_VFP_RESTRICTED ? "access-restricted" :
-+			retval == DEBUGTUI_VFP_DISABLED ? "feature-disabled" :
-+			retval == DEBUGTUI_VFP_NOT_IMPLEMENTED ? "not-implemented" : "writer-unsupported";
-+		command_print(CMD, "outcome not_sent reason %s", reason);
++	/* GDB assignments are deferred until resume. Preserve pending writes.
++	 * R0 is DPM scratch and is normally dirty on halt. Preserve it physically. */
++	unsigned int index = control ? ARMV8_FPSR : ARMV8_V0 + request.read.pair;
++	if (aarch64_debugtui_pending(cache, ARMV8_PC) || aarch64_debugtui_pending(cache, ARMV8_XPSR) ||
++		aarch64_debugtui_pending(cache, ARMV8_FPSR) || aarch64_debugtui_pending(cache, ARMV8_FPCR) ||
++		(!control && aarch64_debugtui_pending(cache, index))) {
++		command_print(CMD, "outcome not_sent reason pending-register-write");
 +		return ERROR_OK;
 +	}
-+	if (retval != ERROR_OK && retval != DEBUGTUI_VFP_WRITE_MISMATCH)
-+		return retval;
++	struct armv8_debugtui_vfp_write_result result;
++	struct armv8_debugtui_vfp_control_write_result receipt;
++	bool sent = false, uncertain = false;
++	int retval = control ?
++		armv8_dpm_debugtui_vfp_control_write(arm->dpm, &fpscr, &receipt, &sent, &uncertain) :
++		armv8_dpm_debugtui_vfp_write(arm->dpm, &request, &result, &sent, &uncertain);
++	if (sent) {
++		aarch64_debugtui_invalidate(cache, index);
++		if (control)
++			aarch64_debugtui_invalidate(cache, ARMV8_FPCR);
++	}
++	bool completed = retval == ERROR_OK || retval == DEBUGTUI_VFP_WRITE_MISMATCH;
++	if (uncertain || sent != completed) {
++		target->state = TARGET_UNKNOWN;
++		command_print(CMD, "Core state restoration failed: VFP write outcome unknown; reconnect required");
++		return retval < 0 ? retval : ERROR_FAIL;
++	}
++	if (!sent) {
++		if (retval < 0)
++			return retval;
++		command_print(CMD, "outcome not_sent reason %s", armv8_debugtui_vfp_write_reason(retval));
++		return ERROR_OK;
++	}
++	if (control) {
++		const struct armv8_debugtui_vfp_result *before = &receipt.before, *after = &receipt.observed;
++		command_print(CMD, "outcome %s mask 0x%08" PRIx32 " before 0x%08" PRIx32
++			" expected 0x%08" PRIx32 " value 0x%08" PRIx32
++			" midr 0x%08" PRIx32 " dscr 0x%08" PRIx32 " dspsr 0x%08" PRIx32 " dlr 0x%08" PRIx32
++			" hcptr 0x%08" PRIx32 " mvfr0 0x%08" PRIx32 " mvfr1 0x%08" PRIx32 " fpexc 0x%08" PRIx32
++			" midr_after 0x%08" PRIx32 " dscr_after 0x%08" PRIx32 " dspsr_after 0x%08" PRIx32
++			" dlr_after 0x%08" PRIx32 " hcptr_after 0x%08" PRIx32 " mvfr0_after 0x%08" PRIx32
++			" mvfr1_after 0x%08" PRIx32 " fpexc_after 0x%08" PRIx32,
++			retval == ERROR_OK ? "verified" : "mismatch", fpscr.mask, (uint32_t)before->words[0],
++			receipt.expected, (uint32_t)after->words[0], before->midr, before->dscr, before->dspsr,
++			before->dlr, before->hcptr, before->mvfr0, before->mvfr1, before->fpexc,
++			after->midr, after->dscr, after->dspsr, after->dlr, after->hcptr, after->mvfr0,
++			after->mvfr1, after->fpexc);
++		return ERROR_OK;
++	}
 +	command_print(CMD, "outcome %s before 0x%016" PRIx64 "%016" PRIx64
 +		" expected 0x%016" PRIx64 "%016" PRIx64 " value 0x%016" PRIx64 "%016" PRIx64
 +		" mvfr0 0x%08" PRIx32 " mvfr1 0x%08" PRIx32 " fpexc 0x%08" PRIx32
@@ -443,9 +500,9 @@ index 19ab923..1943ad4 100644
 +
 +COMMAND_HANDLER(aarch64_debugtui_r52_protocol_command)
 +{
-+	if (CMD_ARGC)
++	if (CMD_ARGC > 1 || (CMD_ARGC == 1 && strcmp(CMD_ARGV[0], "feature-ids")))
 +		return ERROR_COMMAND_SYNTAX_ERROR;
-+	command_print(CMD, "%s", DEBUGTUI_R52_PROTOCOL);
++	command_print(CMD, "%s%s", DEBUGTUI_R52_PROTOCOL, CMD_ARGC ? " feature-ids" : "");
 +	return ERROR_OK;
 +}
 +
@@ -487,16 +544,19 @@ index 19ab923..1943ad4 100644
 +
 +COMMAND_HANDLER(aarch64_debugtui_r52_selector_protocol_command)
 +{
-+	if (CMD_ARGC)
++	if (CMD_ARGC > 1 || (CMD_ARGC == 1 && strcmp(CMD_ARGV[0], "bound-midr")))
 +		return ERROR_COMMAND_SYNTAX_ERROR;
-+	command_print(CMD, "%s", DEBUGTUI_R52_SELECTOR_PROTOCOL);
++	command_print(CMD, "%s%s", DEBUGTUI_R52_SELECTOR_PROTOCOL, CMD_ARGC ? " expected-midr" : "");
 +	return ERROR_OK;
 +}
 +
 +COMMAND_HANDLER(aarch64_debugtui_r52_select_command)
 +{
-+	if (CMD_ARGC != 3)
++	if (CMD_ARGC != 3 && CMD_ARGC != 4)
 +		return ERROR_COMMAND_SYNTAX_ERROR;
++	struct armv8_debugtui_midr_guard guard;
++	if (!armv8_debugtui_parse_midr(CMD_ARGC == 4 ? CMD_ARGV[3] : NULL, &guard))
++		return ERROR_COMMAND_ARGUMENT_INVALID;
 +	if (strcmp(CMD_ARGV[0], "el1") && strcmp(CMD_ARGV[0], "el2"))
 +		return ERROR_COMMAND_ARGUMENT_INVALID;
 +	unsigned int bank = strcmp(CMD_ARGV[0], "el2") == 0, index, count;
@@ -514,7 +574,7 @@ index 19ab923..1943ad4 100644
 +		return ERROR_TARGET_NOT_HALTED;
 +	struct armv8_debugtui_r52_selector_result result;
 +	bool uncertain = false;
-+	int retval = armv8_dpm_debugtui_r52_select(arm->dpm, bank, index, count, &result, &uncertain);
++	int retval = armv8_dpm_debugtui_r52_select(arm->dpm, bank, index, count, &guard, &result, &uncertain);
 +	if (uncertain) {
 +		target->state = TARGET_UNKNOWN;
 +		command_print(CMD, "Core state restoration failed: R52 selector outcome unknown; reconnect required");
@@ -540,22 +600,22 @@ index 19ab923..1943ad4 100644
 +	{
 +		.name = "debugtui_r52_selector_protocol", .mode = COMMAND_ANY,
 +		.handler = aarch64_debugtui_r52_selector_protocol_command,
-+		.help = "report bounded MPU selector protocol without target access", .usage = "",
++		.help = "report bounded MPU selector protocol without target access", .usage = "[bound-midr]",
 +	},
 +	{
 +		.name = "r52_select", .mode = COMMAND_EXEC, .handler = aarch64_debugtui_r52_select_command,
-+		.help = "read one R52 MPU BAR/LAR pair with current EL2 proof and selector restore readback",
-+		.usage = "el1|el2 index expected_count",
++		.help = "read one R52/R52+ MPU BAR/LAR pair at EL2 with restore readback; MIDR required for R52+",
++		.usage = "el1|el2 index expected_count [expected_midr]",
 +	},
 +	{
 +		.name = "debugtui_r52_protocol", .mode = COMMAND_ANY,
 +		.handler = aarch64_debugtui_r52_protocol_command,
-+		.help = "report bounded R52 current EL2 read protocol without target access", .usage = "",
++		.help = "report bounded R52 current EL2 read protocol without target access", .usage = "[feature-ids]",
 +	},
 +	{
 +		.name = "r52_read", .mode = COMMAND_EXEC, .handler = aarch64_debugtui_r52_command,
 +		.help = "read R52 identity/control/direct MPU with current EL2 proof and fresh capacity",
-+		.usage = "midr|mpidr|sctlr|hsctlr|cpacr|hcr|mpuir|hmpuir|prselr|hprselr|hprenr|mair0|mair1|hmair0|hmair1|prbar0..23|prlar0..23|hprbar0..23|hprlar0..23",
++		.usage = "midr|mpidr|id_pfr1|id_dfr0|sctlr|hsctlr|cpacr|hcr|mpuir|hmpuir|prselr|hprselr|hprenr|mair0|mair1|hmair0|hmair1|prbar0..23|prlar0..23|hprbar0..23|hprlar0..23",
 +	},
 +	{
 +		.name = "debugtui_gic_protocol", .mode = COMMAND_ANY,
@@ -588,14 +648,24 @@ index 19ab923..1943ad4 100644
 +		.usage = "cntfrq|cntkctl|cntp_tval|cntp_ctl|cntv_tval|cntv_ctl|cnthctl|cnthp_tval|cnthp_ctl|cntpct|cntvct|cntp_cval|cntv_cval|cntvoff|cnthp_cval",
 +	},
 +	{
++		.name = "debugtui_vfp_control_write_protocol", .mode = COMMAND_ANY,
++		.handler = aarch64_debugtui_vfp_control_write_protocol_command,
++		.help = "report the independent FPSCR field writer protocol without target access", .usage = "",
++	},
++	{
++		.name = "vfp_control_write", .mode = COMMAND_EXEC, .handler = aarch64_debugtui_vfp_write_command,
++		.help = "write one AHP, DN, FZ or RMode field with exact MIDR and fresh FPSCR readback",
++		.usage = "fpscr mask positioned_value midr dscr_state dspsr dlr hcptr mvfr0 mvfr1 fpexc",
++	},
++	{
 +		.name = "debugtui_vfp_write_protocol", .mode = COMMAND_ANY,
 +		.handler = aarch64_debugtui_vfp_write_protocol_command,
-+		.help = "report the independent raw VFP writer protocol without target access", .usage = "",
++		.help = "report the independent raw VFP writer protocol without target access", .usage = "[bound-midr]",
 +	},
 +	{
 +		.name = "vfp_write", .mode = COMMAND_EXEC, .handler = aarch64_debugtui_vfp_write_command,
-+		.help = "write R52 S/D/Q raw bits in proven Hyp permissions; preserve fresh sibling bits; Q is not atomic",
-+		.usage = "s0..s31|d0..d31|q0..q15 fixed_width_raw_hex",
++		.help = "write D13-only S/D/Q raw bits in proven Hyp permissions; preserve fresh sibling bits; Q is not atomic",
++		.usage = "s0..s31|d0..d31|q0..q15 fixed_width_raw_hex [expected_midr]",
 +	},
 +	{
 +		.name = "debugtui_vfp_protocol", .mode = COMMAND_ANY,
@@ -647,16 +717,17 @@ index 19ab923..1943ad4 100644
  		.handler = aarch64_handle_cache_info_command,
 diff --git a/src/target/armv8_debugtui.h b/src/target/armv8_debugtui.h
 new file mode 100644
-index 0000000..9e0dde2
+index 0000000000000000000000000000000000000000..332680580ab7d7b2e7bc30bcf7198e5c73a1010b
 --- /dev/null
 +++ b/src/target/armv8_debugtui.h
-@@ -0,0 +1,107 @@
+@@ -0,0 +1,160 @@
 +/* SPDX-License-Identifier: GPL-2.0-or-later */
 +#ifndef OPENOCD_TARGET_ARMV8_DEBUGTUI_H
 +#define OPENOCD_TARGET_ARMV8_DEBUGTUI_H
 +
 +#include <stdint.h>
 +#include <stdbool.h>
++#include <string.h>
 +#include "arm_opcodes.h"
 +
 +/* Transport-independent transaction, also compiled by the fault-injection test.
@@ -680,10 +751,62 @@ index 0000000..9e0dde2
 + * bit-layout, capacity or access-semantics differences between the two
 + * manuals, so the family shares these adapted protocols; chip-specific
 + * identity values are validated separately by the host. */
++static inline bool armv8_debugtui_r52_d13(uint32_t midr)
++{
++	return (midr & UINT32_C(0xff0ffff0)) == UINT32_C(0x410fd130);
++}
++
 +static inline bool armv8_debugtui_r52_family(uint32_t midr)
 +{
-+	const uint32_t masked = midr & UINT32_C(0xff0ffff0);
-+	return masked == UINT32_C(0x410fd130) || masked == UINT32_C(0x410fd160);
++	return armv8_debugtui_r52_d13(midr) || (midr & UINT32_C(0xff0ffff0)) == UINT32_C(0x410fd160);
++}
++
++/* MIDR and raw VFP bits use the same fixed-width, literal 0x syntax. */
++static inline bool armv8_debugtui_parse_raw(const char *raw, unsigned int digits, uint64_t value[2])
++{
++	if (!digits || digits > 32 || strlen(raw) != digits + 2 || raw[0] != '0' || raw[1] != 'x')
++		return false;
++	value[0] = value[1] = 0;
++	for (unsigned int i = 0; i < digits; i++) {
++		char c = raw[i + 2];
++		unsigned int digit;
++		if (c >= '0' && c <= '9')
++			digit = c - '0';
++		else if (c >= 'a' && c <= 'f')
++			digit = c - 'a' + 10;
++		else if (c >= 'A' && c <= 'F')
++			digit = c - 'A' + 10;
++		else
++			return false;
++		unsigned int word = (digits - 1 - i) / 16;
++		value[word] = (value[word] << 4) | digit;
++	}
++	return true;
++}
++
++struct armv8_debugtui_midr_guard {
++	uint32_t expected;
++	bool legacy;
++};
++
++/* Only an omitted argument selects the D13-only legacy command. */
++static inline bool armv8_debugtui_parse_midr(const char *raw, struct armv8_debugtui_midr_guard *guard)
++{
++	uint64_t value[2];
++	if (!raw) {
++		*guard = (struct armv8_debugtui_midr_guard){.legacy = true};
++		return true;
++	}
++	if (!armv8_debugtui_parse_raw(raw, 8, value) || !armv8_debugtui_r52_family((uint32_t)value[0]))
++		return false;
++	*guard = (struct armv8_debugtui_midr_guard){.expected = (uint32_t)value[0]};
++	return true;
++}
++
++static inline bool armv8_debugtui_midr_changed(const struct armv8_debugtui_midr_guard *guard,
++	uint32_t actual)
++{
++	return !guard->legacy && actual != guard->expected;
 +}
 +
 +static inline int armv8_debugtui_mrc_mcr_transfer(const struct armv8_debugtui_io *io,
@@ -760,7 +883,7 @@ index 0000000..9e0dde2
 +#endif
 diff --git a/src/target/armv8_debugtui_banked.h b/src/target/armv8_debugtui_banked.h
 new file mode 100644
-index 0000000..482c564
+index 0000000000000000000000000000000000000000..171292925505ccac314031c752028cd4d8fce666
 --- /dev/null
 +++ b/src/target/armv8_debugtui_banked.h
 @@ -0,0 +1,180 @@
@@ -946,7 +1069,7 @@ index 0000000..482c564
 +#endif
 diff --git a/src/target/armv8_debugtui_gic.h b/src/target/armv8_debugtui_gic.h
 new file mode 100644
-index 0000000..7250938
+index 0000000000000000000000000000000000000000..3cef0ddad55c0fe223990543e0a497e78cc558f6
 --- /dev/null
 +++ b/src/target/armv8_debugtui_gic.h
 @@ -0,0 +1,187 @@
@@ -1139,7 +1262,7 @@ index 0000000..7250938
 +#endif
 diff --git a/src/target/armv8_debugtui_pmu.h b/src/target/armv8_debugtui_pmu.h
 new file mode 100644
-index 0000000..3438d53
+index 0000000000000000000000000000000000000000..c356608464202fbadf95eb27bb4bd03f432296b9
 --- /dev/null
 +++ b/src/target/armv8_debugtui_pmu.h
 @@ -0,0 +1,155 @@
@@ -1300,10 +1423,10 @@ index 0000000..3438d53
 +#endif
 diff --git a/src/target/armv8_debugtui_r52.h b/src/target/armv8_debugtui_r52.h
 new file mode 100644
-index 0000000..becf53d
+index 0000000000000000000000000000000000000000..5e84734da6f66e03b05dc401579176ba95d94db2
 --- /dev/null
 +++ b/src/target/armv8_debugtui_r52.h
-@@ -0,0 +1,353 @@
+@@ -0,0 +1,368 @@
 +/* SPDX-License-Identifier: GPL-2.0-or-later */
 +#ifndef OPENOCD_TARGET_ARMV8_DEBUGTUI_R52_H
 +#define OPENOCD_TARGET_ARMV8_DEBUGTUI_R52_H
@@ -1318,6 +1441,7 @@ index 0000000..becf53d
 +#define DEBUGTUI_R52_NOT_IMPLEMENTED 4
 +#define DEBUGTUI_R52_CAPACITY_CHANGED 5
 +#define DEBUGTUI_R52_SELECTOR_INVALID 6
++#define DEBUGTUI_R52_IDENTITY_CHANGED 7
 +#define DEBUGTUI_R52_ISB UINT32_C(0xf3bf8f6f)
 +#define DEBUGTUI_R52_SELECTOR_PROTOCOL "debugtui-r52-selector-1 external-identity current-el2 dspsr dlr fresh-capacity selector-readback isb scratch-readback stop-on-fault"
 +
@@ -1331,6 +1455,8 @@ index 0000000..becf53d
 +static const struct armv8_debugtui_r52_register armv8_debugtui_r52_scalars[] = {
 +	{"midr", 0, 0, 0, 0, -1, -1},
 +	{"mpidr", 0, 0, 0, 5, -1, -1},
++	{"id_pfr1", 0, 0, 1, 1, -1, -1},
++	{"id_dfr0", 0, 0, 1, 2, -1, -1},
 +	{"sctlr", 0, 1, 0, 0, -1, -1},
 +	{"hsctlr", 4, 1, 0, 0, -1, -1},
 +	{"cpacr", 0, 1, 0, 2, -1, -1},
@@ -1387,6 +1513,7 @@ index 0000000..becf53d
 +		code == DEBUGTUI_R52_NOT_IMPLEMENTED ? "debugtui-r52:not-implemented" :
 +		code == DEBUGTUI_R52_CAPACITY_CHANGED ? "debugtui-r52:capacity-changed" :
 +		code == DEBUGTUI_R52_SELECTOR_INVALID ? "debugtui-r52:selector-invalid" :
++		code == DEBUGTUI_R52_IDENTITY_CHANGED ? "debugtui-r52:identity-changed" :
 +		"debugtui-r52:reader-unsupported";
 +}
 +
@@ -1505,12 +1632,31 @@ index 0000000..becf53d
 +	uint32_t original, restored, base, limit;
 +};
 +
++/* Recheck the original raw identity before each MCR, including restoration.
++ * A change after injection invalidates the transaction. Never retry on a new core. */
++static inline int armv8_debugtui_r52_write_selector(const struct armv8_debugtui_timer_io *io,
++	unsigned int bank, uint32_t value, uint32_t midr)
++{
++	uint32_t actual;
++	int retval = io->read_debug(io->core.context, DEBUGTUI_TIMER_MIDR, &actual);
++	if (retval != 0)
++		return retval;
++	if (actual != midr)
++		return -1;
++	retval = armv8_debugtui_mrc_mcr_transfer(&io->core,
++		ARMV4_5_MCR(15, 4 * bank, 0, 6, 2, 1), true, &value);
++	if (retval != 0)
++		return retval;
++	return io->core.execute(io->core.context, DEBUGTUI_R52_ISB);
++}
++
 +/* TRM §§4.3.50/.87: never write an invalid selector, even to restore it.
 + * Only reviewed EL2 accesses to PRSELR/HPRSELR and selected BAR/LAR are
 + * accepted. The opcode execution callback checks the physical debug state
 + * around each injection. Faults stop immediately, including during restore. */
 +static inline int armv8_debugtui_r52_select(const struct armv8_debugtui_timer_io *io,
 +	unsigned int bank, unsigned int index, unsigned int expected_count,
++	const struct armv8_debugtui_midr_guard *guard,
 +	struct armv8_debugtui_r52_selector_result *result, bool *uncertain)
 +{
 +	struct armv8_debugtui_r52_selector_result sample = {0};
@@ -1534,7 +1680,9 @@ index 0000000..becf53d
 +	retval = io->read_debug(io->core.context, DEBUGTUI_TIMER_MIDR, &proof->midr);
 +	if (retval != 0)
 +		goto fault;
-+	if (!armv8_debugtui_r52_family(proof->midr))
++	if (armv8_debugtui_midr_changed(guard, proof->midr))
++		return DEBUGTUI_R52_IDENTITY_CHANGED;
++	if (!armv8_debugtui_r52_family(proof->midr) || (guard->legacy && !armv8_debugtui_r52_d13(proof->midr)))
 +		return DEBUGTUI_R52_UNSUPPORTED;
 +	if ((proof->dscr >> 8 & 3) != 2)
 +		return bank ? DEBUGTUI_R52_RESTRICTED : DEBUGTUI_R52_UNKNOWN;
@@ -1570,12 +1718,7 @@ index 0000000..becf53d
 +	if (retval != 0)
 +		goto fault;
 +	if (sample.original != index) {
-+		after = index;
-+		retval = armv8_debugtui_mrc_mcr_transfer(&io->core,
-+			ARMV4_5_MCR(15, 4 * bank, 0, 6, 2, 1), true, &after);
-+		if (retval != 0)
-+			goto fault;
-+		retval = io->core.execute(io->core.context, DEBUGTUI_R52_ISB);
++		retval = armv8_debugtui_r52_write_selector(io, bank, index, proof->midr);
 +		if (retval != 0)
 +			goto fault;
 +	}
@@ -1596,12 +1739,7 @@ index 0000000..becf53d
 +	if (retval != 0)
 +		goto fault;
 +	if (sample.original != index) {
-+		after = sample.original;
-+		retval = armv8_debugtui_mrc_mcr_transfer(&io->core,
-+			ARMV4_5_MCR(15, 4 * bank, 0, 6, 2, 1), true, &after);
-+		if (retval != 0)
-+			goto fault;
-+		retval = io->core.execute(io->core.context, DEBUGTUI_R52_ISB);
++		retval = armv8_debugtui_r52_write_selector(io, bank, sample.original, proof->midr);
 +		if (retval != 0)
 +			goto fault;
 +	}
@@ -1659,7 +1797,7 @@ index 0000000..becf53d
 +#endif
 diff --git a/src/target/armv8_debugtui_timer.h b/src/target/armv8_debugtui_timer.h
 new file mode 100644
-index 0000000..c1f169b
+index 0000000000000000000000000000000000000000..aac5757728f4a454f272532358046634c3e1af90
 --- /dev/null
 +++ b/src/target/armv8_debugtui_timer.h
 @@ -0,0 +1,169 @@
@@ -1834,10 +1972,10 @@ index 0000000..c1f169b
 +#endif
 diff --git a/src/target/armv8_debugtui_vfp.h b/src/target/armv8_debugtui_vfp.h
 new file mode 100644
-index 0000000..7472475
+index 0000000000000000000000000000000000000000..209e9a7e919b9c1abdb3cf3fd230325e1f620898
 --- /dev/null
 +++ b/src/target/armv8_debugtui_vfp.h
-@@ -0,0 +1,211 @@
+@@ -0,0 +1,233 @@
 +/* SPDX-License-Identifier: GPL-2.0-or-later */
 +#ifndef OPENOCD_TARGET_ARMV8_DEBUGTUI_VFP_H
 +#define OPENOCD_TARGET_ARMV8_DEBUGTUI_VFP_H
@@ -1849,6 +1987,7 @@ index 0000000..7472475
 +#define DEBUGTUI_VFP_RESTRICTED 2
 +#define DEBUGTUI_VFP_DISABLED 3
 +#define DEBUGTUI_VFP_NOT_IMPLEMENTED 4
++#define DEBUGTUI_VFP_IDENTITY_CHANGED 6
 +#define DEBUGTUI_VMRS(reg) (UINT32_C(0xeef00a10) | ((reg) << 16))
 +#define DEBUGTUI_READ_HCPTR ARMV4_5_MRC(15, 4, 0, 1, 1, 2)
 +
@@ -1915,8 +2054,8 @@ index 0000000..7472475
 +	return 0;
 +}
 +
-+static inline int armv8_debugtui_vfp_transfer(const struct armv8_debugtui_banked_io *io,
-+	const struct armv8_debugtui_vfp_request *request,
++static inline int armv8_debugtui_vfp_sample(const struct armv8_debugtui_banked_io *io,
++	const struct armv8_debugtui_vfp_request *request, const struct armv8_debugtui_midr_guard *writer,
 +	struct armv8_debugtui_vfp_result *result, bool *uncertain)
 +{
 +	uint32_t before, after, hcptr, mvfr0, mvfr1, fpexc;
@@ -1935,8 +2074,20 @@ index 0000000..7472475
 +	retval = io->read_debug(io->core.context, DEBUGTUI_BANKED_MIDR, &sample.midr);
 +	if (retval)
 +		goto fault;
++	/* Only initial binding failures are safe identity refusals. A writer
++	 * converts any refusal after a possible send to an uncertain fault. */
++	if (writer && armv8_debugtui_midr_changed(writer, sample.midr))
++		return DEBUGTUI_VFP_IDENTITY_CHANGED;
 +	if (!armv8_debugtui_r52_family(sample.midr))
 +		return DEBUGTUI_VFP_UNSUPPORTED;
++	bool fpscr_write = writer && !request->data;
++	if (fpscr_write) {
++		if (request->control != 1 || writer->legacy ||
++			(!armv8_debugtui_r52_d13(sample.midr) && sample.midr != UINT32_C(0x410fd161)))
++			return DEBUGTUI_VFP_UNSUPPORTED;
++	} else if (writer && !armv8_debugtui_r52_d13(sample.midr)) {
++		return DEBUGTUI_VFP_UNSUPPORTED; /* v2 storage writes remain D13-only. */
++	}
 +	/* Only fresh external EDSCR proves current Hyp. Saved DSPSR is not
 +	 * current PSTATE; do not inject MIDR/HCPTR at an unproven lower EL.
 +	 * EL1/Guest needs a separate proven permission reader, not a mode change. */
@@ -1960,7 +2111,7 @@ index 0000000..7472475
 +	if (retval)
 +		goto fault;
 +	retval = armv8_debugtui_vfp_features(mvfr0, mvfr1, &registers, &neon);
-+	if (retval && request->data)
++	if (retval && (request->data || fpscr_write))
 +		return retval;
 +	retval = armv8_debugtui_mrc_mcr_transfer(&io->core, DEBUGTUI_VMRS(8), false, &fpexc);
 +	if (retval)
@@ -1969,6 +2120,8 @@ index 0000000..7472475
 +		return DEBUGTUI_VFP_NOT_IMPLEMENTED;
 +	if ((request->data || request->control == 1) && !(fpexc & (1u << 30)))
 +		return DEBUGTUI_VFP_DISABLED;
++	if (fpscr_write && fpexc != UINT32_C(0x40000700))
++		return DEBUGTUI_VFP_UNSUPPORTED;
 +	retval = io->read_debug(io->core.context, DEBUGTUI_BANKED_DSCR, &after);
 +	if (retval)
 +		goto fault;
@@ -2048,13 +2201,20 @@ index 0000000..7472475
 +	return retval;
 +}
 +
++static inline int armv8_debugtui_vfp_transfer(const struct armv8_debugtui_banked_io *io,
++	const struct armv8_debugtui_vfp_request *request,
++	struct armv8_debugtui_vfp_result *result, bool *uncertain)
++{
++	return armv8_debugtui_vfp_sample(io, request, NULL, result, uncertain);
++}
++
 +#endif
 diff --git a/src/target/armv8_debugtui_vfp_write.h b/src/target/armv8_debugtui_vfp_write.h
 new file mode 100644
-index 0000000..c833795
+index 0000000000000000000000000000000000000000..644cace5e6a6a6fa03412c6a9a245c80e293eb1f
 --- /dev/null
 +++ b/src/target/armv8_debugtui_vfp_write.h
-@@ -0,0 +1,166 @@
+@@ -0,0 +1,296 @@
 +/* SPDX-License-Identifier: GPL-2.0-or-later */
 +#ifndef OPENOCD_TARGET_ARMV8_DEBUGTUI_VFP_WRITE_H
 +#define OPENOCD_TARGET_ARMV8_DEBUGTUI_VFP_WRITE_H
@@ -2062,10 +2222,15 @@ index 0000000..c833795
 +#include "armv8_debugtui_vfp.h"
 +
 +#define DEBUGTUI_VFP_WRITE_PROTOCOL "debugtui-armv8-vfp-write-2 external-identity current-el dspsr dlr vmov raw-pair fresh-merge scratch-readback no-enable stop-on-fault"
++#define DEBUGTUI_VFP_CONTROL_WRITE_PROTOCOL "debugtui-armv8-vfp-write-3 fpscr raw32 vmsr vmrs fresh-merge external-identity current-el scratch-readback no-enable stop-on-fault expected-proof"
 +#define DEBUGTUI_VFP_WRITE_MISMATCH 5
++#define DEBUGTUI_VFP_CONTEXT_CHANGED 7
++#define DEBUGTUI_FPSCR_PROOF_WORDS 7
++#define DEBUGTUI_VMSR_FPSCR_R0 UINT32_C(0xeee10a10)
 +
 +struct armv8_debugtui_vfp_write_request {
 +	struct armv8_debugtui_vfp_request read;
++	struct armv8_debugtui_midr_guard guard;
 +	unsigned int bits, shift;
 +	uint64_t value[2];
 +};
@@ -2078,9 +2243,11 @@ index 0000000..c833795
 +/* Only canonical fixed-width raw bits reach an instruction. No expression,
 + * floating-point conversion, control register, sign, whitespace or Tcl input. */
 +static inline bool armv8_debugtui_vfp_write_request(const char *name, const char *raw,
-+	struct armv8_debugtui_vfp_write_request *request)
++	const char *expected_midr, struct armv8_debugtui_vfp_write_request *request)
 +{
 +	memset(request, 0, sizeof(*request));
++	if (!armv8_debugtui_parse_midr(expected_midr, &request->guard))
++		return false;
 +	if (name[0] == 's') {
 +		char alias[4];
 +		size_t length = strlen(name);
@@ -2106,24 +2273,7 @@ index 0000000..c833795
 +			return false;
 +		request->bits = request->read.quad ? 128 : 64;
 +	}
-+	unsigned int digits = request->bits / 4;
-+	if (strlen(raw) != digits + 2 || raw[0] != '0' || raw[1] != 'x')
-+		return false;
-+	for (unsigned int i = 0; i < digits; i++) {
-+		char c = raw[i + 2];
-+		unsigned int digit;
-+		if (c >= '0' && c <= '9')
-+			digit = c - '0';
-+		else if (c >= 'a' && c <= 'f')
-+			digit = c - 'a' + 10;
-+		else if (c >= 'A' && c <= 'F')
-+			digit = c - 'A' + 10;
-+		else
-+			return false;
-+		unsigned int word = (digits - 1 - i) / 16;
-+		request->value[word] = (request->value[word] << 4) | digit;
-+	}
-+	return true;
++	return armv8_debugtui_parse_raw(raw, request->bits / 4, request->value);
 +}
 +
 +/* VMOV Dn,R0,R1 is a bit transfer permitted in the D16 SP-only subset.
@@ -2163,6 +2313,40 @@ index 0000000..c833795
 +	return 0;
 +}
 +
++static inline const char *armv8_debugtui_vfp_write_reason(int code)
++{
++	return code == DEBUGTUI_VFP_RESTRICTED ? "access-restricted" :
++		code == DEBUGTUI_VFP_DISABLED ? "feature-disabled" :
++		code == DEBUGTUI_VFP_NOT_IMPLEMENTED ? "not-implemented" :
++		code == DEBUGTUI_VFP_CONTEXT_CHANGED ? "context-changed" :
++		code == DEBUGTUI_VFP_IDENTITY_CHANGED ? "identity-changed" : "writer-unsupported";
++}
++
++/* The external read callback also verifies EDPRSR.HALT on each access. */
++static inline int armv8_debugtui_vfp_before_write(const struct armv8_debugtui_banked_io *io,
++	const struct armv8_debugtui_vfp_result *before)
++{
++	uint32_t state, midr;
++	int retval = io->read_debug(io->core.context, DEBUGTUI_BANKED_DSCR, &state);
++	if (retval)
++		return retval;
++	if (!armv8_debugtui_banked_state_valid(state) || ((state ^ before->dscr) & DEBUGTUI_BANKED_STATE_MASK))
++		return -1;
++	retval = io->read_debug(io->core.context, DEBUGTUI_BANKED_MIDR, &midr);
++	if (retval)
++		return retval;
++	return midr == before->midr ? 0 : -1;
++}
++
++static inline bool armv8_debugtui_vfp_proof_stable(const struct armv8_debugtui_vfp_result *before,
++	const struct armv8_debugtui_vfp_result *after)
++{
++	return before->midr == after->midr && before->dlr == after->dlr &&
++		!((before->dscr ^ after->dscr) & DEBUGTUI_BANKED_STATE_MASK) &&
++		before->dspsr == after->dspsr && before->hcptr == after->hcptr &&
++		before->fpexc == after->fpexc && before->mvfr0 == after->mvfr0 && before->mvfr1 == after->mvfr1;
++}
++
 +static inline int armv8_debugtui_vfp_write_transfer(const struct armv8_debugtui_banked_io *io,
 +	const struct armv8_debugtui_vfp_write_request *request,
 +	struct armv8_debugtui_vfp_write_result *result, bool *sent, bool *uncertain)
@@ -2170,7 +2354,9 @@ index 0000000..c833795
 +	struct armv8_debugtui_vfp_write_result sample = {0};
 +	*sent = false;
 +	*uncertain = false;
-+	int retval = armv8_debugtui_vfp_transfer(io, &request->read, &sample.before, uncertain);
++	if (!request->read.data)
++		return DEBUGTUI_VFP_UNSUPPORTED;
++	int retval = armv8_debugtui_vfp_sample(io, &request->read, &request->guard, &sample.before, uncertain);
 +	if (retval)
 +		return retval;
 +	memcpy(sample.expected, sample.before.words, sizeof(sample.expected));
@@ -2187,28 +2373,18 @@ index 0000000..c833795
 +	unsigned int count = request->bits == 128 ? 2 : 1;
 +	for (unsigned int i = 0; i < count; i++) {
 +		unsigned int selected = request->bits == 128 ? i : lane;
-+		uint32_t state;
-+		retval = io->read_debug(io->core.context, DEBUGTUI_BANKED_DSCR, &state);
++		retval = armv8_debugtui_vfp_before_write(io, &sample.before);
 +		if (retval)
 +			goto fault;
-+		if (!armv8_debugtui_banked_state_valid(state) ||
-+			((state ^ sample.before.dscr) & DEBUGTUI_BANKED_STATE_MASK)) {
-+			retval = -1;
-+			goto fault;
-+		}
 +		retval = armv8_debugtui_vfp_write_double(&io->core, request->read.pair * 2 + selected,
 +			sample.expected[selected], sent);
 +		if (retval)
 +			goto fault;
 +	}
-+	retval = armv8_debugtui_vfp_transfer(io, &request->read, &sample.observed, uncertain);
++	retval = armv8_debugtui_vfp_sample(io, &request->read, &request->guard, &sample.observed, uncertain);
 +	if (retval)
 +		goto fault; /* Even a safe refusal now follows a possibly completed write. */
-+	if (sample.before.midr != sample.observed.midr || sample.before.dlr != sample.observed.dlr ||
-+		((sample.before.dscr ^ sample.observed.dscr) & DEBUGTUI_BANKED_STATE_MASK) ||
-+		sample.before.dspsr != sample.observed.dspsr || sample.before.hcptr != sample.observed.hcptr ||
-+		sample.before.fpexc != sample.observed.fpexc || sample.before.mvfr0 != sample.observed.mvfr0 ||
-+		sample.before.mvfr1 != sample.observed.mvfr1) {
++	if (!armv8_debugtui_vfp_proof_stable(&sample.before, &sample.observed)) {
 +		retval = -1;
 +		goto fault;
 +	}
@@ -2220,9 +2396,123 @@ index 0000000..c833795
 +	return retval < 0 ? retval : -1;
 +}
 +
++struct armv8_debugtui_vfp_control_write_request {
++	struct armv8_debugtui_midr_guard guard;
++	struct armv8_debugtui_vfp_result proof;
++	uint32_t mask, value;
++};
++
++struct armv8_debugtui_vfp_control_write_result {
++	struct armv8_debugtui_vfp_result before, observed;
++	uint32_t expected;
++};
++
++/* R52 r1p4 §16.6.2 pp.563-565, R52+ r0p1 pp.567-569. Exactly one of
++ * AHP, DN, FZ or the whole RMode field. VALUE is already positioned. */
++static inline bool armv8_debugtui_fpscr_field(uint32_t mask, uint32_t value)
++{
++	return !(value & ~mask) && (mask == UINT32_C(0x04000000) || mask == UINT32_C(0x02000000) ||
++		mask == UINT32_C(0x01000000) || mask == UINT32_C(0x00c00000));
++}
++
++static inline bool armv8_debugtui_vfp_control_write_request(const char *name, const char *mask,
++	const char *value, const char *midr, const char *const *proof,
++	struct armv8_debugtui_vfp_control_write_request *request)
++{
++	struct armv8_debugtui_vfp_control_write_request parsed = {0};
++	uint64_t raw[2];
++	if (strcmp(name, "fpscr") || !midr || !proof || !armv8_debugtui_parse_midr(midr, &parsed.guard) ||
++		!armv8_debugtui_parse_raw(mask, 8, raw))
++		return false;
++	parsed.mask = (uint32_t)raw[0];
++	if (!armv8_debugtui_parse_raw(value, 8, raw) || !armv8_debugtui_fpscr_field(parsed.mask, (uint32_t)raw[0]))
++		return false;
++	parsed.value = (uint32_t)raw[0];
++	parsed.proof.midr = parsed.guard.expected;
++	uint32_t *fields[DEBUGTUI_FPSCR_PROOF_WORDS] = {&parsed.proof.dscr, &parsed.proof.dspsr,
++		&parsed.proof.dlr, &parsed.proof.hcptr, &parsed.proof.mvfr0, &parsed.proof.mvfr1,
++		&parsed.proof.fpexc};
++	for (unsigned int i = 0; i < DEBUGTUI_FPSCR_PROOF_WORDS; i++) {
++		if (!proof[i] || !armv8_debugtui_parse_raw(proof[i], 8, raw))
++			return false;
++		*fields[i] = (uint32_t)raw[0];
++	}
++	if (parsed.proof.dscr & ~DEBUGTUI_BANKED_STATE_MASK)
++		return false;
++	*request = parsed;
++	return true;
++}
++
++static inline int armv8_debugtui_vfp_control_write_transfer(const struct armv8_debugtui_banked_io *io,
++	const struct armv8_debugtui_vfp_control_write_request *request,
++	struct armv8_debugtui_vfp_control_write_result *result, bool *sent, bool *uncertain)
++{
++	const struct armv8_debugtui_vfp_request fpscr = {.control = 1};
++	struct armv8_debugtui_vfp_control_write_result sample = {0};
++	uint32_t saved, check;
++	*sent = false;
++	*uncertain = false;
++	if (request->guard.legacy || !armv8_debugtui_fpscr_field(request->mask, request->value))
++		return DEBUGTUI_VFP_UNSUPPORTED;
++	int retval = armv8_debugtui_vfp_sample(io, &fpscr, &request->guard, &sample.before, uncertain);
++	if (retval)
++		return retval;
++	/* Reject a changed halt proof before preparing R0 or attempting VMSR. */
++	if (!armv8_debugtui_vfp_proof_stable(&request->proof, &sample.before))
++		return DEBUGTUI_VFP_CONTEXT_CHANGED;
++	/* QC exists only on SIMD implementations. Never propagate a reserved bit. */
++	uint32_t implemented = sample.before.neon ? UINT32_C(0xffc0009f) : UINT32_C(0xf7c0009f);
++	uint32_t before = (uint32_t)sample.before.words[0];
++	if (before & ~implemented)
++		return DEBUGTUI_VFP_UNSUPPORTED;
++	sample.expected = (before & ~request->mask) | request->value;
++	retval = armv8_debugtui_vfp_before_write(io, &sample.before);
++	if (retval)
++		goto fault;
++	/* Verify the entire R0 payload before VMSR, including the sibling bits.
++	 * Once attempted, VMSR may have completed even on transport failure. */
++	retval = io->core.read_gpr(io->core.context, 0, &saved);
++	if (retval)
++		goto fault;
++	retval = io->core.write_gpr(io->core.context, 0, sample.expected);
++	if (retval)
++		goto fault;
++	retval = io->core.read_gpr(io->core.context, 0, &check);
++	if (retval)
++		goto fault;
++	if (check != sample.expected)
++		goto inconsistent;
++	*sent = true;
++	retval = io->core.execute(io->core.context, DEBUGTUI_VMSR_FPSCR_R0);
++	if (retval)
++		goto fault;
++	retval = io->core.write_gpr(io->core.context, 0, saved);
++	if (retval)
++		goto fault;
++	retval = io->core.read_gpr(io->core.context, 0, &check);
++	if (retval)
++		goto fault;
++	if (check != saved)
++		goto inconsistent;
++	retval = armv8_debugtui_vfp_sample(io, &fpscr, &request->guard, &sample.observed, uncertain);
++	if (retval)
++		goto fault;
++	uint32_t value = (uint32_t)sample.observed.words[0];
++	if (!armv8_debugtui_vfp_proof_stable(&sample.before, &sample.observed) || (value & ~implemented))
++		goto inconsistent;
++	*result = sample;
++	/* Compare the selected field and every implemented neighbour. */
++	return ((value ^ sample.expected) & implemented) ? DEBUGTUI_VFP_WRITE_MISMATCH : 0;
++inconsistent:
++	retval = -1;
++fault:
++	*uncertain = true;
++	return retval < 0 ? retval : -1;
++}
++
 +#endif
 diff --git a/src/target/armv8_dpm.c b/src/target/armv8_dpm.c
-index 508ec97..40802c4 100644
+index 508ec973e3d91eae452d3222a87167a9a002db74..b8ffb8d08b356b62d6c2d4d799e966f9cabc09f6 100644
 --- a/src/target/armv8_dpm.c
 +++ b/src/target/armv8_dpm.c
 @@ -16,6 +16,14 @@
@@ -2274,7 +2564,7 @@ index 508ec97..40802c4 100644
  
  	if (p_dscr)
  		*p_dscr = dscr;
-@@ -259,6 +272,391 @@ static int dpmv8_exec_opcode(struct arm_dpm *dpm,
+@@ -259,6 +272,422 @@ static int dpmv8_exec_opcode(struct arm_dpm *dpm,
  	return retval;
  }
  
@@ -2448,9 +2738,9 @@ index 508ec97..40802c4 100644
 +	return retval;
 +}
 +
-+int armv8_dpm_debugtui_vfp_write(struct arm_dpm *dpm,
-+	const struct armv8_debugtui_vfp_write_request *request,
-+	struct armv8_debugtui_vfp_write_result *result, bool *sent, bool *uncertain)
++static int dpmv8_debugtui_prepare_vfp_write(struct arm_dpm *dpm,
++	struct dpmv8_debugtui_context *context, struct armv8_debugtui_banked_io *io,
++	bool *sent, bool *uncertain)
 +{
 +	*sent = false;
 +	*uncertain = false;
@@ -2461,18 +2751,22 @@ index 508ec97..40802c4 100644
 +	}
 +	if (armv8_dpm_get_core_state(dpm) == ARM_STATE_AARCH64)
 +		return DEBUGTUI_VFP_UNSUPPORTED;
-+	struct dpmv8_debugtui_context context = {
++	*context = (struct dpmv8_debugtui_context){
 +		.dpm = dpm,
 +		.execution_state = dpm->dscr & (DSCR_EL_STATUS_MASK | DSCR_CUR_EL | DSCR_NON_SECURE | DSCR_SDD | (1u << 15)),
 +	};
-+	struct armv8_debugtui_banked_io io = {
++	*io = (struct armv8_debugtui_banked_io){
 +		.core = {
-+			.context = &context, .read_gpr = dpmv8_debugtui_read_gpr,
++			.context = context, .read_gpr = dpmv8_debugtui_read_gpr,
 +			.write_gpr = dpmv8_debugtui_write_gpr, .execute = dpmv8_debugtui_execute,
 +		},
 +		.read_debug = dpmv8_debugtui_read_timer_debug,
 +	};
-+	retval = armv8_debugtui_vfp_write_transfer(&io, request, result, sent, uncertain);
++	return ERROR_OK;
++}
++
++static int dpmv8_debugtui_finish_vfp_write(struct arm_dpm *dpm, int retval, bool *uncertain)
++{
 +	if (retval != ERROR_OK && retval != DEBUGTUI_VFP_WRITE_MISMATCH)
 +		return retval;
 +	int finished = dpm->finish(dpm);
@@ -2481,6 +2775,32 @@ index 508ec97..40802c4 100644
 +		return finished;
 +	}
 +	return retval;
++}
++
++int armv8_dpm_debugtui_vfp_write(struct arm_dpm *dpm,
++	const struct armv8_debugtui_vfp_write_request *request,
++	struct armv8_debugtui_vfp_write_result *result, bool *sent, bool *uncertain)
++{
++	struct dpmv8_debugtui_context context;
++	struct armv8_debugtui_banked_io io;
++	int retval = dpmv8_debugtui_prepare_vfp_write(dpm, &context, &io, sent, uncertain);
++	if (retval != ERROR_OK)
++		return retval;
++	retval = armv8_debugtui_vfp_write_transfer(&io, request, result, sent, uncertain);
++	return dpmv8_debugtui_finish_vfp_write(dpm, retval, uncertain);
++}
++
++int armv8_dpm_debugtui_vfp_control_write(struct arm_dpm *dpm,
++	const struct armv8_debugtui_vfp_control_write_request *request,
++	struct armv8_debugtui_vfp_control_write_result *result, bool *sent, bool *uncertain)
++{
++	struct dpmv8_debugtui_context context;
++	struct armv8_debugtui_banked_io io;
++	int retval = dpmv8_debugtui_prepare_vfp_write(dpm, &context, &io, sent, uncertain);
++	if (retval != ERROR_OK)
++		return retval;
++	retval = armv8_debugtui_vfp_control_write_transfer(&io, request, result, sent, uncertain);
++	return dpmv8_debugtui_finish_vfp_write(dpm, retval, uncertain);
 +}
 +
 +static int dpmv8_debugtui_read_timer_debug(void *context, uint32_t offset, uint32_t *value)
@@ -2634,6 +2954,7 @@ index 508ec97..40802c4 100644
 +
 +int armv8_dpm_debugtui_r52_select(struct arm_dpm *dpm,
 +	unsigned int bank, unsigned int index, unsigned int count,
++	const struct armv8_debugtui_midr_guard *guard,
 +	struct armv8_debugtui_r52_selector_result *result, bool *uncertain)
 +{
 +	*uncertain = false;
@@ -2654,7 +2975,7 @@ index 508ec97..40802c4 100644
 +			.write_gpr = dpmv8_debugtui_write_gpr, .execute = dpmv8_debugtui_execute},
 +		.read_debug = dpmv8_debugtui_read_timer_debug,
 +	};
-+	retval = armv8_debugtui_r52_select(&io, bank, index, count, result, uncertain);
++	retval = armv8_debugtui_r52_select(&io, bank, index, count, guard, result, uncertain);
 +	if (retval != ERROR_OK)
 +		return retval;
 +	retval = dpm->finish(dpm);
@@ -2667,10 +2988,10 @@ index 508ec97..40802c4 100644
  {
  	return dpmv8_exec_opcode(dpm, opcode, NULL);
 diff --git a/src/target/armv8_dpm.h b/src/target/armv8_dpm.h
-index 19b33da..2b6ae31 100644
+index 19b33da6f06c7303375ca1f9b682600306a98984..61dbe6ea30e85ec65c5bc0ed0714dfeb2cb08f9b 100644
 --- a/src/target/armv8_dpm.h
 +++ b/src/target/armv8_dpm.h
-@@ -23,6 +23,53 @@ struct armv8_common;
+@@ -23,6 +23,60 @@ struct armv8_common;
   */
  int armv8_dpm_setup(struct arm_dpm *dpm);
  int armv8_dpm_initialize(struct arm_dpm *dpm);
@@ -2693,6 +3014,11 @@ index 19b33da..2b6ae31 100644
 +int armv8_dpm_debugtui_vfp_write(struct arm_dpm *dpm,
 +	const struct armv8_debugtui_vfp_write_request *request,
 +	struct armv8_debugtui_vfp_write_result *result, bool *sent, bool *uncertain);
++struct armv8_debugtui_vfp_control_write_request;
++struct armv8_debugtui_vfp_control_write_result;
++int armv8_dpm_debugtui_vfp_control_write(struct arm_dpm *dpm,
++	const struct armv8_debugtui_vfp_control_write_request *request,
++	struct armv8_debugtui_vfp_control_write_result *result, bool *sent, bool *uncertain);
 +
 +struct armv8_debugtui_pmu_register;
 +struct armv8_debugtui_pmu_result;
@@ -2713,8 +3039,10 @@ index 19b33da..2b6ae31 100644
 +	const struct armv8_debugtui_r52_register *reg,
 +	struct armv8_debugtui_r52_result *result, bool *uncertain);
 +struct armv8_debugtui_r52_selector_result;
++struct armv8_debugtui_midr_guard;
 +int armv8_dpm_debugtui_r52_select(struct arm_dpm *dpm,
 +	unsigned int bank, unsigned int index, unsigned int count,
++	const struct armv8_debugtui_midr_guard *guard,
 +	struct armv8_debugtui_r52_selector_result *result, bool *uncertain);
 +
 +struct armv8_debugtui_timer_result;

@@ -473,7 +473,11 @@ fn unadapted_midr_preserves_raw_identity_and_never_runs_selected_catalogue_probe
     let (mut project, transcript) = fixture(&[]);
     let mut values: Value =
         serde_json::from_str(&project.gdb.env["DEBUGTUI_TEST_REGISTER_VALUES"]).unwrap();
-    values["midr"] = json!("0x411fd164");
+    project
+        .registers
+        .catalogue
+        .set_file_name("cortex-r52+.toml");
+    values["midr"] = json!("0x411fd154");
     project
         .gdb
         .env
@@ -487,10 +491,9 @@ fn unadapted_midr_preserves_raw_identity_and_never_runs_selected_catalogue_probe
         "registers_probe",
         json!({"context":listed["context"]}),
     );
-    // F-04: the R52+ MIDR is labeled as its family model, but labeling
-    // authorizes nothing - the later assertions prove no probe ran.
-    assert_eq!(result["probe"]["identity"]["model"], "Cortex-R52+");
-    assert_eq!(result["probe"]["samples"][1]["value"]["hex"], "0x411fd164");
+    assert!(result["probe"]["identity"]["model"].is_null());
+    assert_eq!(result["probe"]["identity"]["part"], 0xd15);
+    assert_eq!(result["probe"]["samples"][1]["value"]["hex"], "0x411fd154");
     assert!(
         result["probe"]["samples"].as_array().unwrap()[2..]
             .iter()
@@ -498,6 +501,115 @@ fn unadapted_midr_preserves_raw_identity_and_never_runs_selected_catalogue_probe
     );
     assert_eq!(reads(&transcript).len(), 2);
     ok(&engine, 4, "quit", json!({}));
+}
+
+#[test]
+fn r52_plus_named_gdb_observations_report_only_audited_capabilities() {
+    let (mut project, transcript) = fixture(&[]);
+    project
+        .registers
+        .catalogue
+        .set_file_name("cortex-r52+.toml");
+    let mut values: Value =
+        serde_json::from_str(&project.gdb.env["DEBUGTUI_TEST_REGISTER_VALUES"]).unwrap();
+    values["midr"] = json!("0x410fd161");
+    values["pmcr"] = json!("0x41162000");
+    project
+        .gdb
+        .env
+        .insert("DEBUGTUI_TEST_REGISTER_VALUES".into(), values.to_string());
+    let engine = session::spawn(project);
+    ok(&engine, 1, "connect", json!({}));
+    let listed = ok(&engine, 2, "registers_list", json!({}));
+    let result = ok(
+        &engine,
+        3,
+        "registers_probe",
+        json!({"context":listed["context"]}),
+    );
+    let probe = &result["probe"];
+    assert_eq!(probe["identity"]["model"], "Cortex-R52+");
+    assert_eq!(probe["identity"]["revision_name"], "r0p1");
+    assert_eq!(probe["samples"][1]["value"]["hex"], "0x410fd161");
+    for (key, count) in [
+        ("mpu.el1.regions", 24),
+        ("mpu.el2.regions", 20),
+        ("pmu.pmcr_n", 4),
+        ("timer.present", 1),
+    ] {
+        assert_eq!(probe["facts"][key]["value"], count, "{key}");
+    }
+    for key in [
+        "pmu.counters",
+        "icc.physical.prebits",
+        "ich.list_registers",
+        "vfp.neon",
+    ] {
+        assert!(probe["facts"][key].is_null(), "{key}");
+    }
+    assert_eq!(reads(&transcript).len(), NAMES.len());
+    ok(&engine, 4, "quit", json!({}));
+}
+
+#[test]
+fn r52_plus_probe_never_uses_a_redirected_identity_or_capacity_register() {
+    use debugtui::registers::{Catalogue, Reader};
+    for redirected in ["midr", "mpuir"] {
+        let (mut project, transcript) = fixture(&[]);
+        let mut catalogue = Catalogue::builtin("cortex-r52+").unwrap();
+        catalogue
+            .registers
+            .iter_mut()
+            .find(|r| r.id == redirected)
+            .unwrap()
+            .reader = Reader::Gdb {
+            name: "unrelated".into(),
+        };
+        project.registers.catalogue = transcript.parent().unwrap().join("redirected.toml");
+        fs::write(
+            &project.registers.catalogue,
+            toml::to_string(&catalogue).unwrap(),
+        )
+        .unwrap();
+        project.gdb.env.insert(
+            "DEBUGTUI_TEST_REGISTERS".into(),
+            json!(["cpsr", "midr", "unrelated"]).to_string(),
+        );
+        let raw = if redirected == "midr" {
+            "0x410fd161"
+        } else {
+            "0x1800"
+        };
+        project.gdb.env.insert(
+            "DEBUGTUI_TEST_REGISTER_VALUES".into(),
+            json!({"cpsr":"0x1a", "midr":"0x410fd161", "unrelated":raw}).to_string(),
+        );
+        let engine = session::spawn(project);
+        ok(&engine, 1, "connect", json!({}));
+        let listed = ok(&engine, 2, "registers_list", json!({}));
+        let result = ok(
+            &engine,
+            3,
+            "registers_probe",
+            json!({"context":listed["context"]}),
+        );
+        let p = &result["probe"];
+        let rejected = p["samples"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["id"] == redirected)
+            .unwrap();
+        assert_eq!(rejected["reason"], "reader_unsupported");
+        assert!(rejected["provenance"]["access"].is_null());
+        assert!(p["facts"]["mpu.el1.regions"].is_null());
+        assert_eq!(p["identity"].is_null(), redirected == "midr");
+        assert_eq!(
+            reads(&transcript).len(),
+            if redirected == "midr" { 1 } else { 2 }
+        );
+        ok(&engine, 4, "quit", json!({}));
+    }
 }
 
 #[test]
@@ -658,7 +770,7 @@ fn deferred_capability_driver_runs_actual_binary_and_preserves_fixture_without_b
     // This fixture independently declares named GDB readers for stable controls;
     // board profiles can instead use their verified target-specific MRC route.
     let mut catalogue = debugtui::registers::Catalogue::builtin("cortex-r52").unwrap();
-    for id in ["cpacr", "pmcr"] {
+    for id in ["cpacr", "pmcr", "mpuir", "hmpuir"] {
         catalogue
             .registers
             .iter_mut()
@@ -722,6 +834,17 @@ fn deferred_capability_driver_runs_actual_binary_and_preserves_fixture_without_b
     assert_eq!(report["board_tests_executed"], false);
     assert_eq!(report["tools"]["gdb"]["status"], "unknown");
     assert_eq!(reads(&transcript).len(), 16);
+    let observed: Value = serde_json::from_slice(
+        &fs::read(PathBuf::from(report_path).join("capabilities.json")).unwrap(),
+    )
+    .unwrap();
+    let facts = &observed["probe"]["facts"];
+    assert_eq!(facts["vfp.cpacr_permission"]["source"], "gdb:cpacr");
+    assert_eq!(facts["pmu.pmcr_n"]["source"], "gdb:pmcr");
+    assert_eq!(facts["mpu.el1.regions"]["source"], "gdb:mpuir");
+    assert_eq!(facts["mpu.el2.regions"]["source"], "gdb:hmpuir");
+    assert!(facts["pmu.counters"].is_null());
+    assert!(facts["vfp.present"].is_null());
     assert_eq!(
         fs::read_to_string(&config).unwrap(),
         toml::to_string(&project).unwrap()
@@ -763,6 +886,22 @@ fn target_scoped_tcl_probe_uses_exact_mrcs_and_quarantines_failed_restoration() 
             "0x400",
             "0xd4180003",
         ];
+        let (mut project, transcript) = fixture(&[]);
+        project.gdb.env.insert(
+            "DEBUGTUI_TEST_REGISTERS".into(),
+            json!(["cpsr"]).to_string(),
+        );
+        project.registers.cp15_command = "arm mrc".into();
+        project.registers.tcl_endpoint = endpoint;
+        project
+            .registers
+            .targets
+            .insert("default".into(), "cpu0".into());
+        let engine = session::spawn(project);
+        ok(&engine, 1, "connect", json!({}));
+        let listed = ok(&engine, 2, "registers_list", json!({}));
+        // Start the socket deadline when the probe can be sent. Startup and
+        // loading the large catalogue are outside the Tcl transaction.
         let server = std::thread::spawn(move || {
             for index in 0..if restore_failure { 1 } else { 9 } {
                 let deadline = Instant::now() + Duration::from_secs(5);
@@ -826,20 +965,6 @@ fn target_scoped_tcl_probe_uses_exact_mrcs_and_quarantines_failed_restoration() 
                 stream.write_all(&[0x1a]).unwrap();
             }
         });
-        let (mut project, transcript) = fixture(&[]);
-        project.gdb.env.insert(
-            "DEBUGTUI_TEST_REGISTERS".into(),
-            json!(["cpsr"]).to_string(),
-        );
-        project.registers.cp15_command = "arm mrc".into();
-        project.registers.tcl_endpoint = endpoint;
-        project
-            .registers
-            .targets
-            .insert("default".into(), "cpu0".into());
-        let engine = session::spawn(project);
-        ok(&engine, 1, "connect", json!({}));
-        let listed = ok(&engine, 2, "registers_list", json!({}));
         let result = request(
             &engine,
             3,
@@ -869,7 +994,18 @@ fn target_scoped_tcl_probe_uses_exact_mrcs_and_quarantines_failed_restoration() 
             assert!(result["probe"]["facts"]["icc.physical.prebits"].is_null());
             assert_eq!(
                 result["probe"]["facts"]["mpu.el1.regions"]["source"],
-                "openocd:cp15"
+                "openocd:cp15",
+                "{} Tcl requests, samples: {:#}",
+                scripts.lock().unwrap().len(),
+                result["probe"]["samples"].as_array().unwrap()[..6]
+                    .iter()
+                    .map(|sample| json!([
+                        sample["id"],
+                        sample["state"],
+                        sample["detail"],
+                        sample["provenance"]["access"]
+                    ]))
+                    .collect::<Value>()
             );
             assert_eq!(scripts.lock().unwrap().len(), 9);
             assert_eq!(reads(&transcript), ["-data-list-register-values r 0"]);

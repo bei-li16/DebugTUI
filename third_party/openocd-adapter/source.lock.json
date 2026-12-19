@@ -4,20 +4,20 @@
   "jimtcl_revision": "d5243a25c488dfe751ef218828f13516e04ea2ba",
   "protocol": "debugtui-armv8-1 mrrc isb scratch-readback stop-on-fault",
   "patch": "0001-debugtui-armv8-register-adapter.patch",
-  "patch_sha256": "72e0ccbe26a240eaa538dcb1f0b0ef4b0f3e70a3448a05dc480e6f1746478794",
+  "patch_sha256": "44f25f5fd3c286e1f668bc414e2b38a31a4432fbc76f167c268f046560b2c6a0",
   "patched_sources_sha256": {
     "src/target/Makefile.am": "35740e42bedbdaf2e8509d39fa376d8bb3e1f2fcd6badb37cd529cf96bb3ce73",
-    "src/target/aarch64.c": "0f758477055afbdd55a33b0bdaea1a9611ad0c9c8a0796472592517a460c7d88",
-    "src/target/armv8_dpm.c": "2aa13e970447a2b50b704e02b5f00c9dda5703984e5086a0a6642b9c1754251c",
-    "src/target/armv8_dpm.h": "d60895d7d428952a6a2d7874138a579267f8413a9dbb9593766978dc94904c9d",
-    "src/target/armv8_debugtui.h": "5173bcffc5e8c068d9a100ee6a8e72d6ea72758e3689f6f71845f811f0c27da2",
+    "src/target/aarch64.c": "cc0e6a5f60f2d0fccb4ae85b070f0bff674a086961d60bfaa9d1c75d2bcd5ccb",
+    "src/target/armv8_dpm.c": "a60e201429a553fefd5d6128e532134637a5b86233f1bc5adcfdd6f595fc1caf",
+    "src/target/armv8_dpm.h": "5670b46864e5b25945724438acc37c9b5117a94f422e4d9458a43b554056e7c7",
+    "src/target/armv8_debugtui.h": "625a0f15468bc49d7efc3af1d8e156f445dbcc853d1713239883ee5e74e094d6",
     "src/target/armv8_debugtui_banked.h": "259e4e2fe1cb099bf934e5b64438af4c4271625470151d21e6fb9b1c67cc0ce9",
-    "src/target/armv8_debugtui_vfp.h": "850419afe99f5c31192218a60dae1a358d33602611250d309b72f9fee33a340e",
-    "src/target/armv8_debugtui_vfp_write.h": "0989bea39e1d0a2d1379de8e1c48f367e536da70216f008658f7c73288925dc2",
+    "src/target/armv8_debugtui_vfp.h": "47885e860fceea5fa413d8ef5dbea7881a88896c3af1b0337c0d30b228c74f7a",
+    "src/target/armv8_debugtui_vfp_write.h": "99bc142eac066d5dd6c6330594c5521d263de8330a01a6f8fb9f48eb104d834d",
     "src/target/armv8_debugtui_timer.h": "e1c5f97154eafebe325c110140a24cef8b146647c278b2118856bcb604eda6ee",
     "src/target/armv8_debugtui_pmu.h": "2a81b27832e1bd722e7c72709e65630c3d9c5b2aa3e752b87798b8eb2f01519c",
     "src/target/armv8_debugtui_gic.h": "42670b0996b41e9a96e46ff532498878eb96d7a42f3d51c5a314a70d3ee00cd7",
-    "src/target/armv8_debugtui_r52.h": "2fc507f5dcf25dcafb4da85020928bb4c459cd061196a64c4e534677a87519ec"
+    "src/target/armv8_debugtui_r52.h": "5d106c6239bdcae648a2bfe65f1f079109d979b06cca90dc94d1e97b9daa6cda"
   },
   "board_support_verified": false,
   "installed_xpack_binary_equivalent": false,
@@ -44,15 +44,20 @@
     "windows_before_r52_hdd_fix_sha256": "1d6777814205524fc10b0e0aa31599f601a2f949f878ef29d8033f6a36d9ab5e",
     "linux_before_r52_hdd_fix_sha256": "f421f9961b585603f0ff28240b76f3502c548513a26a467832b6fa09f912f2e8",
     "windows_before_r52_family_sha256": "0820f197803c55ecf756d7b7ef33f6c82ef97821b2764561ad71d32455e779a0",
-    "linux_before_r52_family_sha256": "f20a92efb849f49ca93c188a32aedb074bba29cb6c695282f56e0e641b4c1a0d"
+    "linux_before_r52_family_sha256": "f20a92efb849f49ca93c188a32aedb074bba29cb6c695282f56e0e641b4c1a0d",
+    "windows_before_r52_midr_binding_sha256": "6000759cc50eeea73a2a013ed88fa107bcc75c64e0792ad68da3bc875819522a",
+    "linux_before_r52_midr_binding_sha256": "200fa8ca9772f4abef51bdec59c1fdc0b42820e20e4daf20331d514a40ddfe11",
+    "linux_before_bound_proof_sha256": "905ea3d6252f07e55e28eff5caaf99f119128c3b7c8240169628691f4a6e21b4",
+    "windows_before_bound_proof_sha256": "b1dc55858f9e462307efa73d900a88e707daff4cac824d8782c5c1b1bd82629f"
   },
   "vfp_protocol": "debugtui-armv8-vfp-2 external-identity current-el dspsr dlr vmrs pair-readback no-enable stop-on-fault",
   "vfp_write_protocol": "debugtui-armv8-vfp-write-2 external-identity current-el dspsr dlr vmov raw-pair fresh-merge scratch-readback no-enable stop-on-fault",
+  "vfp_control_write_protocol": "debugtui-armv8-vfp-write-3 fpscr raw32 vmsr vmrs fresh-merge external-identity current-el scratch-readback no-enable stop-on-fault expected-proof",
   "timer_protocol": "debugtui-armv8-timer-1 external-identity current-el dspsr dlr scratch-readback no-mode-change stop-on-fault",
   "pmu_protocol": "debugtui-armv8-pmu-1 external-identity current-el fresh-count direct-index mrrc64 no-enable no-selector-write stop-on-fault",
   "gic_protocol": "debugtui-armv8-gic-1 external-identity current-el fresh-capacity physical-icc hyp-ich no-ack no-enable stop-on-fault",
-  "windows_candidate_sha256": "6000759cc50eeea73a2a013ed88fa107bcc75c64e0792ad68da3bc875819522a",
-  "linux_candidate_sha256": "200fa8ca9772f4abef51bdec59c1fdc0b42820e20e4daf20331d514a40ddfe11",
   "r52_core_protocol": "debugtui-r52-core-1 external-identity current-el2 dspsr dlr fresh-capacity scratch-readback stop-on-fault",
-  "r52_selector_protocol": "debugtui-r52-selector-1 external-identity current-el2 dspsr dlr fresh-capacity selector-readback isb scratch-readback stop-on-fault"
+  "r52_selector_protocol": "debugtui-r52-selector-1 external-identity current-el2 dspsr dlr fresh-capacity selector-readback isb scratch-readback stop-on-fault",
+  "windows_candidate_sha256": "aa49549d5d295cb6fc5a7b015368eeb5fa60d6dec54db299e6675557cd4f9377",
+  "linux_candidate_sha256": "8db49b7ca5ec5e55838c2ad8c2ba7bdd2607ac845e5ffb60f4477df5de19f257"
 }

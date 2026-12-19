@@ -1,8 +1,8 @@
 # DebugTUI 使用指南
 
-当前版本为 **1.3.4**，THA5102 的配置方法和软件验证范围见 [1.3.4 说明](docs/release-1.3.4.md)。寄存器访问策略及 STM32 实板验证见 [1.3.3 说明](docs/release-1.3.3.md)。完整功能索引见 [用户手册](docs/usermanual.pdf)。
+当前版本为 **1.4.0**。发布版软件验证范围、THA5102 配置、STM32 历史实板记录及操作索引见对应文档。[1.4.0 说明](docs/release-1.4.0.md) · [1.3.4 说明](docs/release-1.3.4.md) · [1.3.3 说明](docs/release-1.3.3.md) · [用户手册](docs/usermanual.pdf)
 
-本文按 **v1.1.4** 更新，核对日期为 **2026-10-11**。快速开始见 [README](README.md)，新增能力、旧配置迁移与支持边界见 [1.1.4 发布说明](docs/release-1.1.4.md)。后文保留特定工程示例及可选后端说明，只有具备相应配置和后端证明的对象才启用读取/编辑；软件验证不表示全部硬件已经验证。
+部分工程示例沿用 **v1.1.4** 资料，原核对日期为 **2026-10-11**。寄存器读取和编辑取决于工程配置及后端证明。实板覆盖范围见各版本发布说明。[快速开始](README.md) · [1.1.4 配置与迁移](docs/release-1.1.4.md)
 
 **阅读入口：** [安装](#安装与升级) · [首次配置](#首次配置与启动) · [配置分层](#项目与工具配置) · [芯片与核心](#芯片与核心选择) · [常用操作](#常用调试操作) · [源码映射](#源码路径重映射) · [运行时刷新](#运行时刷新) · [多核](#多核工作区) · [构建下载](#构建与下载) · [排查问题](#常见问题)
 
@@ -846,7 +846,7 @@ Headless 使用 `register_preferences`，提交 `scope` 和单个 `preferences`�
 
 ### 读取当前核心能力（开发分支）
 
-配置 R52 寄存器目录后，在暂停核心的物理 frame 0 点击 System Regs 的 **Probe caps**，或执行 `:register-probe`。这会显式采样 CPSR、MIDR、ID_PFR1、ID_DFR0、MPUIR、HMPUIR、CPACR、PMCR、ICC_CTLR 、ICH_VTR，以及 FPSID、MVFR0/1/2、FPEXC 共十五项中当前身份及权限允许的项目。连接、切核和下次暂停不会自动执行这项探测。实际 MIDR 目前只识别 Arm Cortex-R52 的 D13 编码；其他型号、尚未适配的 R52+ 身份或无法读取的身份保留 Unknown，并停止扩展探测。
+配置 R52 寄存器目录后，在暂停核心的物理 frame 0 点击 System Regs 的 **Probe caps**，或执行 `:register-probe`。这会显式采样 CPSR、MIDR、ID_PFR1、ID_DFR0、MPUIR、HMPUIR、CPACR、PMCR、ICC_CTLR 、ICH_VTR，以及 FPSID、MVFR0/1/2、FPEXC 共十五项中当前身份及权限允许的项目。连接、切核和下次暂停不会自动执行这项探测。修复分支按实际 MIDR 区分 Cortex-R52（D13）与 Cortex-R52+（D16）。身份不符或不可获得时停止扩展探测。使用配套 OpenOCD 的受限读取仍要求当前物理上下文和访问权限。
 
 Log 保留逐项原始值、读取来源、错误和能力解码依据。EL1 MPU 数量来自 MPUIR[15:8]，EL2 来自 HMPUIR[7:0]；目录补齐 EL1 的 16–23 号区域，是否显示依实际实现数量判断。只有已确认的 Hyp 模式与 GIC 系统接口才探测物理 ICC 和 ICH；虚拟 ICH_VTR 的优先级信息不会用于物理 ICC AP 寄存器过滤。CPACR 权限值不能证明 FPU 已实现或 FPEXC.EN 已打开。
 
@@ -858,7 +858,7 @@ Headless 先调用 `registers_list` 获取 `context`，再用 `registers_probe` 
 
 内置 R52／R52+ 目录的 23 个模式银行条目使用独立的 `banked` reader。工程需显式配置 `registers.banked_command = "aarch64 banked"`、TCL endpoint 和各核实际 target，并选用 [固定源码适配后端](third_party/openocd-adapter/README.md)。默认空配置或协议不符返回 Reader unsupported。普通 **Read**／`registers_read` 即可读取；**Read bank** 是 MPU／PMU 选择器动作。
 
-读取只接受当前暂停核心的物理 frame 0。后端从调试态 DSPSR 读取完整停止 CPSR，以实际 MIDR 确认身份；普通 MRS CPSR 屏蔽执行状态位，不能用于这个检查。当前银行使用普通 MOV／MRS，其他银行使用架构允许的 banked MRS。它不切换模式；在 R52的专用银行reader要求独立v2协议和每次外部MIDR/EDSCR证明。当前Debug EL2/Hyp可读三十项；当前EL0/User可读七个显式`*_usr`银行，其他银行受限。内置目录仍为原二十三项，七项User扩展可放入自定义目录。EL1的三个Hyp银行受限，其他项权限未知；完整EL1模式适配仍待完成。停止前CPSR/DSPSR不能代替当前Debug模式证明，调试态直接MRS CPSR也不用于该证明。当前仅接受Arm/D13/架构F的Cortex-R52，R52+未知身份保持unsupported。
+读取只接受当前暂停核心的物理 frame 0。后端从调试态 DSPSR 读取完整停止 CPSR，以实际 MIDR 确认身份；普通 MRS CPSR 屏蔽执行状态位，不能用于这个检查。当前银行使用普通 MOV／MRS，其他银行使用架构允许的 banked MRS。它不切换模式；在 R52的专用银行reader要求独立v2协议和每次外部MIDR/EDSCR证明。当前Debug EL2/Hyp可读三十项；当前EL0/User可读七个显式`*_usr`银行，其他银行受限。内置目录仍为原二十三项，七项User扩展可放入自定义目录。EL1的三个Hyp银行受限，其他项权限未知；完整EL1模式适配仍待完成。停止前CPSR/DSPSR不能代替当前Debug模式证明，调试态直接MRS CPSR也不用于该证明。修复分支的原生路径接受 Arm/架构 F 的 D13 和 D16，仍按当前 Debug EL 核验每次访问。
 
 同一服务租约涵盖前后实际线程/frame0和单次target事务；Scope All只读选中核。后端保存、恢复并物理回读R0，复核前后外部身份/执行状态、全位DSPSR/DLR。成功值固定32位，原始证明和实际MOV32/MRS32/banked MRS32方法在详情/headless来源中可查，失败旧值保留原证明。旧v1协议/裸值/截短/伪造不回退get_reg。恢复不确定进入FAULT并隔离共享通道，重连前不重试。未执行物理探针/板卡测试；[上板case](tests/cases/register-banked-proof.md)和[自检](docs/register-banked-proof.md)说明现有边界。银行reader不开放writer或使能FPU。
 
@@ -866,7 +866,7 @@ Headless 先调用 `registers_list` 获取 `context`，再用 `registers_probe` 
 
 R52 目录将 Single、Double、Quad 分组，并以独立 `vfp` reader 读取 D/Q 和 FPSID、FPSCR、MVFR0/1/2、FPEXC；S 是 D 的原始位别名。工程显式配置 `registers.vfp_command = "aarch64 vfp"`、TCL endpoint 和各核 target，使用固定适配后端。配置为空或协议不匹配时返回 Reader unsupported，不回退 GDB 或旧 get_reg。
 
-先 **Probe caps** 获取实际 MVFR/FPEXC 证据，再按需 **Read**。未知实现条件不会自动尝试数据；手动读取会由后端重新核验权限。当前专用读取要求暂停物理 frame 0、实际 R52 D13 身份、Hyp 模式和 HCPTR.TCP10=0。EL1/Guest/User 的合法读取路径仍待适配，当前显示 Access restricted，不等同于未实现。
+先 **Probe caps** 获取实际 MVFR/FPEXC 证据，再按需 **Read**。未知实现条件不会自动尝试数据；手动读取会由后端重新核验权限。当前专用读取要求暂停物理 frame 0、实际 R52 或 R52+ 身份、当前 Debug EL2 和 HCPTR.TCP10=0。EL1/Guest/User 的合法读取路径仍待适配，当前显示 Access restricted，不等同于未实现。
 
 MVFR0/1 确认 SP-only D16 或 DP/NEON D32；D16 仍有 64 位 D 存储，但不支持双精度运算或 Q 视图。FPEXC.EN=0 时标识和 FPEXC 可读，数据与 FPSCR 显示 Feature disabled。程序不修改模式、CPACR/HCPTR/FPEXC/FPSCR 或 FP 数据。未知／矛盾 MVFR 保留原始证据，不授权高 D 或 Q 读取。
 

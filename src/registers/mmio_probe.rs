@@ -23,8 +23,9 @@ macro_rules! d {
         }
     };
 }
+const ED_MIDR: Descriptor = d!("ed_midr", "debug_external", 0xd00, 32);
 pub const DEBUG: &[Descriptor] = &[
-    d!("ed_midr", "debug_external", 0xd00, 32),
+    ED_MIDR,
     d!("edcidr0", "debug_external", 0xff0, 32),
     d!("edcidr1", "debug_external", 0xff4, 32),
     d!("edcidr2", "debug_external", 0xff8, 32),
@@ -123,13 +124,66 @@ pub(super) fn observed<'a>(
                 offset: d.offset,
                 require_owner_mapping: true,
             })
-        || a.context != probe.context
-        || a.phase != Phase::Responded
-        || !a.completed_ms.is_some_and(|n| n >= a.timestamp_ms)
     {
         return Err(format!(
             "{id}: width, owner, context or physical memory request is unproven"
         ));
+    }
+    let aperture = checked_aperture(&probe.context, d, a)?;
+    let raw = u64::try_from(value.integer()?).map_err(|_| format!("{id}: raw exceeds 64 bits"))?;
+    Ok((s, raw, aperture))
+}
+
+fn debug_aperture(probe: &Probe, after: bool) -> Result<(u64, Aperture), String> {
+    let (_, midr, aperture) = observed(probe, &ED_MIDR, after)?;
+    if super::r52_identity::midr_family(midr.into()).is_none() {
+        return Err("Unadapted external MIDR".into());
+    }
+    for (cidr, expected) in DEBUG[1..5].iter().zip([0x0d, 0x90, 5, 0xb1]) {
+        let (_, raw, route) = observed(probe, cidr, after)?;
+        if raw != expected || route != aperture {
+            return Err(
+                "External MIDR and Debug component IDs do not share a verified aperture".into(),
+            );
+        }
+    }
+    Ok((midr, aperture))
+}
+
+pub(crate) fn validated_debug_midr(probe: &Probe, after: bool) -> Option<u64> {
+    debug_aperture(probe, after).ok().map(|(midr, _)| midr)
+}
+
+pub(crate) fn matches_debug_aperture(prior: &Probe, current: &Probe, after: bool) -> bool {
+    prior.context == current.context
+        && debug_aperture(prior, false).is_ok_and(|(_, known)| {
+            observed(current, &ED_MIDR, after).is_ok_and(|(_, _, route)| route == known)
+        })
+}
+
+/// Ordinary ED_MIDR observations only constrain a previously validated aperture.
+pub(crate) fn external_midr_access(
+    probe: &Probe,
+    context: &Context,
+    access: &super::provenance::Access,
+) -> bool {
+    probe.context == *context
+        && debug_aperture(probe, true).is_ok_and(|(_, expected)| {
+            checked_aperture(context, &ED_MIDR, access).is_ok_and(|route| route == expected)
+        })
+}
+
+fn checked_aperture(
+    context: &Context,
+    d: &Descriptor,
+    a: &super::provenance::Access,
+) -> Result<Aperture, String> {
+    let id = d.id;
+    if a.context != *context
+        || a.phase != Phase::Responded
+        || a.completed_ms.is_none_or(|end| end < a.timestamp_ms)
+    {
+        return Err(format!("{id}: physical memory request is unproven"));
     }
     let (address, transport) = match &a.route {
         Route::GdbMemory {
@@ -189,8 +243,7 @@ pub(super) fn observed<'a>(
     if !base.is_multiple_of(4) {
         return Err(format!("{id}: unaligned aperture"));
     }
-    let raw = u64::try_from(value.integer()?).map_err(|_| format!("{id}: raw exceeds 64 bits"))?;
-    Ok((s, raw, Aperture { base, transport }))
+    Ok(Aperture { base, transport })
 }
 pub fn raw(probe: &Probe, id: &str, after: bool) -> Result<u64, String> {
     let d = DEBUG
@@ -201,15 +254,25 @@ pub fn raw(probe: &Probe, id: &str, after: bool) -> Result<u64, String> {
         .ok_or("Not a fixed MMIO identity register")?;
     observed(probe, d, after).map(|(_, n, _)| n)
 }
+// R52+ TRM 102199_0001_03_en pp.289, 293–294, 307–308 and 311.
+// Both GIC components have ProductID 5 on r0p1. Do not synthesize
+// fixed IIDR values for unaudited R52+ revisions.
+fn expected_gic_iidr(midr: u64) -> Result<u64, String> {
+    use super::r52_identity::{R52Family, midr_family};
+    match midr_family(midr.into()) {
+        Some(R52Family::R52) => Ok(0x0100_043b | ((midr >> 20) & 15) << 16 | (midr & 15) << 12),
+        Some(R52Family::R52Plus) if midr == 0x410f_d161 => Ok(0x0500_143b),
+        _ => Err("No audited GIC IIDR for the observed external MIDR".into()),
+    }
+}
+
 /// Reject the first mismatching identity before submitting later aperture reads.
-pub fn guard(probe: &Probe, d: &Descriptor) -> Result<(), String> {
-    let n = raw(probe, d.id, false)?;
+pub fn guard_at(probe: &Probe, d: &Descriptor, after: bool) -> Result<(), String> {
+    let n = raw(probe, d.id, after)?;
     let expected = match d.id {
         "ed_midr" => {
-            if super::r52_identity::midr_family(n.into()).is_none()
-                || probe.raw("midr").is_some_and(|m| m != n)
-            {
-                return Err("External MIDR is unadapted or conflicts with CPU MIDR".into());
+            if super::r52_identity::midr_family(n.into()).is_none() {
+                return Err("External MIDR is unadapted".into());
             }
             None
         }
@@ -220,10 +283,7 @@ pub fn guard(probe: &Probe, d: &Descriptor) -> Result<(), String> {
             None
         }
         "eddevaff1" => Some(0),
-        "gicd_iidr" | "gicr_iidr" => {
-            let midr = raw(probe, "ed_midr", false)?;
-            Some(0x0100043b | ((midr >> 20) & 15) << 16 | (midr & 15) << 12)
-        }
+        "gicd_iidr" | "gicr_iidr" => Some(expected_gic_iidr(raw(probe, "ed_midr", false)?)?),
         "edcidr0" | "gicd_cidr0" | "gicr_cidr0" => Some(0x0d),
         "edcidr1" => Some(0x90),
         "gicd_cidr1" | "gicr_cidr1" => Some(0xf0),
@@ -239,7 +299,7 @@ pub fn guard(probe: &Probe, d: &Descriptor) -> Result<(), String> {
 /// Stage guard, before any optional capacity address is read.
 pub fn identity(probe: &Probe, component: &str) -> Result<(), String> {
     let midr = raw(probe, "ed_midr", false)?;
-    let family = super::r52_identity::midr_family(u128::from(midr))
+    super::r52_identity::midr_family(u128::from(midr))
         .ok_or("External MIDR is not an adapted R52 family processor")?;
     if probe.raw("midr").is_some_and(|n| n != midr) {
         return Err("External MIDR conflicts with current CPU MIDR".into());
@@ -250,15 +310,7 @@ pub fn identity(probe: &Probe, component: &str) -> Result<(), String> {
         } else {
             "gicr_iidr"
         };
-        // ProductID is chip-specific: R52 GIC is 0x01, R52+ GIC is 0x05
-        // (R52+ TRM 102199_0001_03_en Table 10-4 p.289). The variant/revision
-        // half-words still come from the observed MIDR.
-        let product = match family {
-            super::r52_identity::R52Family::R52 => 0x0100_0000,
-            super::r52_identity::R52Family::R52Plus => 0x0500_0000,
-        };
-        let expected = product | 0x43b | ((midr >> 20) & 15) << 16 | (midr & 15) << 12;
-        if raw(probe, id, false)? != expected {
+        if raw(probe, id, false)? != expected_gic_iidr(midr)? {
             return Err(
                 "GIC IIDR product/implementer/revision differs from the observed MIDR family"
                     .into(),

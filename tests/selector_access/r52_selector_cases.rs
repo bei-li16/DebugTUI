@@ -157,7 +157,11 @@ fn r52_native_selector_current_el2_saved_user_both_banks_and_multicore_isolation
         }
         let state = f.state.lock().unwrap().clone();
         assert_eq!(state["targets"]["cpu1"][selector], original);
-        assert!(selects(&state).iter().all(|r| r[0] == "cpu1"));
+        assert!(
+            selects(&state)
+                .iter()
+                .all(|r| r[0] == "cpu1" && r[5] == "0x411fd134")
+        );
         no_fallback(&state);
     }
     assert_eq!(selects(&f.state.lock().unwrap()).len(), 2);
@@ -174,6 +178,12 @@ fn r52_native_selector_current_el2_saved_user_both_banks_and_multicore_isolation
 #[test]
 fn r52_native_selector_capacity_permission_and_invalid_original_refuse_without_writes() {
     for (field, value, kind, error) in [
+        (
+            "r52_midr",
+            json!("0x411fd135"),
+            "mpu_el2",
+            "identity-changed",
+        ),
         ("el2_count", json!(0), "mpu_el2", "HardwareNotImplemented"),
         ("el2_count", json!(16), "mpu_el2", "capacity-changed"),
         ("hprselr", json!(20), "mpu_el2", "selector-invalid"),
@@ -212,7 +222,9 @@ fn r52_native_selector_capacity_permission_and_invalid_original_refuse_without_w
 fn r52_native_selector_protocol_refusal_preserves_old_origin_and_uncertain_receipt_quarantines() {
     for fault in [
         "r52_selector_protocol",
+        "r52_selector_legacy_abi",
         "r52_selector_forged_restore",
+        "r52_selector_forged_midr",
         "r52_selector_fault",
         "r52_selector_bad_context_restore",
     ] {
@@ -234,15 +246,13 @@ fn r52_native_selector_protocol_refusal_preserves_old_origin_and_uncertain_recei
         f.state.lock().unwrap()["fault"] = json!(fault);
         assert!(select(&engine, &context, "mpu_el2", 19).is_err());
         let status = ok(&engine, 3, "status", json!({}));
+        let incompatible = matches!(fault, "r52_selector_protocol" | "r52_selector_legacy_abi");
         assert_eq!(
             status["state"],
-            if fault == "r52_selector_protocol" {
-                "STOPPED"
-            } else {
-                "FAULT"
-            }
+            if incompatible { "STOPPED" } else { "FAULT" }
         );
-        if fault == "r52_selector_protocol" {
+        if incompatible {
+            assert!(selects(&f.state.lock().unwrap()).is_empty(), "{fault}");
             for old in first["samples"].as_array().unwrap() {
                 let stored = status["register_samples"]
                     .as_array()

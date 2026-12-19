@@ -80,9 +80,15 @@ impl Evidence {
         let dfr = self.id_dfr0.integer().ok()?;
         let pmcr = self.pmcr.integer().ok()?;
         let selected = self.pmselr.integer().ok()?;
+        // IMP, IDCODE, N and RES0. Only control bits [6:0] may vary.
+        // R52+ TRM 102199_0001_03_en Table 13-2 p.440 fixes N at four.
+        let expected = match super::r52_identity::midr_family(midr)? {
+            super::r52_identity::R52Family::R52 => 0x4113_2000,
+            super::r52_identity::R52Family::R52Plus => 0x4116_2000,
+        };
         (super::r52_debug::current_el(midr, dscr) == Some(2)
             && (dfr >> 24) & 15 == 3
-            && pmcr & 0xffffff80 == 0x41132000
+            && pmcr & 0xffff_ff80 == expected
             && selected <= 31)
             .then_some(4)
     }
@@ -223,6 +229,20 @@ mod tests {
             },
         ] {
             assert!(route(&reader).is_none());
+        }
+    }
+    #[test]
+    fn pmcr_idcode_count_and_reserved_bits_must_match_the_external_model() {
+        let plus = WIRE
+            .replace("0x411fd134", "0x410fd161")
+            .replace("0x41132048", "0x41162048");
+        for (wire, other) in [(WIRE, "0x41162048"), (plus.as_str(), "0x41132048")] {
+            let proof = Response::parse(wire, "pmccntr", 64).unwrap().evidence;
+            assert_eq!(proof.physical_count(), Some(4));
+            let control = &proof.pmcr.hex;
+            for bad in [other, "0x41161048", "0x411620c8", "0x51162048"] {
+                assert!(Response::parse(&wire.replace(control, bad), "pmccntr", 64).is_err());
+            }
         }
     }
     #[test]

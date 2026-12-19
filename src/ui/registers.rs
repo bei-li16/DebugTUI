@@ -1839,9 +1839,16 @@ mod tests {
             value: Some(RawValue::parse(value, 32).unwrap()),
             owner: Some("core:default".into()),
             context: app.register_context(),
-            view: crate::registers::SampleView::SelectedFrame,
+            view: if id == "midr" {
+                crate::registers::SampleView::PhysicalCore
+            } else {
+                crate::registers::SampleView::SelectedFrame
+            },
             owner_generation: None,
-            provenance: None,
+            provenance: (id == "midr").then(|| {
+                crate::registers::r52_identity::test_provenance(&app.register_context(), id)
+                    .unwrap()
+            }),
             last_value_provenance: None,
             eligibility: None,
             last_value_eligibility: None,
@@ -2419,6 +2426,9 @@ mod tests {
             gdb_names: vec![],
             notes: vec![],
         };
+        probe.samples[1].view = crate::registers::SampleView::PhysicalCore;
+        probe.samples[1].provenance =
+            crate::registers::r52_identity::test_provenance(&probe.context, "cpsr");
         let entry = probe
             .samples
             .iter_mut()

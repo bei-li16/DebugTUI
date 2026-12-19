@@ -7,8 +7,13 @@ impl Engine {
         &mut self,
         request: &r52_core::Request,
     ) -> Result<RawValue, (Reason, String)> {
+        let feature = if matches!(request.name.as_str(), "id_pfr1" | "id_dfr0") {
+            " feature-ids"
+        } else {
+            ""
+        };
         let operation = format!(
-            "if {{[catch {{aarch64 debugtui_r52_protocol}} __dt_r52_protocol] || $__dt_r52_protocol ne \"{}\"}} {{error \"R52 adapter protocol unsupported\"}}; \
+            "if {{[catch {{aarch64 debugtui_r52_protocol{feature}}} __dt_r52_protocol] || $__dt_r52_protocol ne \"{}{feature}\"}} {{error \"R52 adapter protocol unsupported\"}}; \
              if {{[catch {{{} {}}} __dt_r52_result]}} {{set __dt_r52_code $::errorCode; \
              if {{[[target current] curstate] ne \"halted\"}} {{error \"Core state restoration failed: R52 target state unknown\"}}; \
              if {{$__dt_r52_code eq [list OpenOCD -300]}} {{error \"R52 reader unsupported: $__dt_r52_result\"}}; error $__dt_r52_result}}; set __dt_r52_result",

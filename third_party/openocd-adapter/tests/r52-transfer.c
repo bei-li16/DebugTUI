@@ -7,10 +7,10 @@
 /* R52 TRM 100026_0104_01_en: independently transcribed MRC words, Rt=0.
  * Scalars: §§4.3.1, .3, .29, .116-.120, .147-.149, .194-.200.
  * Region BARs: Tables 4-117/4-196; LAR changes opc2 by one. */
-static const char *names[] = {"midr", "mpidr", "sctlr", "hsctlr", "cpacr", "hcr",
+static const char *names[] = {"midr", "mpidr", "id_pfr1", "id_dfr0", "sctlr", "hsctlr", "cpacr", "hcr",
 	"mpuir", "hmpuir", "prselr", "hprselr", "hprenr", "mair0", "mair1", "hmair0", "hmair1"};
 static const uint32_t scalar_words[] = {
-	0xee100f10, 0xee100fb0, 0xee110f10, 0xee910f10, 0xee110f50, 0xee910f11,
+	0xee100f10, 0xee100fb0, 0xee100f31, 0xee100f51, 0xee110f10, 0xee910f10, 0xee110f50, 0xee910f11,
 	0xee100f90, 0xee900f90, 0xee160f32, 0xee960f32, 0xee960f31,
 	0xee1a0f12, 0xee1a0f32, 0xee9a0f12, 0xee9a0f32,
 };
@@ -126,7 +126,12 @@ static unsigned int exercise(const char *name, uint32_t word)
 int main(void)
 {
 	unsigned int fault_points = 0, routes = 0, capacity_cases = 0;
-	for (unsigned int i = 0; i < 15; i++) { fault_points += exercise(names[i], scalar_words[i]); routes++; }
+	_Static_assert(sizeof(names) / sizeof(names[0]) == sizeof(scalar_words) / sizeof(scalar_words[0]),
+		"each scalar must have an independent MRC word");
+	for (unsigned int i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+		fault_points += exercise(names[i], scalar_words[i]);
+		routes++;
+	}
 	for (unsigned int bank = 0; bank < 2; bank++) {
 		for (unsigned int index = 0; index < 24; index++) {
 			for (unsigned int limit = 0; limit < 2; limit++) {
@@ -150,7 +155,8 @@ int main(void)
 		}
 	}
 	struct armv8_debugtui_r52_register unused;
-	const char *invalid[] = {"MIDR", "prbar24", "hprlar24", "prbar00", "prlar-1", "hcr; reset", "pmselr", "bpiall", "", "sctlr 0"};
+	const char *invalid[] = {"MIDR", "ID_PFR1", "id_pfr0", "id_pfr01", "id_dfr1", "id_dfr0 ",
+		"prbar24", "hprlar24", "prbar00", "prlar-1", "hcr; reset", "pmselr", "bpiall", "", "sctlr 0"};
 	for (unsigned int i = 0; i < sizeof(invalid)/sizeof(invalid[0]); i++) assert(!armv8_debugtui_r52_find(invalid[i], &unused));
 	for (unsigned int mutation = 0; mutation < 13; mutation++) {
 		struct fixture f = fresh("hprbar19", 0xeeb60f99);

@@ -1,6 +1,6 @@
 # R52 常用寄存器的受保护只读访问
 
-普通 32 位 CP15、MPU 总览和有界 MPU selector 已接通当前 Debug EL2 的 host 与生产事务，并通过 Windows/Linux 完整 OpenOCD 候选构建和实际命令入口检查。支持已复核的 15 项身份/控制/MPU 标量及 96 项 EL1/EL2 MPU 直接索引定义，不增加目录类别。软件验收见唯一账本 C03～C06；尚未执行目标 ARM 指令或实板验证，最终发布另行验收。
+普通 32 位 CP15、MPU 总览和有界 MPU selector 使用当前 Debug EL2 的受限事务。2026-12-19 修复分支在 D13（Cortex-R52）和 D16（Cortex-R52+）的软件模型上验证了 17 项身份、控制与 MPU 标量和 96 项 EL1/EL2 MPU 直接索引定义。Windows/Linux OpenOCD 候选已重建并执行原生命令检查。实板用例保留为 SKIPPED。
 
 三个核心参考保持绝对路径：
 
@@ -30,13 +30,13 @@ tcl_endpoint = "localhost:6666"
 
 每核覆盖继续使用已有 `cores.registers`。需要 MPU selector 时显式配置上述匹配命令；仅普通 CP15/MPU 总览可以清空 selector。新事务自带真正 ISB，`isb_command` 保持为空，不混用旧 MRC/MCR。已有 Banked/VFP/Timer/PMU/GIC 的显式专用配置继续独立生效。
 
-后端命令为 `aarch64 r52_read NAME`，只接受 MIDR、MPIDR、SCTLR、HSCTLR、CPACR、HCR、MPUIR、HMPUIR、PRSELR、HPRSELR、HPRENR、MAIR0/1、HMAIR0/1 的小写名称，以及 `prbar0..23`、`prlar0..23`、`hprbar0..23`、`hprlar0..23`。实际 index 必须小于同次读取的 bank 容量。编码由既有 reader 转为受限名称；未知编码、错误宽度或非 core 归属不发送数据请求。
+后端命令为 `aarch64 r52_read NAME`，只接受 MIDR、MPIDR、ID_PFR1、ID_DFR0、SCTLR、HSCTLR、CPACR、HCR、MPUIR、HMPUIR、PRSELR、HPRSELR、HPRENR、MAIR0/1、HMAIR0/1 的小写名称，以及 `prbar0..23`、`prlar0..23`、`hprbar0..23`、`hprlar0..23`。实际 index 必须小于同次读取的 bank 容量。既有 reader 将编码转为受限名称。未知编码、错误宽度或非 core 归属会在发送数据请求前被拒绝。
 
-`aarch64 debugtui_r52_protocol` 必须返回 `debugtui-r52-core-1 external-identity current-el2 dspsr dlr fresh-capacity scratch-readback stop-on-fault`。旧后端、协议不符和缺失/矛盾的结果为 ReaderUnsupported，不回退普通 MRC 或 GDB。旧配置行为保留；本批未将客户配置或已安装工具改为新协议。
+`aarch64 debugtui_r52_protocol` 必须返回 `debugtui-r52-core-1 external-identity current-el2 dspsr dlr fresh-capacity scratch-readback stop-on-fault`。发送新增的 ID_PFR1 或 ID_DFR0 原生命令前，核对 `feature-ids` 握手。能力探测仍优先保留 GDB 已提供的精确同名 ID 视图，但 GDB MIDR 不授予其他 Tcl target 的物理权限。原生读协议不符或证明矛盾时显示 ReaderUnsupported，不回退普通 MRC 或 GDB。
 
 ## 权限与事务
 
-本批成功范围是实际 Arm D13 R52、AArch32、当前 Debug EL2、HDD[15]=0、指令完成且无故障。低 EL 在 CPU 指令前返回 Unknown/Restricted，未适配身份返回 Unsupported；不切换 CPU 模式、改控制/权限或尝试低 EL trap。当前 EL2 的合法性只适用于已复核的受限指令范围，不授权任意 CP15 编码。
+受限只读路径要求实际 Arm D13 或 D16、AArch32、当前 Debug EL2、HDD[15]=0，且指令无故障。低 EL 在 CPU 指令前返回 Unknown/Restricted，未适配身份返回 Unsupported。配置的 CPU、保存的 CPSR 和目录中出现的编码都不能授予访问权限。旧 MRC/MRRC 及存储 pair writer 保持 D13 限制。停止期间若同一物理核的 MIDR 发生变化，本批与已缓存的样本作废，该核必须进入新停止期或重连后才能重新收集证据。
 
 后端通过外部 Debug AP MIDR/EDSCR 核对身份与状态；DPM 的实际外部访问还检查 EDPRSR.HALT。先验证当前状态，再使用既有物理保存/恢复/回读 R0 的 helper 读取 DSPSR/DLR 和数据。DSPSR 保留停止前程序的全部状态，User 值与当前 Debug EL2 可以同时成立；它不授予访问权限。
 
@@ -62,7 +62,7 @@ host 的 min_el 预检查仅在全部读取依赖都是受限 core reader 时，
 
 ## MPU selector
 
-`aarch64 r52_select el1|el2 INDEX EXPECTED_COUNT` 只接受 16/20/24 容量内的 MPU index；PMU selector 不在新协议范围。`aarch64 debugtui_r52_selector_protocol` 返回 `debugtui-r52-selector-1 external-identity current-el2 dspsr dlr fresh-capacity selector-readback isb scratch-readback stop-on-fault`。
+DebugTUI 发送 `aarch64 r52_select el1|el2 INDEX EXPECTED_COUNT EXPECTED_MIDR`。OpenOCD 在任何 selector 写入之前核对完整 32 位 MIDR，并只接受 16/20/24 容量内的 MPU index。使用此路径的工程应使用与该宿主配套的 OpenOCD。宿主先查询 `aarch64 debugtui_r52_selector_protocol bound-midr`；应答须为 `debugtui-r52-selector-1 external-identity current-el2 dspsr dlr fresh-capacity selector-readback isb scratch-readback stop-on-fault expected-midr`。早期后端只支持无参数查询，不能通过新握手；宿主不发送 selector 操作。
 
 `registers_select` 保留既有 API 和两项样本。新路径不从保存 CPSR 构造旧 Plan；读前检查实际生效目录的身份、容量、selector 和 BAR/LAR 定义、owner、读属性、副作用及客户访问条件。服务锁覆盖当前物理核和线程/frame 0；Scope All 仍只读选中核。
 
@@ -84,4 +84,6 @@ Rust 测试覆盖受限编码与协议解析、权限预检查、实际 MI/TCP/T
 
 2026-10-06 的 Windows/Linux 候选已由固定源码和本批补丁完整构建；实际程序验收九项协议、命令帮助、参数/索引拒绝和未 examine target 的精确错误码。Windows 另通过本机 DLL 闭包、对应源码包及离线配置检查，两平台均包含 J-Link、CMSIS-DAP、ST-Link、FTDI 驱动。检查关闭服务端口，未连接物理探针。`source.lock.json` 仅据此更新软件 build verified 和当前候选摘要；`board_support_verified=false` 保持不变，已安装 xPack 工具未被替换。
 
-2026-12-17 R52 家族放开后重建：当前 Windows EXE SHA256 为 `6000759cc50eeea73a2a013ed88fa107bcc75c64e0792ad68da3bc875819522a`，Linux ELF 为 `200fa8ca9772f4abef51bdec59c1fdc0b42820e20e4daf20331d514a40ddfe11`（前代 R52-only 候选见 source.lock previous_candidates）。最终日志、适用源码、候选包及摘要见 [唯一验收账本](registers-readonly-goal.md) 迭代 16。[硬件 case](../tests/cases/register-r52-core-read.md) 尚未上板；候选构建和软件入口不代替最终 DebugTUI 升版、安装、完整回归及非主分支 Release。
+2026-12-17 的发布基准使用 Windows EXE `6000759cc50eeea73a2a013ed88fa107bcc75c64e0792ad68da3bc875819522a` 和 Linux ELF `200fa8ca9772f4abef51bdec59c1fdc0b42820e20e4daf20331d514a40ddfe11`。历史产物与测试参见 [验收账本迭代 16](registers-readonly-goal.md)。
+
+修复分支的配套候选在旧无参数接口之外增加扩展握手。旧、新 Windows 候选的实际无板命令检查确认：旧后端拒绝 `feature-ids` / `bound-midr`，新后端返回精确能力标记。Windows/Linux 后端与 12 项生产源码摘要见源码锁；对应源码包 SHA-256 为 `baf8ecc6a15eb09e77290d13bb22b1883e77b4953a3c6698638aa411a7a69079`。实际命令检查仅用 dummy，调试服务端口关闭，Linux 候选未包含 J-Link。`board_support_verified=false`。[源码锁](../third_party/openocd-adapter/source.lock.json) · [硬件用例](../tests/cases/register-r52-core-read.md)

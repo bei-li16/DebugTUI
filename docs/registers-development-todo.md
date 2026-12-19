@@ -373,6 +373,8 @@ MPU 优先验证直接 PRBARn、PRLARn 访问；必须使用 PRSELR、HPRSELR �
 - [ ] REG-307：补齐必须使用选择器时的服务级事务和失败恢复，验证与多核、Live Watch、Console、Continue、Reset 的调度关系。
 - [ ] REG-308：复现并分析此前讨论的可选寄存器读取故障；读取失败不持续刷错误、不拖垮通用寄存器和后续调试控制。
 
+2026-12-20 F-04 独立修复分支 [软件复测](registers-development-status.md)：REG-302 的已审核 CP15 路径、目标状态校验与 scratch 恢复通过生产模型；REG-306/307 的已适配 MPU 区域、选择器恢复及停止期隔离通过软件夹具。其它访问权限、原环境故障复现和 THA6206 实板三种拓扑均不从软件通过数推断。`board_support_verified=false`；其余待验项不补勾。
+
 完成条件：每个已发布类别在 THA6206 core0、core1 和双核下有真实读取证据；不支持类别正确显示状态，核心状态在读取前后保持一致。
 
 ### 阶段四 接入 Timer 和其他扩展模块

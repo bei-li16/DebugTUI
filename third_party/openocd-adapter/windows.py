@@ -120,7 +120,7 @@ def check_source_provenance(record, archive):
         raise ValueError('Candidate does not correspond to the current source lock')
     if record['jimtcl_revision'] != lock['jimtcl_revision'] or record['dependency_sources'] != deps:
         raise ValueError('Candidate does not correspond to the current dependency lock')
-    for field in ('protocol', 'banked_protocol', 'vfp_protocol', 'vfp_write_protocol',
+    for field in ('protocol', 'banked_protocol', 'vfp_protocol', 'vfp_write_protocol', 'vfp_control_write_protocol',
                   'timer_protocol', 'pmu_protocol', 'gic_protocol', 'r52_core_protocol',
                   'r52_selector_protocol'):
         if record.get(field) != lock[field]:
@@ -219,6 +219,7 @@ def stage(args):
         'banked_protocol': lock['banked_protocol'],
         'vfp_protocol': lock['vfp_protocol'],
         'vfp_write_protocol': lock['vfp_write_protocol'],
+        'vfp_control_write_protocol': lock['vfp_control_write_protocol'],
         'timer_protocol': lock['timer_protocol'],
         'pmu_protocol': lock['pmu_protocol'],
         'gic_protocol': lock['gic_protocol'],
@@ -285,6 +286,10 @@ def verify(args):
     backend_test = read_json(out / 'report.json')
     if backend_test['backend_sha256'] != record['files']['bin/openocd.exe']['sha256']:
         raise ValueError('Tested OpenOCD executable differs from the staged manifest')
+    if (backend_test.get('vfp_control_write_transaction_passed') is not True or
+            backend_test.get('vfp_control_write_protocol') != record['vfp_control_write_protocol'] or
+            backend_test.get('backend_commands_passed') is not True):
+        raise ValueError('FPSCR control writer or native command verification is missing')
     backend_test['backend_path'] = backend.relative_to(install).as_posix()
     record.update(native_windows_verified=True, native_adapter_list=adapters,
                   native_profiles_verified=list(cases), native_backend_test=backend_test)

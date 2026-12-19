@@ -15,6 +15,29 @@ pub(super) struct Popup {
     error: Option<String>,
 }
 impl App {
+    fn reviewed_mpu_definition(&self, id: &str) -> bool {
+        self.register_view
+            .catalogue
+            .as_ref()
+            .is_some_and(|catalogue| {
+                catalogue.register(id).is_some_and(|r| {
+                    crate::registers::r52_identity::reviewed(r)
+                        && catalogue.declared_read_denial(r).is_none()
+                })
+            })
+    }
+
+    fn r52_mpu_count(
+        &self,
+        probe: &crate::registers::capabilities::Probe,
+        bank: Bank,
+    ) -> Option<u8> {
+        if !self.reviewed_mpu_definition("midr") || !self.reviewed_mpu_definition(bank.count_id()) {
+            return None;
+        }
+        probe.mpu_count(bank)
+    }
+
     pub(in crate::ui) fn open_mpu_view(&mut self, arg: &str) {
         let m_profile = self
             .register_view
@@ -112,7 +135,7 @@ impl App {
                                     .is_none_or(|c| model.to_ascii_lowercase() != c.cpu)
                             })
                         } else {
-                            i.model.as_deref() != Some("Cortex-R52")
+                            self.r52_mpu_count(p, bank).is_none()
                         }
                     })
                     || !p.facts.contains_key(if cache {
@@ -505,7 +528,7 @@ pub(in crate::ui) fn draw(f: &mut UiFrame, app: &mut App) {
                                 .is_some_and(|c| model.to_ascii_lowercase() == c.cpu)
                         })
                     } else {
-                        i.model.as_deref() == Some("Cortex-R52")
+                        app.r52_mpu_count(p, bank).is_some()
                     }
                 })
         })
@@ -588,18 +611,42 @@ pub(in crate::ui) fn draw(f: &mut UiFrame, app: &mut App) {
                 lines.push("Press Read to sample regions and restore RNR".into());
             }
         } else {
-            let samples: Vec<_> = app
+            let ids = bank.read_ids(*count).unwrap_or_default();
+            let mut samples: Vec<_> = app
                 .register_view
                 .values
                 .values()
+                .filter(|s| {
+                    s.context.core == context.core
+                        && (ids.contains(&s.id)
+                            || (s.context == context
+                                && (s.id == "midr" || s.id == bank.count_id())))
+                })
                 .cloned()
                 .map(|mut s| {
-                    if app.snapshot.state != state::STOPPED {
+                    if fresh.is_none() || !app.reviewed_mpu_definition(&s.id) {
                         s.stale();
                     }
                     s
                 })
                 .collect();
+            if let Some(probe) = app
+                .snapshot
+                .register_probe
+                .as_ref()
+                .filter(|_| fresh.is_some())
+            {
+                for id in ["midr", bank.count_id()] {
+                    if !samples.iter().any(|s| s.id == id && s.context == context)
+                        && let Some(anchor) = probe
+                            .samples
+                            .iter()
+                            .find(|s| s.id == id && s.context == context)
+                    {
+                        samples.push(anchor.clone());
+                    }
+                }
+            }
             match View::from_samples(bank, u64::from(*count), &context, &samples) {
                 Ok(view) => lines.extend(content(&view)),
                 Err(e) => lines.push(e),

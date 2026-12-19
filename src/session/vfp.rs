@@ -81,6 +81,18 @@ impl Engine {
             })?;
         let response =
             Response::parse(&text, kind).map_err(|error| (Reason::ReaderUnsupported, error))?;
+        let control = match name {
+            "mvfr0" => Some(&response.mvfr0),
+            "mvfr1" => Some(&response.mvfr1),
+            "fpexc" => Some(&response.fpexc),
+            _ => None,
+        };
+        if control.is_some_and(|raw| raw != &response.value) {
+            return Err((
+                Reason::ReaderUnsupported,
+                format!("VFP {name} contradicts its physical evidence"),
+            ));
+        }
         if name == "fpscr" && response.fpexc.integer().unwrap_or(0) & (1 << 30) == 0 {
             return Err((
                 Reason::ReaderUnsupported,

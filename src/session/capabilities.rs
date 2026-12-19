@@ -1,7 +1,7 @@
 //! Explicit, bounded M/R identity probes; no implementation guesses on failure.
 use super::*;
 use crate::registers::{
-    Catalogue, Context, Implementation, Reason, Sample, State,
+    Context, Implementation, Reason, Sample, State,
     capabilities::{PROBE_IDS, Probe},
 };
 use std::collections::BTreeMap;
@@ -34,6 +34,9 @@ impl Engine {
         if context != self.register_context() || context.frame != 0 {
             return Err("Capabilities require the current physical core at frame 0".into());
         }
+        if self.stop_midr() == Some(super::registers::StopMidr::Conflict) {
+            return Err("Physical MIDR changed during this stop; a new stop is required".into());
+        }
         let current = self
             .register_catalogue
             .as_ref()
@@ -46,13 +49,6 @@ impl Engine {
         }
         let catalogue = current.0.clone();
         let catalogue_source = current.1.clone();
-        // Legacy named R52 IDs are an alternate route only for the exact
-        // architectural reader, width and owner. Chip policies still apply.
-        let r52_routes = if is_m {
-            None
-        } else {
-            Some(Catalogue::builtin("cortex-r52")?)
-        };
         let services = crate::debug_access::for_project(&self.project)?;
         let mut leases = services
             .iter()
@@ -73,7 +69,7 @@ impl Engine {
         let mut probe=Probe {context:context.clone(),thread,identity:None,facts:BTreeMap::new(),samples:vec![],nvic:None,gdb_names:vec![],notes:vec![
             "GDB names prove visibility only; unspecified widths and unprobed classes remain unknown".into(),
             "FPU presence, FPEXC.EN, banked-register and genuine MRRC capabilities are not inferred from CPACR or a read failure".into(),
-            "Identity/MPU/GIC/VFP decoding uses Cortex-R52 TRM 100026_0104_01_en §§4.3, 10.3, 16.5–16.6 and DDI 0568 D1.3; target responses retained separately".into()]};
+            "Identity/MPU/GIC/VFP decoding uses Cortex-R52 TRM 100026_0104_01_en, Cortex-R52+ TRM 102199_0001_03_en and DDI 0568 D1.3. Target responses retained separately".into()]};
         if is_m {
             probe.notes = vec!["Cortex-M ID probe uses each core's explicit CorePrivate route; raw samples remain separate from decoded capacities".into(),
                 "CPUID must match the adapted selected model; errors, invalid encodings and unenabled DWT remain Unknown, never trigger writes".into(),
@@ -122,6 +118,8 @@ impl Engine {
             sample.provenance.as_mut().unwrap().acquisition =
                 crate::registers::provenance::Acquisition::CapabilityProbe;
             let hyp = probe.raw("cpsr").is_some_and(|n| n & 31 == 0x1a);
+            let reviewed_route =
+                !is_m && crate::registers::r52_identity::probe_definition(register);
             let native_r52 = !is_m
                 && self.project.registers.cp15_command == crate::registers::r52_core::COMMAND
                 && crate::registers::r52_core::Request::from_reader(&register.reader).is_some();
@@ -132,12 +130,12 @@ impl Engine {
             let denied = if is_m {
                 crate::registers::m_profile::probe_denial(&probe, &catalogue, id)
             } else {
+                let family = probe.r52_family();
                 match id {
-                _ if !matches!(id, "cpsr" | "midr")
-                    && !probe
-                        .identity
-                        .as_ref()
-                        .is_some_and(|i| i.model.as_deref() == Some("Cortex-R52")) =>
+                _ if PROBE_IDS.contains(&id) && !reviewed_route => {
+                    Some((Reason::ReaderUnsupported, "Physical CPU probe requires the verified core register definition"))
+                }
+                _ if !matches!(id, "cpsr" | "midr") && family.is_none() =>
                 {
                     Some((
                         if probe.identity.is_some() {
@@ -147,6 +145,11 @@ impl Engine {
                         },
                         "Actual MIDR has not established an adapted Cortex-R52 identity; selected catalogue alone does not authorize optional probes",
                     ))
+                }
+                _ if family == Some(crate::registers::r52_identity::R52Family::R52Plus)
+                    && !PROBE_IDS.contains(&id) =>
+                {
+                    Some((Reason::ReaderUnsupported, "No audited Cortex-R52+ capability probe route for this definition"))
                 }
                 "hmpuir" if !hyp && !native_r52 => Some((
                     Reason::AccessRestricted,
@@ -241,24 +244,34 @@ impl Engine {
                     || (id == "pmcr" && !self.project.registers.pmu_command.is_empty())
                     || (matches!(id, "icc_ctlr" | "ich_vtr")
                         && !self.project.registers.gic_command.is_empty());
-                let result = if native {
-                    sample.source = self.register_sample_origin(register, &catalogue).1;
-                    self.read_register_value(register, &catalogue, &mut values)
-                } else if r52_routes
-                    .as_ref()
-                    .and_then(|c| c.register(id))
-                    .is_some_and(|r| {
-                        r.reader == register.reader
-                            && r.bits == register.bits
-                            && r.scope == register.scope
-                    })
-                    && self.gdb_register_index(id).is_ok()
-                {
+                // Keep the previously available named GDB ID registers. Only
+                // otherwise try the explicitly negotiated native ID extension.
+                let named = reviewed_route
+                    && (!native || matches!(id, "id_pfr1" | "id_dfr0"))
+                    && self.gdb_register_index(id).is_ok();
+                let result = if named {
                     sample.source = format!("gdb:{id}");
                     self.gdb_register_value(id, register.bits)
                 } else {
+                    if native {
+                        sample.source = self.register_sample_origin(register, &catalogue).1;
+                    }
                     self.read_register_value(register, &catalogue, &mut values)
                 };
+                if self.stop_midr() == Some(super::registers::StopMidr::Conflict) {
+                    return Err("Physical MIDR changed during capability probe (MIDR mismatch); discarded mixed observations".into());
+                }
+                if !is_m
+                    && id == "midr"
+                    && let Ok(value) = &result
+                    && self.register_value_access.as_ref().is_some_and(|access| {
+                        matches!(&access.route, crate::registers::provenance::Route::GdbRegister { name, .. } if name == "midr")
+                    })
+                    && self.register_context() == context
+                    && self.snapshot.state == state::STOPPED
+                {
+                    values.gdb_probe_midr = Some(value.integer()?);
+                }
                 let provenance = sample.provenance.as_mut().unwrap();
                 provenance.acquisition = crate::registers::provenance::Acquisition::CapabilityProbe;
                 provenance.access = self.register_value_access.clone();
@@ -363,6 +376,11 @@ impl Engine {
             return Err("Physical GDB thread/frame changed; discarded capability probe".into());
         }
         self.check_register_read_cancelled()?;
+        // GDB and Tcl can be independently wired. Only publish the named
+        // MIDR as a veto after confirming the probe's actual GDB context.
+        if let Some(midr) = values.gdb_probe_midr {
+            self.observe_midr(midr, false)?;
+        }
         self.store_register_samples(&probe.samples, &catalogue);
         self.snapshot.register_probe = Some(probe.clone());
         for line in probe.report_lines() {

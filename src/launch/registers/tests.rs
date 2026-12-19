@@ -172,12 +172,12 @@ fn probe(context: &Context, midr: &str) -> Probe {
         context: context.clone(),
         view: SampleView::PhysicalCore,
         owner_generation: None,
-        provenance: None,
+        provenance: crate::registers::r52_identity::test_provenance(context, "midr"),
         last_value_provenance: None,
         eligibility: None,
         last_value_eligibility: None,
         timestamp_ms: 10,
-        source: "identity-fixture".into(),
+        source: "gdb:midr".into(),
     };
     let mut probe = Probe {
         context: context.clone(),

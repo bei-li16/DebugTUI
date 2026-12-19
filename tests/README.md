@@ -1,5 +1,7 @@
 # DebugTUI 功能测试
 
+R52+ 修复分支的身份、读路径和停止期隔离由 `selector_access`、`capability_access` 和 `register_mmio` 覆盖。`python -I -B scripts/test-openocd-r52plus-replay.py --cc <GCC>` 在本机执行生产 C 的 D13、D16 和共享事务模型。模拟目标和 dummy 后端的结果均为软件证据，实板批次仍是 SKIPPED。[F-04 验收](../docs/registers-development-status.md)
+
 1.1.3 寄存器状态/显示偏好回归：`cargo test --locked` 覆盖能力事实变化保留有效值、依赖解锁重读/撤销失效、跨核心隔离，以及旧单核/多核协调入口的显示偏好保存。STM32F429 上板驱动和实际 UI 采样回放分别显式执行，九项上板用例、恢复约束与命令见 [系统寄存器状态回归](cases/register-state-stm32.md)。
 
 THA 内置板级配置：`node scripts/test-tha-tools.cjs` 使用随包 OpenOCD 离线解析 THA5102/6104/6206/6412 的全部非空选核组合，核对物理端口、AP 通道不开放 GDB、SWD/JTAG、探针配置和非法掩码；使用同一 Jim Tcl 对复位失败、halt 超时、调试通道恢复、清理失败及 target 恢复注入测试。`cargo test --locked --lib bundled_tha` 解析三个实际 SVD；`cargo test --locked --lib devices::tests` 检查芯片切换和 MCAL 工程策略。

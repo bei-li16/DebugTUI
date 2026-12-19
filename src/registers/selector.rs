@@ -52,6 +52,7 @@ pub const NATIVE_PROTOCOL: &str = "debugtui-r52-selector-1 external-identity cur
 
 /// Bounded request metadata, never a permission grant based on saved CPSR.
 pub struct NativePlan {
+    expected_midr: u32,
     pub kind: Kind,
     pub index: u8,
     pub count: u8,
@@ -59,12 +60,16 @@ pub struct NativePlan {
     pub ids: [String; 2],
 }
 impl NativePlan {
-    pub fn new(kind: Kind, index: u8, count: u64) -> Result<Self, String> {
+    pub fn new(kind: Kind, index: u8, count: u64, expected_midr: u32) -> Result<Self, String> {
+        if super::r52_identity::midr_family(expected_midr.into()).is_none() {
+            return Err("Native selector requires a physical R52 MIDR".into());
+        }
         let count = u8::try_from(count).map_err(|_| "Invalid selector count")?;
         if kind == Kind::Pmu || !matches!(count, 16 | 20 | 24) || index >= count {
             return Err("Native selector only supports adapted R52 MPU banks and indices".into());
         }
         Ok(Self {
+            expected_midr,
             kind,
             index,
             count,
@@ -78,8 +83,8 @@ impl NativePlan {
     }
     pub fn script(&self) -> String {
         format!(
-            "if {{[catch {{aarch64 debugtui_r52_selector_protocol}} __dt_r52_protocol] || $__dt_r52_protocol ne \"{NATIVE_PROTOCOL}\"}} {{error \"R52 selector adapter protocol unsupported\"}}; \
-             if {{[catch {{{NATIVE_COMMAND} {} {} {}}} __dt_r52_result]}} {{set __dt_r52_code $::errorCode; \
+            "if {{[catch {{aarch64 debugtui_r52_selector_protocol bound-midr}} __dt_r52_protocol] || $__dt_r52_protocol ne \"{NATIVE_PROTOCOL} expected-midr\"}} {{error \"R52 selector adapter protocol unsupported\"}}; \
+             if {{[catch {{{NATIVE_COMMAND} {} {} {} 0x{:08x}}} __dt_r52_result]}} {{set __dt_r52_code $::errorCode; \
              if {{[[target current] curstate] ne \"halted\"}} {{error \"Core state restoration failed: R52 selector target state unknown\"}}; \
              if {{$__dt_r52_code eq [list OpenOCD -300]}} {{error \"R52 selector reader unsupported: $__dt_r52_result\"}}; error $__dt_r52_result}}; set __dt_r52_result",
             if self.kind == Kind::MpuEl2 {
@@ -88,7 +93,8 @@ impl NativePlan {
                 "el1"
             },
             self.index,
-            self.count
+            self.count,
+            self.expected_midr
         )
     }
     pub fn parse(&self, text: &str) -> Result<(Evidence, super::r52_core::Evidence), String> {
@@ -112,6 +118,9 @@ impl NativePlan {
             &format!("{} value {}", words[..12].join(" "), words[19]),
             &request,
         )?;
+        if response.evidence.midr.integer()? != u128::from(self.expected_midr) {
+            return Err("Selector physical identity changed since probe".into());
+        }
         let actual_count = response.evidence.capacity.integer()?
             >> if self.kind == Kind::MpuEl2 { 0 } else { 8 }
             & 255;
@@ -229,6 +238,18 @@ impl Plan {
         self.script_with_sync(mrc, mcr, "")
     }
     pub fn script_with_sync(&self, mrc: &str, mcr: &str, isb: &str) -> Result<String, String> {
+        self.script_for_midr(mrc, mcr, isb, None)
+    }
+    pub(crate) fn script_for_midr(
+        &self,
+        mrc: &str,
+        mcr: &str,
+        isb: &str,
+        expected_midr: Option<u32>,
+    ) -> Result<String, String> {
+        let exact = expected_midr
+            .map(|n| format!(" || $__dts_midr != 0x{n:08x}"))
+            .unwrap_or_default();
         if !matches!(
             (mrc, mcr),
             ("arm mrc", "arm mcr") | ("aarch64 mrc", "aarch64 mcr")
@@ -263,6 +284,8 @@ impl Plan {
         } else {
             "15 0 1 0 0"
         };
+        // The legacy MRC/MCR script below is D13-only. R52+ requires NativePlan
+        // and its fresh current-EL, capacity, selection and restoration proof.
         // Legacy CP15ISB requires CP15BEN. The explicit adapter executes genuine
         // ISB, verifies its protocol and tests the barrier before changing state.
         // Inaccessible/disabled barriers stop before any selector MCR. The original
@@ -285,7 +308,7 @@ impl Plan {
         };
         Ok(format!(
             "set __dts_changed 0; set __dts_saved 0; set __dts_rc [catch {{\
-            set __dts_midr [{mrc} 15 0 0 0 0]; if {{($__dts_midr & {mask}) != {r52_midr}}} {{error \"Physical MIDR is not an adapted R52\"}}; \
+            set __dts_midr [{mrc} 15 0 0 0 0]; if {{($__dts_midr & {mask}) != {r52_midr}{exact}}} {{error \"Physical MIDR is not an adapted R52\"}}; \
             set __dts_n [expr {{([{mrc} {c}] >> {count_shift}) & {count_mask}}}]; if {{$__dts_n != {count}}} {{error \"Physical capability count changed\"}}; \
             {guard}; \
             set __dts_old [{mrc} {s}]; if {{($__dts_old & ~{selector_mask}) != 0 || {original_limit}}} {{error \"Original selector is outside the known restoration range\"}}; set __dts_saved 1; \
@@ -397,8 +420,27 @@ mod tests {
     use super::*;
     #[test]
     fn native_selector_proof_binds_bank_count_index_identity_and_restoration() {
-        let plan = NativePlan::new(Kind::MpuEl2, 19, 20).unwrap();
+        let plan = NativePlan::new(Kind::MpuEl2, 19, 20, 0x411fd134).unwrap();
         let good = "midr 0x411fd134 dscr 0x01050213 dspsr 0xa2000410 dlr 0x81234568 bank el2 capacity 0x00000014 original 0x00000002 restored 0x00000002 selected 0x00000013 base 0x3013001b limit 0x3013ffc1";
+        let plus = good.replace("0x411fd134", "0x410fd161");
+        assert!(plan.parse(&plus).is_err());
+        assert!(
+            plan.parse(&good.replace("0x411fd134", "0x411fd135"))
+                .is_err()
+        );
+        let plus_plan = NativePlan::new(Kind::MpuEl2, 19, 20, 0x410fd161).unwrap();
+        let (_, proof) = plus_plan.parse(&plus).unwrap();
+        assert_eq!(proof.midr.hex, "0x410fd161");
+        assert!(
+            plus_plan
+                .parse(&plus.replace("restored 0x00000002", "restored 0x00000003"))
+                .is_err()
+        );
+        assert!(
+            plus_plan
+                .parse(&plus.replace("0x01050213", "0x01050113"))
+                .is_err()
+        );
         let (evidence, proof) = plan.parse(good).unwrap();
         assert_eq!(evidence.selected, 19);
         assert_eq!(evidence.original.hex, "0x00000002");
@@ -416,15 +458,25 @@ mod tests {
             good.replace("0x01050213", "0x01058213"),
             good.replace("0x01050213", "0x01050113"),
             good.replace("0x411fd134", "0x511fd134"),
+            good.replace("0x411fd134", "0x410fd151"),
             format!("{good} extra"),
         ] {
             assert!(plan.parse(&bad).is_err(), "{bad}");
         }
-        assert!(NativePlan::new(Kind::Pmu, 0, 4).is_err());
-        assert!(NativePlan::new(Kind::MpuEl2, 0, 0).is_err());
-        assert!(NativePlan::new(Kind::MpuEl1, 16, 16).is_err());
-        assert!(NativePlan::new(Kind::MpuEl1, 0, 256).is_err());
-        assert!(plan.script().contains("aarch64 r52_select el2 19 20"));
+        assert!(NativePlan::new(Kind::Pmu, 0, 4, 0x411fd134).is_err());
+        assert!(NativePlan::new(Kind::MpuEl2, 0, 0, 0x411fd134).is_err());
+        assert!(NativePlan::new(Kind::MpuEl1, 16, 16, 0x411fd134).is_err());
+        assert!(NativePlan::new(Kind::MpuEl1, 0, 256, 0x411fd134).is_err());
+        assert!(NativePlan::new(Kind::MpuEl1, 0, 16, 0x410fd151).is_err());
+        assert!(
+            plan.script()
+                .contains("aarch64 r52_select el2 19 20 0x411fd134}")
+        );
+        assert!(
+            plus_plan
+                .script()
+                .contains("aarch64 r52_select el2 19 20 0x410fd161}")
+        );
         assert!(!plan.script().contains(" mcr"));
     }
     #[test]

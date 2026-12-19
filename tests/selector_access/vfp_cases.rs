@@ -127,6 +127,23 @@ fn forged_or_legacy_vfp_current_proof_cannot_replace_a_valid_origin() {
             json!({"ids":["q0","mvfr0","r0"],"manual":true}),
         );
         let status = ok(&engine, 4, "status", json!({}));
+        if fault == "vfp_forged_identity" {
+            assert_eq!(failed["samples"].as_array().unwrap().len(), 1);
+            assert_eq!(failed["samples"][0]["reason"], reason);
+            for sample in first["samples"].as_array().unwrap() {
+                let old = status["register_samples"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|s| s["id"] == sample["id"])
+                    .unwrap();
+                assert_eq!(old["state"], "stale");
+                assert_eq!(old["provenance"], sample["provenance"]);
+                assert_eq!(old["value"], sample["value"]);
+            }
+            ok(&engine, 5, "quit", json!({}));
+            continue;
+        }
         for index in 0..2 {
             let sample = &failed["samples"][index];
             assert_eq!(sample["reason"], reason, "{fault}: {sample}");
@@ -623,6 +640,27 @@ fn vfp_scope_all_has_one_physical_owner_and_rejects_another_core_context() {
             .all(|s| s[0] == "cpu1")
     );
     ok(&engine, 8, "quit", json!({}));
+}
+
+#[test]
+fn conflicting_vfp_control_value_cannot_establish_physical_capacity() {
+    let f = configured("vfp_forged_capacity");
+    let engine = session::spawn(f.project.clone());
+    ok(&engine, 1, "connect", json!({}));
+    probe(&engine, 2);
+    let status = ok(&engine, 4, "status", json!({}));
+    let p = &status["register_probe"];
+    let mvfr0 = p["samples"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["id"] == "mvfr0")
+        .unwrap();
+    assert_eq!(mvfr0["reason"], "reader_unsupported");
+    assert!(mvfr0["value"].is_null());
+    assert!(p["facts"]["vfp.d_registers"].is_null());
+    assert!(p["facts"]["vfp.neon"].is_null());
+    ok(&engine, 5, "quit", json!({}));
 }
 
 #[test]

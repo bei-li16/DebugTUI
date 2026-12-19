@@ -59,6 +59,9 @@ mod mmio_owners {
         (p, out)
     }
     fn call(e: &EngineHandle, id: u64, method: &str, params: Value) -> Value {
+        try_call(e, id, method, params).unwrap_or_else(|error| panic!("{method}: {error}"))
+    }
+    fn try_call(e: &EngineHandle, id: u64, method: &str, params: Value) -> Result<Value, String> {
         e.send(Request::new(id, method, params)).unwrap();
         let end = Instant::now() + Duration::from_secs(30);
         loop {
@@ -73,8 +76,11 @@ mod mmio_owners {
                 .unwrap()
                 && found == id
             {
-                assert!(ok, "{method}: {error:?}");
-                return result;
+                return if ok {
+                    Ok(result)
+                } else {
+                    Err(error.unwrap_or_default())
+                };
             }
         }
     }

@@ -1,5 +1,19 @@
 # 寄存器功能实现进度
 
+## 2026-12-20 R52+ 独立修复分支与配套 OpenOCD（F-04）
+
+七条已配置的原生路径按实际 MIDR 和同一次停止的证明校验 R52/R52+。身份矛盾使缓存、MPU 视图和写入草稿失效。D13 的既有显式 GDB 同名探测和目标限定 CP15 保留。D16 的受限读取不会授予旧 MRC/MRRC、旧 selector 或 VFP v2 存储写权限。D16 r0p1 的 GIC IIDR 依据对应手册校验。未核对的实现差异保留为 Unknown。[协议与限制](register-r52-core-read.md)
+
+原生 selector 和 VFP v2 写请求传递完整 MIDR。使用对应路径的旧工程无需更改 `debug.toml`，须配套使用修复分支的 OpenOCD。固定本地源码重建 Windows/Linux，D13/D16 及共享事务回放共 17 组通过。Windows 原生验证和 11 项包完整性检查通过。对应源码、12 项生产源码、6 份配方和 56 项运行文件均与锁及清单匹配。`board_support_verified=false`。[源码锁](../third_party/openocd-adapter/source.lock.json) · [运行清单](../tools/bin/openocd/PROVENANCE.json)
+
+### 基线对比
+
+审查前的配套回归：离线 23 批，**953 通过、0 失败、3 既有忽略**，能力探测 15/15、selector_access 155/155，分发 14/14，严格 Clippy、fmt 和 F-00 快照通过。审查后显式协商新增命令，仅从验证过的 Debug aperture 采纳外部 MIDR；写后缓存失效不清除当次停止的身份限制，来自不同停止证明的 MPU 样本不会合并。MIDR 冲突仍使探测、缓存和草稿失效，不发送写命令，并保留原有诊断标记。
+
+审查后配套复测：离线 23 批，**958 通过、0 失败、3 既有忽略、0 过滤**，较正式源码基线 `2c5502d` 的 917 项增加 41 项。`capability_access` 15/15、`selector_access` 157/157，ZIP/npm 分发 14/14；严格 Clippy、fmt、目录重新生成校验通过。Demo 的标题版本 1.4.0 与归一化帧均与 F-00 一致。三项 MIDR 冲突定向用例独立通过；失败轮次的诊断仍保留。分发使用隔离的模拟旧包，不等同于重新验证公网历史升级。
+
+此结果只对应 `fix/software-acceptance-1.4` 的 `44f25f5f…` OpenOCD 配套，不是本地 `main` 的 selector v2／pair writer v3 配套，也不改变公开 v1.4.0。实板未执行；生产候选包含独立 FPSCR 事务，但本轮不启用其宿主写入入口。回归日志位于本地 `artifacts/acceptance-20261219/r52-diagnostic-contract/`。
+
 ## 2026-12-19 本地修复分支的下载进度（F-01）
 
 匿名顶层 tuple 只作为 `+download` 的完整字段列表接受；其他记录、混合字段、空 tuple、截断和尾随数据仍拒绝。手册样例首条没有 `total-sent`，不会凭空显示 0%。进度不是完成通知：真实 CLI 进程配合模拟 GDB 分别回放成功和 25% → 100% 后 `^error` 的路径。界面单测确认无关请求的应答不会结束任务，匹配的失败应答不会显示成功。未连接设备或执行真实下载。

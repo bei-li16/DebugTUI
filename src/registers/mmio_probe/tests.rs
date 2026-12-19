@@ -182,6 +182,34 @@ fn fresh_mmio_proof_decodes_independent_identity_capacity_and_shared_eligibility
     );
 }
 #[test]
+fn early_and_replayed_gic_guards_require_the_same_audited_midr_iidr_pair() {
+    for (midr, iidr, accepted) in [
+        (0x411fd134, 0x0101443b, true),
+        (0x410fd161, 0x0500143b, true),
+        (0x410fd161, 0x0100143b, false),
+        (0x410fd161, 0x0101443b, false),
+        (0x411fd134, 0x0500143b, false),
+        (0x410fd161, 0x0500243b, false),
+        (0x410fd161, 0x0500143a, false),
+        (0x411fd164, 0x0501443b, false),
+        (0x410fd151, 0x0500143b, false),
+    ] {
+        let mut p = fixture();
+        set(&mut p, "ed_midr", midr);
+        for descriptor in [&GICD[0], &GICR[0]] {
+            set(&mut p, descriptor.id, iidr);
+            assert_eq!(
+                guard_at(&p, descriptor, false).is_ok(),
+                accepted,
+                "{midr:x} {iidr:x}"
+            );
+            assert_eq!(identity(&p, descriptor.component).is_ok(), accepted);
+            assert_eq!(capacities(&p, descriptor.component).is_ok(), accepted);
+        }
+    }
+}
+
+#[test]
 fn fresh_mmio_proof_checks_exact_r52_fields_without_absence_inference() {
     for lines in [1, 30] {
         let mut p = fixture();
@@ -368,6 +396,8 @@ fn fresh_mmio_proof_checks_actual_ap_transport_and_cpu_identity_conflicts() {
     }
     let mut conflicting = p.samples[0].clone();
     conflicting.id = "midr".into();
+    conflicting.source = "gdb:midr".into();
+    conflicting.provenance = crate::registers::r52_identity::test_provenance(&p.context, "midr");
     conflicting.value = Some(RawValue::from_integer(0x411fd135, 32).unwrap());
     p.samples.push(conflicting);
     p.decode();

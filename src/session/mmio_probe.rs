@@ -113,11 +113,41 @@ impl Engine {
             if !self.mmio_identity_sample(probe, d, after)? {
                 return Ok(false);
             }
-            if !after && let Err(error) = mmio_probe::guard(probe, d) {
+            if (!after || component == "debug_external")
+                && let Err(error) = mmio_probe::guard_at(probe, d, after)
+            {
                 probe.notes.push(format!(
                     "MMIO stage rejected: {error}; later {component} addresses not read"
                 ));
                 return Ok(false);
+            }
+            // A known aperture may veto immediately. Otherwise observe MIDR
+            // only after the four Debug component IDs match the same route.
+            let observed =
+                if d.id == "ed_midr"
+                    && self.snapshot.register_probe.as_ref().is_some_and(|prior| {
+                        mmio_probe::matches_debug_aperture(prior, probe, after)
+                    })
+                {
+                    mmio_probe::raw(probe, d.id, after).ok()
+                } else if d.id == "edcidr3" {
+                    let Some(raw) = mmio_probe::validated_debug_midr(probe, after) else {
+                        probe.notes.push(
+                        "MMIO stage rejected: Debug component IDs do not bind the external MIDR"
+                            .into(),
+                    );
+                        return Ok(false);
+                    };
+                    Some(raw)
+                } else {
+                    None
+                };
+            if let Some(raw) = observed {
+                if probe.raw("midr").is_some_and(|midr| midr != raw) {
+                    self.contradict_midr();
+                    return Err("Current Debug evidence changed (physical MIDR mismatch); samples discarded".into());
+                }
+                self.observe_midr(raw.into(), false)?;
             }
         }
         Ok(true)

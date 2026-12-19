@@ -185,12 +185,16 @@ fn sample(app: &App, id: &str, value: &str) -> Sample {
         context: app.register_context(),
         view: crate::registers::SampleView::PhysicalCore,
         owner_generation: None,
-        provenance: None,
+        provenance: crate::registers::r52_identity::test_provenance(&app.register_context(), id),
         last_value_provenance: None,
         eligibility: None,
         last_value_eligibility: None,
         timestamp_ms: 10,
-        source: "openocd:cp15".into(),
+        source: if crate::registers::capabilities::PROBE_IDS.contains(&id) {
+            format!("gdb:{id}")
+        } else {
+            "openocd:cp15".into()
+        },
     }
 }
 fn app() -> App {
@@ -332,6 +336,35 @@ fn mpu_overview_keyboard_mouse_and_narrow_layout_read_only_on_explicit_action() 
     app.register_response(request.id, &json!({"samples":[]}), None);
     assert!(app.register_view.pending.is_none());
 }
+#[test]
+fn cached_mpu_ui_requires_reviewed_capacity_and_physical_pairs() {
+    let mut app = app();
+    app.open_mpu_view("el1");
+    assert!(render(&mut app, 112, 30).contains("#00 0x20000000"));
+    let base = app
+        .register_view
+        .values
+        .values_mut()
+        .find(|s| s.id == "prbar0")
+        .unwrap();
+    base.view = crate::registers::SampleView::SelectedFrame;
+    assert!(!render(&mut app, 112, 30).contains("#00 0x20000000"));
+    let catalogue = app.register_view.catalogue.as_mut().unwrap();
+    let other = catalogue.register("hmpuir").unwrap().reader.clone();
+    catalogue
+        .registers
+        .iter_mut()
+        .find(|r| r.id == "mpuir")
+        .unwrap()
+        .reader = other;
+    let text = render(&mut app, 112, 30);
+    assert!(text.contains("last-known"));
+    assert!(!text.contains("Normal"));
+    let (engine, requests) = engine();
+    app.request_mpu_regions(Some(&engine));
+    assert!(requests.try_recv().is_err());
+}
+
 #[test]
 fn mpu_switch_bank_and_stale_mair_do_not_mix_data_or_show_old_values_as_current() {
     let mut app = app();

@@ -43,6 +43,8 @@ mod pmu_cases;
 mod r52_core_cases;
 #[path = "selector_access/r52_mpu_cases.rs"]
 mod r52_mpu_cases;
+#[path = "selector_access/r52_plus_cases.rs"]
+mod r52_plus_cases;
 #[path = "selector_access/r52_selector_cases.rs"]
 mod r52_selector_cases;
 #[path = "selector_access/running_cases.rs"]
@@ -241,7 +243,7 @@ fn fixture(fault: &'static str) -> Fixture {
             }
             let code = if result["ok"] == true { 0 } else { 1 };
             let response = format!(
-                "__DEBUGTUI_RPC__{code}:{}",
+                "__DEBUGTUI_RPC__{code}:{}\x1a",
                 if matches!(active_fault, "m_incomplete_reply" | "c_incomplete_reply")
                     && script.contains("write_memory")
                 {
@@ -250,24 +252,21 @@ fn fixture(fault: &'static str) -> Fixture {
                     result["value"].as_str().unwrap()
                 }
             );
+            stream.set_nonblocking(false).unwrap();
+            stream
+                .set_write_timeout(Some(Duration::from_millis(500)))
+                .unwrap();
+            if stream.write_all(response.as_bytes()).is_err() {
+                connections.remove(index);
+            } else {
+                stream.set_nonblocking(true).unwrap();
+            }
+            // Keep diagnostic disk writes outside the client's reply deadline.
             fs::write(
                 directory.join("last-tcl.json"),
                 serde_json::to_vec_pretty(&json!({"input":input,"output":result})).unwrap(),
             )
             .unwrap();
-            stream.set_nonblocking(false).unwrap();
-            stream
-                .set_write_timeout(Some(Duration::from_millis(500)))
-                .unwrap();
-            if stream
-                .write_all(response.as_bytes())
-                .and_then(|_| stream.write_all(&[0x1a]))
-                .is_err()
-            {
-                connections.remove(index);
-            } else {
-                stream.set_nonblocking(true).unwrap();
-            }
         }
         drop(tcl_input);
         assert!(process.wait().unwrap().success());

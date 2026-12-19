@@ -15,6 +15,90 @@ pub(super) struct ReadCache {
     manual: bool,
     /// A bounded in-progress probe's evidence, not published as a snapshot.
     pub(super) facts: Option<BTreeMap<String, u64>>,
+    /// A named GDB value can veto legacy Tcl access during this probe, never authorize it.
+    pub(super) gdb_probe_midr: Option<u128>,
+}
+
+/// Stop-local identity survives discarded probes and independent read caches.
+/// Only a physical CPU read can establish D13 for a legacy route.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum StopMidr {
+    LegacyD13,
+    External(u128),
+    Physical(u128),
+    Conflict,
+}
+
+impl Engine {
+    pub(super) fn stop_midr(&self) -> Option<StopMidr> {
+        let (session, identity) = self.r52_identity?;
+        (self.snapshot.state == state::STOPPED && session == self.register_session)
+            .then_some(identity)
+    }
+
+    pub(super) fn contradict_midr(&mut self) {
+        self.r52_identity = Some((self.register_session, StopMidr::Conflict));
+        self.snapshot.register_probe = None;
+        self.write_drafts.clear();
+        for sample in &mut self.snapshot.register_samples {
+            sample.stale();
+        }
+        if let Some(view) = &mut self.snapshot.register_mpu {
+            view.stale();
+        }
+        self.invalidate_register_samples();
+        self.publish();
+    }
+
+    pub(super) fn check_midr(&mut self, raw: u128) -> Result<(), String> {
+        let mismatch = match self.stop_midr() {
+            Some(StopMidr::External(old) | StopMidr::Physical(old)) => raw != old,
+            Some(StopMidr::LegacyD13) => !crate::registers::r52_identity::is_adapted_r52(raw),
+            Some(StopMidr::Conflict) => true,
+            None => false,
+        };
+        if mismatch {
+            self.contradict_midr();
+            return Err(
+                "Current Debug evidence changed (physical MIDR mismatch); samples discarded".into(),
+            );
+        }
+        Ok(())
+    }
+
+    pub(super) fn observe_midr(&mut self, raw: u128, physical: bool) -> Result<(), String> {
+        self.check_midr(raw)?;
+        if physical || !matches!(self.stop_midr(), Some(StopMidr::Physical(_))) {
+            let identity = if physical {
+                StopMidr::Physical(raw)
+            } else {
+                StopMidr::External(raw)
+            };
+            self.r52_identity = Some((self.register_session, identity));
+        }
+        Ok(())
+    }
+
+    fn legacy_cp15_allowed(&self, catalogue: &Catalogue, register: &Register) -> bool {
+        use crate::registers::r52_identity::{is_adapted_r52, reviewed};
+        if !reviewed(register) || catalogue.architecture != "armv8-r-aarch32" {
+            return false;
+        }
+        match self.stop_midr() {
+            Some(StopMidr::Physical(raw)) => is_adapted_r52(raw),
+            Some(StopMidr::Conflict) => false,
+            // Preserve the original, explicitly selected D13 catalogue. An external
+            // observation can veto this exception but cannot extend it to a child.
+            identity => {
+                catalogue.cpu == "cortex-r52"
+                    && matches!(self.project.registers.cpu.as_str(), "" | "cortex-r52")
+                    && register.definition_origin.as_ref().is_some_and(|origin| {
+                        origin.inheritance.len() == 1 && origin.overrides.is_none()
+                    })
+                    && !matches!(identity, Some(StopMidr::External(raw)) if !is_adapted_r52(raw))
+            }
+        }
+    }
 }
 impl std::ops::Deref for ReadCache {
     type Target = BTreeMap<String, RawValue>;
@@ -363,6 +447,9 @@ impl Engine {
             manual,
             ..Default::default()
         };
+        if self.stop_midr() == Some(StopMidr::Conflict) {
+            return Err("Physical MIDR changed during this stop; a new stop is required".into());
+        }
         let mut samples = Vec::new();
         let mut frame_proof = None;
         for id in ids {
@@ -491,6 +578,20 @@ impl Engine {
                     .and_then(|()| self.read_register_value(register, &catalogue, &mut values));
                 if let Some(provenance) = values.provenance.get(id) {
                     sample.provenance = Some(provenance.clone());
+                }
+                if self.stop_midr() == Some(StopMidr::Conflict) {
+                    // No frame recheck, retry, alias lookup or later transport after a
+                    // contradiction. The stop was invalidated and published synchronously.
+                    sample.state = State::Unsupported;
+                    sample.reason = Reason::ReaderUnsupported;
+                    sample.detail = "Physical MIDR mismatch; batch discarded".into();
+                    samples.push(sample);
+                    for prior in &mut samples {
+                        prior.stale();
+                    }
+                    return Ok(
+                        json!({"context":context,"statistics":crate::registers::statistics::summarize(&catalogue, &samples),"samples":samples}),
+                    );
                 }
                 if attempted
                     && sample.view == SampleView::SelectedFrame
@@ -709,6 +810,27 @@ impl Engine {
                     ));
                 }
                 return self.read_timer_register(name, bits);
+            }
+            // Native, independently checked routes above never fall through to MRC/MRRC.
+            let config = &self.project.registers;
+            let legacy = match register.reader {
+                Reader::Cp15 { .. } => {
+                    !config.cp15_command.is_empty()
+                        && config.cp15_command != crate::registers::r52_core::COMMAND
+                }
+                Reader::Cp15_64 { .. } => !config.cp15_64_command.is_empty(),
+                _ => false,
+            };
+            if legacy
+                && (values
+                    .gdb_probe_midr
+                    .is_some_and(|midr| !crate::registers::r52_identity::is_adapted_r52(midr))
+                    || !self.legacy_cp15_allowed(catalogue, register))
+            {
+                return Err((
+                    Reason::ReaderUnsupported,
+                    "Legacy CP15 access requires a reviewed D13 route and physical identity".into(),
+                ));
             }
             Ok(match &register.reader {
                 Reader::DescriptionOnly { .. } => {
@@ -955,6 +1077,61 @@ impl Engine {
         }
         values.provenance.insert(register.id.clone(), provenance);
         if let Ok(value) = &result {
+            let receipt = self
+                .register_value_access
+                .as_ref()
+                .and_then(Access::r52_midr);
+            let direct_midr = matches!(
+                register.reader,
+                Reader::Cp15 {
+                    cp: 15,
+                    op1: 0,
+                    crn: 0,
+                    crm: 0,
+                    op2: 0
+                }
+            );
+            let external = register.id == "ed_midr"
+                && self.snapshot.state == state::STOPPED
+                && crate::registers::r52_identity::reviewed(register)
+                && self
+                    .snapshot
+                    .register_probe
+                    .as_ref()
+                    .zip(self.register_value_access.as_ref())
+                    .is_some_and(|(probe, access)| {
+                        crate::registers::mmio_probe::external_midr_access(
+                            probe,
+                            &self.register_context(),
+                            access,
+                        )
+                    });
+            if external
+                && crate::registers::r52_identity::midr_family(value.integer().unwrap_or_default())
+                    .is_none()
+            {
+                self.snapshot.register_probe = None;
+                return Err((
+                    Reason::ReaderUnsupported,
+                    "External Debug aperture no longer reports an adapted MIDR".into(),
+                ));
+            }
+            if let Some(raw) = receipt.or_else(|| (direct_midr || external).then_some(value)) {
+                let observed = raw.integer().map_err(|e| (Reason::ReaderUnsupported, e))?;
+                self.observe_midr(observed, !external)
+                    .map_err(|e| (Reason::ReaderUnsupported, e))?;
+            } else if self.stop_midr().is_none()
+                && matches!(
+                    register.reader,
+                    Reader::Cp15 { .. } | Reader::Cp15_64 { .. }
+                )
+                && matches!(
+                    self.register_value_access.as_ref().map(|a| &a.route),
+                    Some(Route::TclRegister { .. })
+                )
+            {
+                self.r52_identity = Some((self.register_session, StopMidr::LegacyD13));
+            }
             values.insert(register.id.clone(), value.clone());
         }
         result
@@ -1009,22 +1186,29 @@ impl Engine {
                 })
                 .unwrap_or_default();
         }
-        self.reg_names
+        let mut matching = self
+            .reg_names
             .iter()
-            .position(|entry| entry == name)
-            .ok_or_else(|| {
-                (
-                    Reason::ReaderUnsupported,
-                    format!("GDB target description does not expose {name}"),
-                )
-            })
+            .enumerate()
+            .filter(|(_, entry)| *entry == name);
+        match (matching.next(), matching.next()) {
+            (Some((index, _)), None) => Ok(index),
+            (None, _) => Err((
+                Reason::ReaderUnsupported,
+                format!("GDB target description does not expose {name}"),
+            )),
+            _ => Err((
+                Reason::ReaderUnsupported,
+                format!("GDB target description has ambiguous name {name}"),
+            )),
+        }
     }
     pub(super) fn register_tcl_value(
         &mut self,
         operation: &str,
         label: &str,
     ) -> Result<String, (Reason, String)> {
-        self.register_tcl_value_tracked(operation, label, &mut false)
+        self.register_tcl_value_tracked(operation, label, false, &mut false)
     }
     /// True once entering transport: errors afterwards may follow a hardware write.
     pub(super) fn register_tcl_tracked(
@@ -1032,12 +1216,13 @@ impl Engine {
         operation: &str,
         submitted: &mut bool,
     ) -> Result<String, (Reason, String)> {
-        self.register_tcl_value_tracked(operation, "OpenOCD register transaction", submitted)
+        self.register_tcl_value_tracked(operation, "OpenOCD register transaction", true, submitted)
     }
     fn register_tcl_value_tracked(
         &mut self,
         operation: &str,
         label: &str,
+        writer: bool,
         submitted: &mut bool,
     ) -> Result<String, (Reason, String)> {
         *submitted = false;
@@ -1069,8 +1254,19 @@ impl Engine {
         // OpenOCD cannot dispatch another client's command between these statements.
         let target_name = target.clone();
         let target = crate::live_watch::word(target);
+        let guarded = if writer {
+            // A running core prevents dispatch. This receipt is only returned
+            // after successful target restoration below.
+            format!(
+                "if {{[{target} curstate] ne \"halted\"}} {{set __dt_refusal \"outcome not_sent reason target-not-halted\"}} else {{{operation}}}"
+            )
+        } else {
+            format!(
+                "if {{[{target} curstate] ne \"halted\"}} {{error \"Physical core is not halted\"}}; {operation}"
+            )
+        };
         let script = format!(
-            "set __dt_old [target current]; set __dt_rc [catch {{targets {target}; if {{[{target} curstate] ne \"halted\"}} {{error \"Physical core is not halted\"}}; {operation}}} __dt_result]; set __dt_restore [catch {{targets $__dt_old; if {{[target current] ne $__dt_old}} {{error \"Target restore readback mismatch\"}}}} __dt_restore_error]; if {{$__dt_restore}} {{error \"Target restoration failed: $__dt_restore_error\"}}; if {{$__dt_rc}} {{error $__dt_result}}; set __dt_result"
+            "set __dt_old [target current]; set __dt_rc [catch {{targets {target}; {guarded}}} __dt_result]; set __dt_restore [catch {{targets $__dt_old; if {{[target current] ne $__dt_old}} {{error \"Target restore readback mismatch\"}}}} __dt_restore_error]; if {{$__dt_restore}} {{error \"Target restoration failed: $__dt_restore_error\"}}; if {{$__dt_rc}} {{error $__dt_result}}; set __dt_result"
         );
         self.plan_register_value_access(
             Route::TclRegister {
@@ -1175,6 +1371,49 @@ mod tests {
         let mut engine = Engine::new(project, events, Arc::new(AtomicBool::new(false)));
         engine.snapshot.state = state::STOPPED.into();
         engine
+    }
+
+    #[test]
+    fn raw_identity_survives_frame_selection_and_conflict_is_published_at_once() {
+        let mut engine = engine();
+        let (endpoint, worker) = server("__DEBUGTUI_RPC__0:0x411fd134\x1a");
+        engine.project.registers.tcl_endpoint = endpoint;
+        let read = engine.read_registers(&json!({"ids":["midr"]})).unwrap();
+        assert_eq!(read["samples"][0]["state"], "valid");
+        worker.join().unwrap();
+        let (events, receiver) = mpsc::sync_channel(8);
+        engine.events = events;
+        engine.snapshot.frame.level = 1;
+        assert!(engine.observe_midr(0x411fd135, false).is_err());
+        let Event::Snapshot { snapshot } = receiver.try_recv().unwrap() else {
+            panic!("missing invalidation")
+        };
+        assert_eq!(snapshot.register_samples[0].state, State::Stale);
+        engine.snapshot.frame.level = 0;
+        assert!(engine.check_midr(0x411fd134).is_err());
+        engine.invalidate_written_views();
+        assert!(engine.check_midr(0x411fd134).is_err());
+        let record = mi::parse("*stopped,reason=\"end-stepping-range\"")
+            .unwrap()
+            .unwrap();
+        engine.record(Incoming::Record(record));
+        assert!(engine.stop_midr().is_none());
+        engine.observe_midr(0x410fd161, true).unwrap();
+        engine.register_session = new_session();
+        assert!(engine.stop_midr().is_none());
+    }
+
+    #[test]
+    fn d16_veto_survives_write_and_console_view_invalidation() {
+        let mut engine = engine();
+        let catalogue = Catalogue::builtin_ref("cortex-r52").unwrap();
+        let sctlr = catalogue.register("sctlr").unwrap();
+        assert!(engine.legacy_cp15_allowed(catalogue, sctlr));
+        engine.observe_midr(0x410fd161, true).unwrap();
+        assert!(!engine.legacy_cp15_allowed(catalogue, sctlr));
+        engine.invalidate_written_views();
+        engine.invalidate_register_boundary();
+        assert!(!engine.legacy_cp15_allowed(catalogue, sctlr));
     }
 
     #[test]

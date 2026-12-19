@@ -2,7 +2,9 @@
 
 本指南保留 `codex/register-debugging` 冻结 36 项 Goal 的范围。历史软件验收进度以 [唯一账本](registers-readonly-goal.md) 为准；后续正式版 1.1.3/1.1.4 已完成 STM32F429 的部分实板读取、状态及受控写入验收，当前范围见 [1.1.4 发布说明](release-1.1.4.md)。历史未执行硬件 case 仍为 SKIPPED，软件夹具、候选后端构建和目录中的声明都不代表对应硬件已通过。
 
-## 支持边界
+1.4.0 修复分支配套的 OpenOCD 已在软件模型中验证 Cortex-R52（D13）和 Cortex-R52+（D16）的受限原生读取。MPU selector 请求携带精确 MIDR，按同一停止期核对身份与容量。修复分支内容和实板待测范围见专项记录。[R52 受保护访问](register-r52-core-read.md) · [回归记录](registers-development-status.md#2026-12-19-r52-宿主和-openocd-候选f-04)
+
+## 冻结版本支持边界
 
 | 核 / 路径 | 本版范围 | 条件与限制 |
 | --- | --- | --- |

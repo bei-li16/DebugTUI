@@ -69,11 +69,17 @@ R52 TRM §§16.5–16.6 的两种配置为 SP-only D16（MVFR0=`0x10110021`、MV
 
 每次保存／恢复／物理回读 R0/R1，复核前后完整 DSPSR、DLR、HCPTR、FPEXC，以及外部身份和当前执行状态；传输／指令／恢复结果未知立即停用目标，不继续注入或重试。成功响应固定为 `midr RAW32 dscr RAW32 dspsr RAW32 dlr RAW32 hcptr RAW32 mvfr0 RAW32 mvfr1 RAW32 fpexc RAW32 value RAW32|RAW128`。主机拒绝旧协议、缺失或矛盾的当前状态；所有控制及数据值保留同次状态证明，旧 JSON 不伪造新字段。S/D/Q 的共享缓存仅在同一已校验的读取请求内有效，不跨核／停止点／线程／帧复用。Scope All 只访问选中核心。
 
+## 2026-12-19 配套后端的能力协商
+
+MPU selector 使用 `aarch64 debugtui_r52_selector_protocol bound-midr` 确认 `expected-midr` 扩展；ID_PFR1/ID_DFR0 使用 `aarch64 debugtui_r52_protocol feature-ids` 确认新增的有界读取。原无参数握手仍保留。宿主不把旧协议应答当成扩展能力，也不回退到不受保护的 selector。
+
+未默认启用的 FPSCR 协议 v3 发送一个完整字段及预期的 MIDR、EDSCR 稳定位、DSPSR、DLR、HCPTR、MVFR0/1、FPEXC。后端在 VMSR 前比较新鲜证明，变化时返回 `not_sent`，并以独立 VMRS 读回确认所选位与相邻位。FPEXC 不支持写入，不自动使能 FPU。软件模型未执行实际 ARM 指令；板测保持 SKIPPED。
+
 ## 构建和软件验证
 
 ### VFP 原始位写入后端
 
-`aarch64 debugtui_vfp_write_protocol` 返回独立协议 `debugtui-armv8-vfp-write-2 external-identity current-el dspsr dlr vmov raw-pair fresh-merge scratch-readback no-enable stop-on-fault`。`aarch64 vfp_write NAME RAW` 只接受 S0–31、D0–31、Q0–15 的小写名称和精确 32/64/128 位十六进制原始值，不执行表达式或浮点数值转换。FPSCR、FPEXC 和标识控制不在 writer 允许名单中。当前只支持实际 R52 D13 的 Hyp／TCP10=0／EN=1；其他模式的合法路径仍待适配，不自动改变 CPU 模式或使能 FPU。
+`aarch64 debugtui_vfp_write_protocol` 返回独立协议 `debugtui-armv8-vfp-write-2 external-identity current-el dspsr dlr vmov raw-pair fresh-merge scratch-readback no-enable stop-on-fault`。`aarch64 vfp_write NAME RAW` 只接受 S0–31、D0–31、Q0–15 的小写名称和精确 32/64/128 位十六进制原始值，不执行表达式或浮点数值转换。此存储协议不接受 FPSCR、FPEXC 和标识控制。修复分支先用 `aarch64 debugtui_vfp_write_protocol bound-midr` 检查 `expected-midr` 扩展，再调用 `aarch64 vfp_write NAME RAW MIDR`。早期后端拒绝该能力查询时，宿主不发送旧写命令。无参数查询与旧 D13 入口保留给既有独立客户端。当前只支持实际 R52 D13 的 Hyp／TCP10=0／EN=1；其他模式的合法路径仍待适配，不自动改变 CPU 模式或使能 FPU。
 
 事务复用已校验的物理 pair 读取，在发送前重新确认实际权限／能力。S 从新鲜 D 保留另一半 32 位，D 保留 pair 的另一 D；Q 用两次 VMOV 写入，明确非原子。每次都保存／恢复／物理回读 R0/R1，写后再读取完整 pair，每个物理写入前再次核对 EDSCR，写后比较前后 MIDR、EDSCR、DSPSR、DLR、HCPTR、FPEXC 和 MVFR；NaN payload、符号和高字直接按位搬运。结果为 `outcome verified|mismatch before RAW128 expected RAW128 value RAW128 mvfr0 RAW32 mvfr1 RAW32 fpexc RAW32 midr RAW32 dscr RAW32 dspsr RAW32 dlr RAW32 hcptr RAW32`。前置条件安全拒绝为 `outcome not_sent reason REASON`。任何传输、恢复或状态结果未知都立即停止并把 target 标为 unknown，不重试、补写或猜测回滚。
 
