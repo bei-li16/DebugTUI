@@ -1,14 +1,15 @@
-param([switch]$SkipBuild)
+param([switch]$SkipBuild, [string]$OutputDirectory = (Join-Path (Split-Path $PSScriptRoot) 'artifacts'))
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path $PSScriptRoot
+$artifactRoot = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
 Push-Location $projectRoot
 try {
     if (-not $SkipBuild) { & "$PSScriptRoot\build.ps1" -Release }
-    New-Item -ItemType Directory -Path bin,artifacts -Force | Out-Null
+    New-Item -ItemType Directory -Path bin,$artifactRoot -Force | Out-Null
     Copy-Item -LiteralPath target\release\debugtui.exe -Destination bin\debugtui.exe -Force
     $metadata = Get-Content package.json -Raw | ConvertFrom-Json
     if ((& .\bin\debugtui.exe --version) -ne "debugtui $($metadata.version)") { throw 'npm and native versions differ' }
-    $output = & npm.cmd pack --json --pack-destination artifacts
+    $output = & npm.cmd pack --json --pack-destination $artifactRoot
     if ($LASTEXITCODE -ne 0) { throw 'npm pack failed' }
     $package = ($output | ConvertFrom-Json)[0]
     $paths = @($package.files | ForEach-Object path)
@@ -32,6 +33,6 @@ try {
     foreach ($svdGuard in @('tools/svd/STM32F429.svd','tools/svd/THA6104.svd','tools/svd/THA6206.svd','tools/svd/THA6412.svd')) {
         if ($paths -cnotcontains $svdGuard) { throw "Declared bundled SVD missing from npm package: $svdGuard (restore it before packaging)" }
     }
-    $output | Set-Content artifacts\npm-pack.json -Encoding utf8
+    $output | Set-Content -LiteralPath (Join-Path $artifactRoot 'npm-pack.json') -Encoding utf8
     Write-Output "Package: $($package.filename), packed $($package.size) bytes, unpacked $($package.unpackedSize) bytes"
 } finally { Pop-Location }

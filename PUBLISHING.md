@@ -24,7 +24,7 @@ npm tgz 和便携 ZIP 包含 TUI、内置 GDB/OpenOCD、芯片/探针配置、SV
 
 F429 专用描述随包位于 `profiles/registers/stm32f429.toml`，1.2.0 在无显式寄存器覆盖时由芯片文件自动关联，加载方法见 [F429 说明](docs/stm32f429-registers.md)。新增 `tools/debug-generic.toml` 提供通用 GDB 入口；用户 `profiles/chips/` 中带元数据的文件自动发现。维护时同步审计参考文件与此分发副本，分发测试核对文件摘要及全部继承后定义。`package.json.files` 只收录 `bin/debugtui.exe`，本地备份 EXE 保留在仓库外发清单之外。
 
-运行 `./scripts/release-assets.ps1` 构建包含工具的 npm/ZIP 附件；`-IncludeTools` 另生成可选独立工具 ZIP，`./scripts/package-tools.ps1` 仍支持单独打包。GDB/OpenOCD 来源、许可证及对应源码说明随工具保留。历史附件不变。
+运行 `./scripts/release-assets.ps1` 构建包含工具的 npm/ZIP 附件。`-IncludeTools` 另生成可选独立工具 ZIP，`-OutputDirectory` 可在单独目录准备候选附件。`./scripts/package-tools.ps1` 仍支持单独打包。GDB/OpenOCD 来源、许可证及对应源码说明随工具保留。OpenOCD 在本机通过 `windows.py verify` 后，用 `windows.py record-runtime --root <已验证候选目录> --directory tools/bin/openocd` 为实际分发的文件生成清单。
 
 THA6 的 `tools/svd/THA6*.svd` 不提交 Git；本地存在的文件随 npm/ZIP 分发。需要附带这些 SVD 时，在 `tools/svd/` 准备相应文件，来源和摘要见 [SVD 说明](tools/svd/README.md)。`package.json.files` 显式收录工具运行资源（包含 `tools/svd/`）；打包脚本按本地实际文件核对 npm 清单，不额外检查 THA SVD 是否存在或为空。不要用 `git archive` 生成的源码包代替完整运行包。
 
@@ -47,10 +47,11 @@ npm uninstall -g @debugtui/cli
 
 发布步骤：
 
-1. 更新版本、完成测试；执行 ./scripts/release-assets.ps1 -IncludeTools，得到版本化 TUI ZIP、独立 EXE、版本化 tgz、固定名称 tgz、可选 tools ZIP 和 SHA256SUMS.txt。工具未变更时省略 -IncludeTools。
-2. 提交源码和发布脚本，推送提交及对应 v<版本> 标签。bin、target、artifacts 不提交。
-3. 创建草稿 Release，上传 release-assets.json 中 assets 列出的全部文件及 SHA256SUMS.txt，填写发布说明，再发布为 Latest。后续版本也必须上传固定名称 tgz。
-4. 发布后执行 ./scripts/test-release.ps1 -PreviousVersion <上一版本>，从公网 latest 地址验证旧版升级、重复安装、版本、校验和及卸载。
+1. 更新版本、完成测试。执行 `./scripts/release-assets.ps1 -IncludeTools` 打包运行附件，工具未变更时省略 `-IncludeTools`。
+2. 将本版的 `corresponding-source.zip`、`validation-<版本>.json` 和发布手册放入同一附件目录。执行 `python -I scripts/verify-release-assets.py --assets artifacts --finalize`，核对各包的 OpenOCD 文件、源码清单、验证报告以及 EXE，并生成完整附件列表和 `SHA256SUMS.txt`。使用其他附件目录时替换 `artifacts`。
+3. 执行 `./scripts/test-release.ps1 -LocalAssetsDirectory artifacts -PreviousVersion <上一版本>`，验证这些附件的升级、重复安装和卸载。离线复测可同时指定 `-PreviousPackage` 和 `-PreviousPackageSha256`，使用已核对的历史安装包。
+4. 提交源码和发布脚本，推送提交及对应 `v<版本>` 标签。`bin`、`target` 和 `artifacts` 不提交。创建草稿 Release，上传 `release-assets.json` 中 `assets` 列出的文件及 `SHA256SUMS.txt`，填写发布说明，再发布为 Latest。保留固定名称 `debugtui-cli.tgz`。
+5. 发布后执行 `./scripts/test-release.ps1 -PreviousVersion <上一版本>`，从公网 Latest 地址复验。
 
 URL 安装不要求用户登录 npm，也不要求该包名已注册到 npm Registry。此模式的升级方式是重新执行上述 install URL 命令；Registry 的 @latest 与 npm update 是另一套机制。
 

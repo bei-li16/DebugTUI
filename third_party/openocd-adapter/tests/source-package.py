@@ -1,6 +1,6 @@
 """Verify corresponding sources after extraction without workspace fixtures.
 
-Compiles the seven production transaction models and runs the independent TCP
+Compiles the nine production transaction models and runs the independent TCP
 driver. An optional backend is checked with dummy commands, never a probe.
 """
 import argparse
@@ -43,7 +43,7 @@ def main():
                 raise ValueError(f'Unsafe ZIP member: {name}')
         bundle.extractall(extracted)
     recipe = extracted / 'recipe/openocd-adapter/test.py'
-    command = [sys.executable, str(recipe), '--source', str(extracted / 'openocd-source'),
+    command = [sys.executable, '-I', str(recipe), '--source', str(extracted / 'openocd-source'),
                '--out', str(out / 'tests'), '--cc', args.cc]
     if args.openocd:
         command += ['--openocd', str(args.openocd.resolve())]
@@ -52,12 +52,15 @@ def main():
     report = json.loads((out / 'tests/report.json').read_text(encoding='utf-8'))
     fields = ['transaction_passed', 'banked_transaction_passed', 'vfp_transaction_passed',
               'vfp_write_transaction_passed', 'timer_transaction_passed',
-              'pmu_transaction_passed', 'gic_transaction_passed', 'vfp_write_deferred_driver_passed']
-    assert all(report[field] for field in fields)
-    assert not report['board_tests_executed']
+              'pmu_transaction_passed', 'gic_transaction_passed', 'r52_core_transaction_passed',
+              'r52_selector_transaction_passed']
+    if not all(report[field] for field in fields) or not report['vfp_write_deferred_driver_passed']:
+        raise ValueError('Standalone transaction or driver tests failed')
+    if report['board_tests_executed'] or (args.openocd and not report['backend_commands_passed']):
+        raise ValueError('Unexpected backend verification result')
     result = {'archive': str(archive), 'archive_sha256': hashlib.sha256(archive.read_bytes()).hexdigest(),
               'extracted_root': str(extracted), 'workspace_fixture_used': False,
-              'bundled_fixture_present': True, 'production_models_passed': 7,
+              'bundled_fixture_present': True, 'production_models_passed': len(fields),
               'independent_driver_passed': True, 'backend_commands_passed': report['backend_commands_passed'],
               'board_tests_executed': False, 'passed': True}
     (out / 'report.json').write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')

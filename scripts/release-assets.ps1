@@ -1,11 +1,15 @@
-param([switch]$SkipBuild, [switch]$IncludeTools)
+param(
+    [switch]$SkipBuild,
+    [switch]$IncludeTools,
+    [string]$OutputDirectory = (Join-Path (Split-Path $PSScriptRoot) 'artifacts')
+)
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path $PSScriptRoot
-& "$PSScriptRoot\package.ps1" -SkipBuild:$SkipBuild
-$package = (Get-Content "$projectRoot\artifacts\npm-pack.json" -Raw | ConvertFrom-Json)[0]
+$artifactRoot = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
+& "$PSScriptRoot\package.ps1" -SkipBuild:$SkipBuild -OutputDirectory $artifactRoot
+$package = (Get-Content -LiteralPath (Join-Path $artifactRoot 'npm-pack.json') -Raw | ConvertFrom-Json)[0]
 $version = $package.version
 if ($version -notmatch '^\d+\.\d+\.\d+([+-][0-9A-Za-z.-]+)?$') { throw 'Invalid release version' }
-$artifactRoot = Join-Path $projectRoot 'artifacts'
 $staging = Join-Path $artifactRoot ('release-staging-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $staging -Force | Out-Null
 foreach ($entry in $package.files) {

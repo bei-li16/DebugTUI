@@ -13,6 +13,9 @@ import zipfile
 
 HERE = Path(__file__).resolve().parent
 DRIVER_FIXTURE = 'tests/fixtures/register-vfp-write-board.example.json'
+RECIPE_FILES = ('build-windows.sh', 'windows.py', 'test.py', 'source.lock.json',
+                'windows-dependencies.lock.json')
+SOURCE_ARCHIVE = 'corresponding-source.zip'
 
 
 def digest(path):
@@ -66,10 +69,15 @@ def zip_directory(directory, archive):
                 bundle.write(path, path.relative_to(directory).as_posix())
 
 
+def recipe_manifest(lock):
+    return {name: digest(HERE / name) for name in (*RECIPE_FILES, lock['patch'])}
+
+
 def check_source_archive(archive, lock):
     with zipfile.ZipFile(archive) as bundle:
-        if bundle.testzip() is not None:
-            raise ValueError('Corresponding source ZIP is damaged')
+        members = set(bundle.namelist())
+        if len(members) != len(bundle.infolist()) or bundle.testzip() is not None:
+            raise ValueError('Corresponding source ZIP is damaged or has duplicate entries')
         for name, expected in lock['patched_sources_sha256'].items():
             data = bundle.read('openocd-source/' + name)
             if hashlib.sha256(data).hexdigest() != expected:
@@ -84,7 +92,6 @@ def check_source_archive(archive, lock):
                 ('openocd-source/jimtcl', lock['jimtcl_revision']),
                 ('openocd-source/src/jtag/drivers/libjaylink', deps['libjaylink']['revision']),
                 ('hidapi-0.15.0', deps['hidapi']['revision'])]
-        members = set(bundle.namelist())
         for prefix, revision in pins:
             # Detached shallow repositories often have empty refs directories.
             # Git refuses to recognize them if an archive silently omits refs.
@@ -92,6 +99,35 @@ def check_source_archive(archive, lock):
                 raise ValueError(f'Corresponding Git cache lost its refs directory: {prefix}')
             if bundle.read(prefix + '/.git/HEAD').decode('ascii').strip() != revision:
                 raise ValueError(f'Corresponding Git cache lost its pinned identity: {prefix}')
+        for name in RECIPE_FILES:
+            entry = 'recipe/openocd-adapter/' + name
+            if entry not in members or bundle.read(entry) != (HERE / name).read_bytes():
+                raise ValueError(f'Corresponding source ZIP contains a different recipe: {name}')
+        libusb = deps['libusb']
+        entry = f"libusb-{libusb['version']}.tar.bz2"
+        if entry not in members or hashlib.sha256(bundle.read(entry)).hexdigest() != libusb['sha256']:
+            raise ValueError('Corresponding source ZIP contains a different libusb source archive')
+
+
+def check_source_provenance(record, archive):
+    lock = read_json(HERE / 'source.lock.json')
+    deps = read_json(HERE / 'windows-dependencies.lock.json')
+    if record['source_revision'] != lock['revision'] or record['patch_sha256'] != lock['patch_sha256']:
+        raise ValueError('Candidate does not correspond to the current source lock')
+    if record['jimtcl_revision'] != lock['jimtcl_revision'] or record['dependency_sources'] != deps:
+        raise ValueError('Candidate does not correspond to the current dependency lock')
+    for field in ('protocol', 'banked_protocol', 'vfp_protocol', 'vfp_write_protocol',
+                  'timer_protocol', 'pmu_protocol', 'gic_protocol', 'r52_core_protocol',
+                  'r52_selector_protocol'):
+        if record.get(field) != lock[field]:
+            raise ValueError(f'Candidate does not correspond to the current {field}')
+    if record.get('recipe_sha256') != recipe_manifest(lock):
+        raise ValueError('Build recipe changed; regenerate the staged package')
+    if record.get('driver_fixture_sha256') != {DRIVER_FIXTURE: digest(HERE.parents[1] / DRIVER_FIXTURE)}:
+        raise ValueError('Independent driver fixture changed or was not included; restage the source package')
+    if record.get('corresponding_source') != {'name': SOURCE_ARCHIVE, 'sha256': digest(archive)}:
+        raise ValueError('Corresponding source package changed or disappeared')
+    check_source_archive(archive, lock)
 
 
 def stage(args):
@@ -145,17 +181,26 @@ def stage(args):
         destination = profiles / original.relative_to(profile_source)
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(original, destination)
-    for binary in [install / 'bin/openocd.exe'] + list((install / 'bin').glob('*.dll')):
-        subprocess.run([args.cross + 'strip', '--strip-unneeded', str(binary)], check=True)
+    backend = install / 'bin/openocd.exe'
+    if args.preserve_binaries:
+        if digest(backend) != lock['windows_candidate_sha256']:
+            raise ValueError('Existing OpenOCD executable does not match the pinned Windows candidate')
+    else:
+        for binary in [backend] + list((install / 'bin').glob('*.dll')):
+            subprocess.run([args.cross + 'strip', '--strip-unneeded', str(binary)], check=True)
     dependencies = dll_closure(install / 'bin', args.cross + 'objdump', deps['system_dlls'])
-    sources_zip = root / 'corresponding-source.zip'
+    sources_zip = root / SOURCE_ARCHIVE
     # Include complete checkouts with their local object databases, so cached
     # rebuilding remains possible without network or an external source offer.
     with zipfile.ZipFile(sources_zip, 'w', zipfile.ZIP_DEFLATED) as bundle:
         for checkout, prefix in [(source, 'openocd-source'), (root / 'hidapi', 'hidapi-0.15.0')]:
             for path in sorted(checkout.rglob('*')):
-                if (path.is_file() or path.is_dir()) and not set(path.relative_to(checkout).parts) & {'autom4te.cache', '.deps', '.libs'}:
-                    bundle.write(path, prefix + '/' + path.relative_to(checkout).as_posix())
+                relative = path.relative_to(checkout)
+                parts = set(relative.parts)
+                if parts & {'autom4te.cache', '.deps', '.libs'} or ('.git' in parts and parts & {'logs', 'hooks'}):
+                    continue
+                if path.is_file() or path.is_dir():
+                    bundle.write(path, prefix + '/' + relative.as_posix())
         bundle.write(archive, archive.name)
         for path in sorted(HERE.rglob('*')):
             if path.is_file() and '__pycache__' not in path.parts:
@@ -163,6 +208,7 @@ def stage(args):
         for original in sorted(profile_source.rglob('*.cfg')):
             bundle.write(original, 'recipe/config/' + original.relative_to(profile_source).as_posix())
         bundle.write(HERE.parents[1] / DRIVER_FIXTURE, DRIVER_FIXTURE)
+    check_source_archive(sources_zip, lock)
     record = {
         'format': 1, 'target': deps['target'], 'board_tests_executed': False,
         'native_windows_verified': False, 'protocol': lock['protocol'],
@@ -179,9 +225,7 @@ def stage(args):
         'compiler_version': checked([str(compiler), '--version']).strip(),
         'compiler_sha256': digest(compiler), 'pe_dependencies': dependencies,
         'corresponding_source': {'name': sources_zip.name, 'sha256': digest(sources_zip)},
-        'recipe_sha256': {name: digest(HERE / name) for name in
-                          ['build-windows.sh', 'windows.py', 'test.py', 'source.lock.json',
-                           'windows-dependencies.lock.json', lock['patch']]},
+        'recipe_sha256': recipe_manifest(lock),
         'driver_fixture_sha256': {DRIVER_FIXTURE: digest(HERE.parents[1] / DRIVER_FIXTURE)},
         'files': manifest(install),
         'limitations': ['No physical probe, ARM instruction execution or board support was verified.'],
@@ -199,36 +243,8 @@ def verify(args):
     install = root / 'install'
     record = read_json(install / 'PROVENANCE.json')
     deps = read_json(HERE / 'windows-dependencies.lock.json')
-    lock = read_json(HERE / 'source.lock.json')
-    if record['source_revision'] != lock['revision'] or record['patch_sha256'] != lock['patch_sha256']:
-        raise ValueError('Candidate does not correspond to the current source lock')
-    if record.get('banked_protocol') != lock['banked_protocol']:
-        raise ValueError('Candidate does not correspond to the current banked protocol')
-    if record.get('vfp_protocol') != lock['vfp_protocol']:
-        raise ValueError('Candidate does not correspond to the current VFP protocol')
-    if record.get('vfp_write_protocol') != lock['vfp_write_protocol']:
-        raise ValueError('Candidate does not correspond to the current VFP writer protocol')
-    if record.get('timer_protocol') != lock['timer_protocol']:
-        raise ValueError('Candidate does not correspond to the current Timer protocol')
-    if record.get('pmu_protocol') != lock['pmu_protocol']:
-        raise ValueError('Candidate does not correspond to the current PMU protocol')
-    if record.get('gic_protocol') != lock['gic_protocol']:
-        raise ValueError('Candidate does not correspond to the current GIC protocol')
-    if record.get('r52_core_protocol') != lock['r52_core_protocol']:
-        raise ValueError('Candidate does not correspond to the current R52 core protocol')
-    if record.get('r52_selector_protocol') != lock['r52_selector_protocol']:
-        raise ValueError('Candidate does not correspond to the current R52 selector protocol')
-    if record['dependency_sources'] != deps:
-        raise ValueError('Candidate does not correspond to the current dependency lock')
-    for name, expected in record['recipe_sha256'].items():
-        if digest(HERE / name) != expected:
-            raise ValueError(f'Build recipe changed; regenerate the staged package: {name}')
-    if record.get('driver_fixture_sha256') != {DRIVER_FIXTURE: digest(HERE.parents[1] / DRIVER_FIXTURE)}:
-        raise ValueError('Independent driver fixture changed or was not included; restage the source package')
     check_manifest(install, record['files'])
-    if digest(root / record['corresponding_source']['name']) != record['corresponding_source']['sha256']:
-        raise ValueError('Corresponding source package changed or disappeared')
-    check_source_archive(root / record['corresponding_source']['name'], lock)
+    check_source_provenance(record, root / SOURCE_ARCHIVE)
     dependencies = dll_closure(install / 'bin', args.objdump, deps['system_dlls'])
     if dependencies != record['pe_dependencies']:
         raise ValueError('Dependency imports changed')
@@ -261,13 +277,45 @@ def verify(args):
         if 'PASS: offline profile' not in output:
             raise ValueError(f'Offline profile did not finish: {name}')
         (out / (name + '.log')).write_text(output, encoding='utf-8')
+    # Retain the machine-specific path only in the local test evidence.
+    backend_test = read_json(out / 'report.json')
+    if backend_test['backend_sha256'] != record['files']['bin/openocd.exe']['sha256']:
+        raise ValueError('Tested OpenOCD executable differs from the staged manifest')
+    backend_test['backend_path'] = backend.relative_to(install).as_posix()
     record.update(native_windows_verified=True, native_adapter_list=adapters,
-                  native_profiles_verified=list(cases),
-                  native_backend_test=read_json(out / 'report.json'))
+                  native_profiles_verified=list(cases), native_backend_test=backend_test)
     write_json(install / 'PROVENANCE.json', record)
     zip_directory(install, root / 'openocd-windows-x64-candidate.zip')
     print(json.dumps({'native_windows_verified': True, 'board_tests_executed': False,
                       'backend_sha256': digest(backend), 'profiles': list(cases)}))
+
+
+def record_runtime(args):
+    root = args.root.resolve()
+    install = root / 'install'
+    record = read_json(install / 'PROVENANCE.json')
+    if record['native_windows_verified'] is not True:
+        raise ValueError('Runtime manifest requires a natively verified candidate')
+    candidate_files = record['files']
+    check_manifest(install, candidate_files)
+    check_source_provenance(record, root / SOURCE_ARCHIVE)
+    runtime = args.directory.resolve()
+    runtime_files = manifest(runtime)
+    required = {'COPYING.txt', 'PROVENANCE.txt'} | {
+        name for name in candidate_files if name.startswith(('bin/', 'licenses/'))
+    }
+    if missing := required - runtime_files.keys():
+        raise ValueError(f'Runtime files missing: {sorted(missing)}')
+    for name, details in runtime_files.items():
+        # The distribution supplies the full GPL text and its own notice.
+        if name in ('COPYING.txt', 'PROVENANCE.txt'):
+            continue
+        candidate_name = 'share/openocd/' + name if name.startswith('scripts/') else name
+        if candidate_files.get(candidate_name) != details:
+            raise ValueError(f'Runtime file differs from the verified candidate: {name}')
+    record['files'] = runtime_files
+    write_json(runtime / 'PROVENANCE.json', record)
+    print(json.dumps({'runtime_files': len(runtime_files), 'corresponding_source': record['corresponding_source']}))
 
 
 def main():
@@ -278,12 +326,17 @@ def main():
     staging.add_argument('--cross', default='x86_64-w64-mingw32-')
     staging.add_argument('--mingw-license', type=Path)
     staging.add_argument('--gcc-license', type=Path)
+    staging.add_argument('--preserve-binaries', action='store_true',
+                         help='Restage the already built, locked Windows candidate without stripping it')
     native = sub.add_parser('verify')
     native.add_argument('--root', type=Path, required=True)
     native.add_argument('--cc', default='gcc')
     native.add_argument('--objdump', default='objdump')
+    runtime = sub.add_parser('record-runtime')
+    runtime.add_argument('--root', type=Path, required=True)
+    runtime.add_argument('--directory', type=Path, required=True)
     args = parser.parse_args()
-    {'stage': stage, 'verify': verify}[args.command](args)
+    {'stage': stage, 'verify': verify, 'record-runtime': record_runtime}[args.command](args)
 
 
 if __name__ == '__main__':
