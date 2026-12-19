@@ -31,6 +31,29 @@ enum Payload {
     },
 }
 
+impl Payload {
+    fn describe_readback(&self, result: &mut Json, gdb: bool) {
+        result["physical_storage_verified"] = json!(false);
+        let warning = if gdb {
+            result["verification_basis"] = json!("gdb_memory_view");
+            "GDB memory readback can reflect cached bytes; physical storage is not independently verified."
+        } else {
+            result["verification_basis"] = json!("tcl_target_readback");
+            "Readback uses the same TCL target, not an independent physical check."
+        };
+        result["warning"] = if matches!(self, Self::Mmio { plan, .. } if plan.selected_mask.bits == 64)
+        {
+            json!(format!(
+                "Non-atomic: two 32-bit writes. A failure can leave a partial value. {warning}"
+            ))
+        } else {
+            json!(format!(
+                "External clients and hardware remain independent. {warning}"
+            ))
+        };
+    }
+}
+
 impl Engine {
     pub(super) fn write_owner(
         &self,
@@ -256,6 +279,9 @@ impl Engine {
                     "GDB-channel MMIO writers cover one aligned 8/16/32-bit word; declare a TCL channel for 64-bit words".into(),
                 );
             }
+            if channel.is_empty() && !region.byte_writable {
+                return Err("GDB MMIO byte writes require byte_writable=true".into());
+            }
             if !matches!(bits, 8 | 16 | 32 | 64)
                 || !region.widths.contains(&bits)
                 || !address.is_multiple_of(u64::from(bits / 8))
@@ -339,11 +365,11 @@ impl Engine {
             }
             Payload::Mmio { plan, .. } => json!(plan),
         };
-        let result = json!({"draft":token,"target":target,"address":format!("0x{address:x}"),"bits":bits,
+        let mut result = json!({"draft":token,"target":target,"address":format!("0x{address:x}"),"bits":bits,
             "owner":owner,"scope":region.scope,"thread":thread,"context":context,"elf":self.project.program.elf,
             "channel":if channel.is_empty() {"gdb"} else {channel},"endpoint":endpoint,"bus_target":bus_target,
-            "region":region.id,"plan":plan_json,"expires_in_ms":DRAFT_LIFETIME.as_millis(),"outcome":Outcome::NotSent,
-            "warning":"Apply writes this owner and range once. Shared service serialization does not make target accesses atomic; external clients and hardware remain independent."});
+            "region":region.id,"plan":plan_json,"expires_in_ms":DRAFT_LIFETIME.as_millis(),"outcome":Outcome::NotSent,"atomic":false});
+        payload.describe_readback(&mut result, channel.is_empty());
         self.write_drafts.1.insert(
             token,
             Draft {
@@ -408,25 +434,13 @@ impl Engine {
         if tokens.len() != count {
             return Err("MMIO response must contain exactly one word per access".into());
         }
-        if count == 1 {
-            let native = RawValue::parse(tokens[0], bits)?;
-            return RawValue::from_bytes(&native.bytes(native_little)?, bits, little);
+        // Reconstruct address-ordered bytes first. Native order applies within
+        // each transfer; the declared layout applies across the whole value.
+        let mut bytes = Vec::with_capacity(usize::from(bits / 8));
+        for token in tokens {
+            bytes.extend(RawValue::parse(token, width)?.bytes(native_little)?);
         }
-        // Two native 32-bit words in address order (the inverse of the
-        // write-side split): little-endian buses stream the low word first,
-        // big-endian buses stream the high word first. Reassembly yields the
-        // logical value directly, matching the write-side split source.
-        let words: Result<Vec<u64>, String> = tokens
-            .iter()
-            .map(|t| Ok(RawValue::parse(t, 32)?.integer()? as u64))
-            .collect();
-        let words = words?;
-        let value = if native_little {
-            words[0] | (words[1] << 32)
-        } else {
-            (words[0] << 32) | words[1]
-        };
-        RawValue::from_integer(u128::from(value), bits)
+        RawValue::from_bytes(&bytes, bits, little)
     }
     pub(super) fn apply_memory_write(&mut self, token: &str) -> Result<Json, String> {
         let draft = self
@@ -437,6 +451,10 @@ impl Engine {
         let mut result = json!({"draft":token,"target":draft.target,"owner":draft.owner,"scope":draft.region.scope,
             "context":draft.context,"thread":draft.thread,"channel":if draft.region.channel.is_empty(){"gdb"}else{&draft.region.channel},
             "endpoint":draft.endpoint,"bus_target":draft.bus_target,"address":format!("0x{:x}",draft.address),"atomic":false,"outcome":Outcome::NotSent});
+        draft
+            .payload
+            .describe_readback(&mut result, draft.region.channel.is_empty());
+        let mut second_word = None;
         let services = crate::debug_access::for_project(&self.project)?;
         let mut leases = match services
             .iter()
@@ -495,54 +513,40 @@ impl Engine {
                 let resolved = plan.resolve(fresh.as_ref())?;
                 result["command_value"] = json!(resolved.command);
                 result["verification_mask"] = json!(resolved.verification_mask);
-                // TCL channel: the word goes out as one native transfer,
-                // or two native 32-bit transfers for 64-bit words in
-                // address order (little-endian buses stream the low word
-                // first, big-endian buses the high word); not atomic. A GDB
-                // channel writes the logical byte string directly, matching
-                // read_memory_dump's byte order for the empty channel.
+                // Convert the declared logical value to address order *before*
+                // encoding each native transfer. Prepare both words before any I/O.
+                let bytes = resolved.command.bytes(*little)?;
                 let command = if draft.region.channel.is_empty() {
-                    let bytes = resolved.command.bytes(*little)?;
                     format!(
                         "-data-write-memory-bytes 0x{:x} {}",
                         draft.address,
                         bytes.iter().map(|b| format!("{b:02x}")).collect::<String>()
                     )
                 } else {
-                    let native = RawValue::from_bytes(
-                        &resolved.command.bytes(*little)?,
-                        resolved.command.bits,
-                        *native_little,
-                    )?;
-                    if native.bits <= 32 {
-                        format!(
-                            "{} write_memory 0x{:x} {} {{{}}}",
+                    let encode = |address: u64, part: &[u8]| -> Result<String, String> {
+                        let native = RawValue::from_bytes(
+                            part,
+                            resolved.command.bits.min(32),
+                            *native_little,
+                        )?;
+                        Ok(format!(
+                            "{} write_memory 0x{address:x} {} {{{}}}",
                             word(&draft.bus_target),
-                            draft.address,
                             native.bits,
                             native.hex
-                        )
-                    } else {
-                        let value = resolved.command.integer()?;
-                        let (lo, hi) = if *native_little {
-                            (
-                                (value & 0xffff_ffff) as u32,
-                                ((value >> 32) & 0xffff_ffff) as u32,
-                            )
-                        } else {
-                            (
-                                ((value >> 32) & 0xffff_ffff) as u32,
-                                (value & 0xffff_ffff) as u32,
-                            )
-                        };
-                        format!(
-                            "{} write_memory 0x{:x} 32 {{{} {}}}",
-                            word(&draft.bus_target),
-                            draft.address,
-                            lo,
-                            hi
-                        )
+                        ))
+                    };
+                    let (first, rest) = bytes.split_at(bytes.len().min(4));
+                    if !rest.is_empty() {
+                        second_word = Some(encode(
+                            draft
+                                .address
+                                .checked_add(4)
+                                .ok_or("MMIO address overflow")?,
+                            rest,
+                        )?);
                     }
+                    encode(draft.address, first)?
                 };
                 Ok((command, Some(resolved)))
             } else if let Payload::Ram(bytes) = &draft.payload {
@@ -585,12 +589,38 @@ impl Engine {
             result["error"] = json!("Write cancelled or context changed before sending");
             return Ok(result);
         }
-        let sent = if draft.region.channel.is_empty() {
+        let mut sent = if draft.region.channel.is_empty() {
             self.mi(&command).map(|_| ())
         } else {
             self.write_tcl(&draft.region.channel, &command, true)
                 .map(|_| ())
         };
+        // One lease, two acknowledgements. A lost acknowledgement is not proof
+        // the write had no effect. Never reconnect, retry or undo either half.
+        let mut partial = false;
+        if let Some(second) = second_word {
+            let mut words = [Outcome::Unknown, Outcome::NotSent];
+            if sent.is_ok() {
+                words[0] = Outcome::Accepted;
+                if self.cancellation.load(Ordering::Relaxed)
+                    || self.register_context() != draft.context
+                    || self.snapshot.state != state::STOPPED
+                {
+                    sent = Err("Second word not sent: context changed or cancelled".into());
+                } else {
+                    sent = self
+                        .write_tcl(&draft.region.channel, &second, true)
+                        .map(|_| ());
+                    words[1] = if sent.is_ok() {
+                        Outcome::Accepted
+                    } else {
+                        Outcome::Unknown
+                    };
+                }
+                partial = sent.is_err();
+            }
+            result["word_outcomes"] = json!(words);
+        }
         let outcome = match sent {
             Err(error) => {
                 for lease in &mut leases {
@@ -599,8 +629,17 @@ impl Engine {
                 self.register_access_fault = Some(error.clone());
                 self.state(state::FAULT);
                 result["error"] = json!(error);
-                result["code"] = json!("write_result_unknown");
-                Outcome::Unknown
+                if partial {
+                    result["code"] = json!("partial_word_write");
+                    result["warning"] = json!(format!(
+                        "First word accepted; second word: {}. Do not retry automatically.",
+                        result["word_outcomes"][1].as_str().unwrap_or("unknown")
+                    ));
+                    Outcome::Partial
+                } else {
+                    result["code"] = json!("write_result_unknown");
+                    Outcome::Unknown
+                }
             }
             Ok(()) => {
                 let verify: Result<Outcome, String> = (|| {

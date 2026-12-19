@@ -31,10 +31,10 @@ pub struct Region {
     pub scope: Scope,
     #[serde(default)]
     pub little_endian: Option<bool>,
-    /// RAM byte writers require evidence that byte accesses are valid here.
+    /// Explicit permission for RAM and GDB MMIO byte writes.
     #[serde(default)]
     pub byte_writable: bool,
-    /// MMIO writes use exactly one declared, aligned 8/16/32-bit word operation.
+    /// MMIO: aligned 8/16/32-bit words, or a non-atomic 64-bit pair via TCL.
     pub widths: Vec<u16>,
     /// Physical CPU targets checked on this region's TCL service; an AP is not a CPU.
     #[serde(default)]
@@ -84,6 +84,7 @@ impl Config {
             if !crate::devices::valid_id(&region.id)
                 || !ids.insert(&region.id)
                 || region.widths.is_empty()
+                || (region.kind == MemoryKind::Mmio && region.widths.contains(&128))
                 || region
                     .widths
                     .iter()
@@ -221,6 +222,15 @@ mod tests {
         config.regions.pop();
         config.regions[0].cores = vec!["core0".into()];
         assert!(config.resolve(0x100000000, 1, "", "core1").is_err());
+    }
+    #[test]
+    fn mmio_rejects_128_bit_policies_without_losing_ram_support() {
+        let mut config = policy();
+        config.validate(&[], &[]).unwrap();
+        config.regions[0].kind = MemoryKind::Mmio;
+        assert!(config.validate(&[], &[]).is_err());
+        config.regions[0].widths = vec![8, 16, 32, 64];
+        config.validate(&[], &[]).unwrap();
     }
     #[test]
     fn memory_bytes_keep_address_order_and_scalar_values_use_declared_endianness() {

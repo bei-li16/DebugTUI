@@ -686,15 +686,20 @@ fn tcl_script(packet: &str) -> String {
     }
     script
 }
-fn bus_fixture(
-    label: &str,
-    big: bool,
-    failure: &'static str,
-) -> (
+type BusFixture = (
     Project,
     std::sync::Arc<std::sync::Mutex<Vec<String>>>,
     std::thread::JoinHandle<()>,
-) {
+);
+fn bus_fixture(label: &str, big: bool, failure: &'static str) -> BusFixture {
+    bus_fixture_with_hook(label, big, failure, || {})
+}
+fn bus_fixture_with_hook(
+    label: &str,
+    big: bool,
+    failure: &'static str,
+    before_first_ack: impl Fn() + Send + 'static,
+) -> BusFixture {
     use std::{
         io::{Read, Write},
         net::TcpListener,
@@ -724,7 +729,8 @@ fn bus_fixture(
             .set_read_timeout(Some(Duration::from_secs(5)))
             .unwrap();
         let mut storage = 0xaa112201u32;
-        let mut wide = 0x0011_2233_4455_6677u64;
+        // Model physical memory in address order, never as the writer's logical word.
+        let mut wide = [0x5au8; 8];
         let mut ram = vec![0xaau8; 4098];
         let mut written = false;
         let mut endian_queries = 0;
@@ -769,15 +775,22 @@ fn bus_fixture(
                         .collect::<Vec<_>>()
                         .join(" ")
                 } else if command == "\"ap\" read_memory 0x40000010 32 2" {
-                    // WIDE (64-bit) readback: two native 32-bit words in
-                    // address order, each in the bus's native byte order.
-                    let lo = wide as u32;
-                    let hi = (wide >> 32) as u32;
-                    if big {
-                        format!("0x{:x} 0x{:x}", hi, lo)
-                    } else {
-                        format!("0x{:x} 0x{:x}", lo, hi)
+                    if failure == "wide-mismatch" {
+                        wide[6] ^= 0x80;
                     }
+                    wide.as_chunks::<4>()
+                        .0
+                        .iter()
+                        .map(|&bytes| {
+                            let native = if big {
+                                u32::from_be_bytes(bytes)
+                            } else {
+                                u32::from_le_bytes(bytes)
+                            };
+                            format!("0x{native:x}")
+                        })
+                        .collect::<Vec<_>>()
+                        .join(" ")
                 } else {
                     assert!(command == "\"ap\" read_memory 0x40000000 32 1");
                     if failure == "verify-error" && written {
@@ -799,22 +812,27 @@ fn bus_fixture(
                         .collect::<Vec<_>>();
                     ram[start..start + values.len()].copy_from_slice(&values);
                     String::new()
-                } else if words[2] == "0x40000010" && words[3] == "32" {
-                    assert_eq!(words.len(), 6);
-                    fn strip(w: &str) -> &str {
-                        w.trim_matches(['{', '}']).trim_start_matches("0x")
-                    }
-                    // The command words are decimal u32 transfers (u32::to_string).
-                    // Word0 arrives first in address order; on a
-                    // big-endian bus the high word streams first.
-                    let word0 = strip(words[4]).parse::<u32>().unwrap();
-                    let word1 = strip(words[5]).parse::<u32>().unwrap();
-                    wide = if big {
-                        (u64::from(word0) << 32) | u64::from(word1)
+                } else if matches!(words[2], "0x40000010" | "0x40000014") {
+                    assert_eq!(words[3], "32");
+                    assert_eq!(words.len(), 5);
+                    let offset = if words[2] == "0x40000010" { 0 } else { 4 };
+                    let raw = words[4].trim_matches(['{', '}']);
+                    let native = u32::from_str_radix(raw.strip_prefix("0x").unwrap(), 16).unwrap();
+                    let bytes = if big {
+                        native.to_be_bytes()
                     } else {
-                        u64::from(word0) | (u64::from(word1) << 32)
+                        native.to_le_bytes()
                     };
-                    written = true;
+                    wide[offset..offset + 4].copy_from_slice(&bytes);
+                    if offset == 0 {
+                        before_first_ack();
+                    }
+                    if (offset == 0 && failure == "wide-first")
+                        || (offset == 4 && failure == "wide-second")
+                    {
+                        // A target might have performed the transfer before losing the ACK.
+                        return;
+                    }
                     String::new()
                 } else {
                     assert_eq!(words[3], "32");
@@ -1537,11 +1555,16 @@ fn m4_floating_point_gdb_writers_cover_d_and_fpscr_and_reject_s_alias() {
 
 #[test]
 fn mmio_wide_64bit_writes_use_two_native_32bit_transfers_and_verify_as_one_word() {
-    // F-08: a declared 64-bit SVD MMIO write is applied as two 32-bit bus
-    // transactions in address order (atomic=false), then verified by one
-    // two-transfer read reassembled into the logical 64-bit value.
-    for big in [false, true] {
-        let (project, commands, worker) = bus_fixture(&format!("mmio wide {big}"), big, "");
+    // Golden physical words at +0/+4 for each independent (layout, bus) pair.
+    for (little, big, first, second) in [
+        (true, false, "44332211", "88776655"),
+        (true, true, "11223344", "55667788"),
+        (false, false, "55667788", "11223344"),
+        (false, true, "88776655", "44332211"),
+    ] {
+        let (mut project, commands, worker) =
+            bus_fixture(&format!("mmio wide {little} {big}"), big, "");
+        project.writes.regions[0].little_endian = Some(little);
         let engine = session::spawn(project);
         ok(&engine, 1, "connect", json!({}));
         let (success, draft, error) = bus_preview(
@@ -1556,7 +1579,13 @@ fn mmio_wide_64bit_writes_use_two_native_32bit_transfers_and_verify_as_one_word(
         assert_eq!(result["outcome"], "verified", "{result}");
         assert_eq!(result["command_value"]["hex"], "0x8877665544332211");
         assert_eq!(result["observed"]["hex"], "0x8877665544332211");
-        assert_eq!(result["atomic"], false);
+        assert_eq!(result["word_outcomes"], json!(["accepted", "accepted"]));
+        for receipt in [&draft, &result] {
+            assert_eq!(receipt["atomic"], false);
+            assert_eq!(receipt["verification_basis"], "tcl_target_readback");
+            assert_eq!(receipt["physical_storage_verified"], false);
+            assert!(receipt["warning"].as_str().unwrap().contains("Non-atomic"));
+        }
         let writes: Vec<_> = commands
             .lock()
             .unwrap()
@@ -1566,21 +1595,203 @@ fn mmio_wide_64bit_writes_use_two_native_32bit_transfers_and_verify_as_one_word(
             .collect();
         assert_eq!(
             writes,
-            [if big {
-                // Big-endian bus: high word streams first.
-                // 0x88776655, 0x44332211.
-                "\"ap\" write_memory 0x40000010 32 {2289526357 1144201745}".to_string()
-            } else {
-                // Little-endian bus: low word streams first.
-                // 0x44332211, 0x88776655.
-                "\"ap\" write_memory 0x40000010 32 {1144201745 2289526357}".to_string()
-            }],
+            [
+                format!("\"ap\" write_memory 0x40000010 32 {{0x{first}}}"),
+                format!("\"ap\" write_memory 0x40000014 32 {{0x{second}}}")
+            ],
             "the 64-bit word must be two native 32-bit halves in address order"
         );
         ok(&engine, 5, "quit", json!({}));
         drop(engine);
         worker.join().unwrap();
     }
+}
+
+#[test]
+fn mmio_wide_lost_acks_are_never_retried_and_mismatch_is_not_success() {
+    for (failure, outcome, outcomes, writes) in [
+        ("wide-first", "unknown", ["unknown", "not_sent"], 1),
+        ("wide-second", "partial", ["accepted", "unknown"], 2),
+        ("wide-mismatch", "mismatch", ["accepted", "accepted"], 2),
+    ] {
+        let (project, commands, worker) = bus_fixture(failure, true, failure);
+        let engine = session::spawn(project);
+        ok(&engine, 1, "connect", json!({}));
+        let (success, draft, error) = bus_preview(
+            &engine,
+            2,
+            "WIDE",
+            json!({"kind":"register"}),
+            "0x8877665544332211",
+        );
+        assert!(success, "{error:?}");
+        assert_eq!(draft["verification_basis"], "tcl_target_readback");
+        assert_eq!(draft["atomic"], false);
+        let result = ok(&engine, 4, "write_apply", json!({"draft":draft["draft"]}));
+        assert_eq!(result["outcome"], outcome, "{result}");
+        assert_eq!(result["word_outcomes"], json!(outcomes));
+        assert_eq!(result["verification_basis"], draft["verification_basis"]);
+        assert_eq!(
+            ok(&engine, 5, "write_apply", json!({"draft":draft["draft"]}))["outcome"],
+            "not_sent"
+        );
+        let trace = commands.lock().unwrap().clone();
+        assert_eq!(
+            trace
+                .iter()
+                .filter(|cmd| cmd.contains("write_memory"))
+                .count(),
+            writes
+        );
+        assert_eq!(
+            trace
+                .iter()
+                .filter(|cmd| cmd.contains("read_memory"))
+                .count(),
+            usize::from(outcome == "mismatch")
+        );
+        let _ = request(&engine, 6, "quit", json!({}));
+        drop(engine);
+        worker.join().unwrap();
+    }
+}
+
+#[test]
+fn mmio_wide_cancel_during_first_ack_keeps_second_word_unsent() {
+    // Synchronize at the device boundary, without guessing how long the first RPC takes.
+    let (send, receive) = std::sync::mpsc::channel::<session::Canceller>();
+    let (project, commands, worker) = bus_fixture_with_hook("wide cancel", false, "", move || {
+        receive
+            .recv_timeout(Duration::from_secs(1))
+            .unwrap()
+            .cancel();
+    });
+    let engine = session::spawn(project);
+    send.send(engine.canceller()).unwrap();
+    ok(&engine, 1, "connect", json!({}));
+    let (success, draft, error) = bus_preview(
+        &engine,
+        2,
+        "WIDE",
+        json!({"kind":"register"}),
+        "0x8877665544332211",
+    );
+    assert!(success, "{error:?}");
+    let result = ok(&engine, 4, "write_apply", json!({"draft":draft["draft"]}));
+    assert_eq!(result["outcome"], "partial", "{result}");
+    assert_eq!(result["code"], "partial_word_write");
+    assert_eq!(result["word_outcomes"], json!(["accepted", "not_sent"]));
+    assert!(
+        result["warning"]
+            .as_str()
+            .unwrap()
+            .contains("second word: not_sent")
+    );
+    assert_eq!(ok(&engine, 5, "status", json!({}))["state"], "FAULT");
+    let _ = request(&engine, 6, "quit", json!({}));
+    drop(engine);
+    worker.join().unwrap();
+    let trace = commands.lock().unwrap();
+    let accesses: Vec<_> = trace.iter().filter(|c| c.contains("_memory ")).collect();
+    assert_eq!(accesses.len(), 1);
+    assert!(accesses[0].contains("write_memory 0x40000010 32"));
+}
+
+#[test]
+fn mmio_wide_unaligned_and_outside_region_are_rejected_before_io() {
+    let (project, commands, worker) = bus_fixture("mmio invalid range", false, "");
+    let engine = session::spawn(project);
+    ok(&engine, 1, "connect", json!({}));
+    for register in ["UNALIGNED", "OUTSIDE"] {
+        assert!(!bus_preview(&engine, 2, register, json!({"kind":"register"}), "1").0);
+    }
+    assert!(commands.lock().unwrap().is_empty());
+    ok(&engine, 4, "quit", json!({}));
+    drop(engine);
+    worker.join().unwrap();
+}
+
+#[test]
+fn gdb_mmio_refuses_missing_byte_permission_bad_width_alignment_and_range_before_io() {
+    for permitted in [false, true] {
+        let (mut project, transcript) = fixture(&format!("gdb mmio guard {permitted}"), &[]);
+        project.program.svd =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/write-mmio.svd");
+        project.writes=toml::from_str("[[regions]]\nid='gpio'\nkind='mmio'\nstart='0x40000000'\nend='0x40000100'\nwidths=[8,16,32,64]\nlittle_endian=true\n").unwrap();
+        project.writes.regions[0].byte_writable = permitted;
+        let engine = session::spawn(project);
+        ok(&engine, 1, "connect", json!({}));
+        let context = ok(&engine, 2, "registers_list", json!({}))["context"].clone();
+        let rejected: &[(&str, &str)] = if permitted {
+            &[
+                ("WIDE", "GDB-channel MMIO"),
+                ("UNALIGNED32", "aligned"),
+                ("OUTSIDE", "covers this address"),
+            ]
+        } else {
+            &[("WO", "byte_writable")]
+        };
+        for (register, reason) in rejected {
+            let (success, _, error) = request(
+                &engine,
+                3,
+                "write_preview",
+                json!({"target":{"kind":"peripheral","peripheral":"PORT","register":register,"channel":""},"selection":{"kind":"register"},"context":context,"input":{"kind":"unsigned","text":"1"}}),
+            );
+            assert!(
+                !success && error.as_deref().is_some_and(|e| e.contains(reason)),
+                "{register}: {error:?}"
+            );
+        }
+        ok(&engine, 4, "quit", json!({}));
+        let log = fs::read_to_string(transcript).unwrap();
+        assert!(!log.contains("-data-write-memory-bytes "));
+        assert!(!log.contains("-gdb-show may-write-memory"));
+    }
+}
+
+#[test]
+fn gdb_mmio_narrow_writes_use_address_order_and_honor_read_side_effects() {
+    let (mut project, transcript) = fixture("gdb mmio narrow", &[("DEBUGTUI_TEST_RAM", "1")]);
+    project.program.svd =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/write-mmio.svd");
+    project.writes = toml::from_str("[[regions]]\nid='gpio'\nkind='mmio'\nstart='0x40000000'\nend='0x40000100'\nwidths=[8,16,32]\nbyte_writable=true\nlittle_endian=false\n").unwrap();
+    let engine = session::spawn(project);
+    ok(&engine, 1, "connect", json!({}));
+    for (register, text, expected) in [
+        ("BYTE", "0xa5", "verified"),
+        ("HALF", "0x1234", "verified"),
+        ("READ_CLEAR", "0x12345678", "accepted"),
+    ] {
+        let context = ok(&engine, 2, "registers_list", json!({}))["context"].clone();
+        let draft = ok(
+            &engine,
+            3,
+            "write_preview",
+            json!({"target":{"kind":"peripheral","peripheral":"PORT","register":register},"selection":{"kind":"register"},"context":context,"input":{"kind":"unsigned","text":text}}),
+        );
+        let result = ok(&engine, 4, "write_apply", json!({"draft":draft["draft"]}));
+        assert_eq!(result["outcome"], expected, "{result}");
+        assert_eq!(result["physical_storage_verified"], false);
+    }
+    ok(&engine, 5, "quit", json!({}));
+    let trace = fs::read_to_string(transcript).unwrap();
+    assert_eq!(
+        trace
+            .lines()
+            .filter(|l| l.starts_with("-data-write-memory-bytes "))
+            .collect::<Vec<_>>(),
+        [
+            "-data-write-memory-bytes 0x40000030 a5",
+            "-data-write-memory-bytes 0x40000032 1234",
+            "-data-write-memory-bytes 0x40000008 12345678",
+        ]
+    );
+    assert!(
+        !trace
+            .lines()
+            .any(|l| l.starts_with("-data-read-memory-bytes ") && l.contains("0x40000008"))
+    );
 }
 
 #[test]
@@ -1597,9 +1808,9 @@ fn mmio_gdb_channel_writes_declared_words_and_verifies_via_memory_dump() {
         .insert("DEBUGTUI_TEST_RAM".into(), "1".into());
     project.program.svd =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/write-mmio.svd");
-    // MMIO region without a channel; the GDB branch supplies the transport.
+    // The empty channel alone must not grant byte-write permission.
     project.writes = toml::from_str(
-        "[[regions]]\nid='peripherals'\nkind='mmio'\nstart='0x40000000'\nend='0x40000100'\nwidths=[8,16,32]\nlittle_endian=true\n[[svd_overrides]]\nregister='PORT.MIXED'\nreserved='preserve'\nread_only_write='ignored'\n",
+        "[[regions]]\nid='peripherals'\nkind='mmio'\nstart='0x40000000'\nend='0x40000100'\nwidths=[8,16,32]\nbyte_writable=true\nlittle_endian=true\n[[svd_overrides]]\nregister='PORT.MIXED'\nreserved='preserve'\nread_only_write='ignored'\n",
     )
     .unwrap();
     let engine = session::spawn(project);
@@ -1630,6 +1841,12 @@ fn mmio_gdb_channel_writes_declared_words_and_verifies_via_memory_dump() {
     assert!(success, "{error:?}");
     assert_eq!(draft["channel"], "gdb");
     let result = ok(&engine, 4, "write_apply", json!({"draft":draft["draft"]}));
+    for receipt in [&draft, &result] {
+        assert_eq!(receipt["verification_basis"], "gdb_memory_view");
+        assert_eq!(receipt["physical_storage_verified"], false);
+        assert!(receipt["warning"].as_str().unwrap().contains("cached"));
+        assert!(receipt.get("word_outcomes").is_none());
+    }
     assert_eq!(result["outcome"], "verified", "{result}");
     assert_eq!(result["command_value"]["hex"], "0xaa000005");
     // The transport is the GDB memory writer, not a TCL word writer.

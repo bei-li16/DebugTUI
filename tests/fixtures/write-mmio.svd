@@ -11,5 +11,10 @@
     <register><name>WO</name><addressOffset>4</addressOffset><access>write-only</access></register>
     <register><name>READ_CLEAR</name><addressOffset>8</addressOffset><readAction>clear</readAction></register>
     <register><name>WIDE</name><addressOffset>16</addressOffset><size>64</size></register>
+    <register><name>UNALIGNED</name><addressOffset>28</addressOffset><size>64</size></register>
+    <register><name>UNALIGNED32</name><addressOffset>38</addressOffset><size>32</size></register>
+    <register><name>BYTE</name><addressOffset>48</addressOffset><size>8</size></register>
+    <register><name>HALF</name><addressOffset>50</addressOffset><size>16</size></register>
+    <register><name>OUTSIDE</name><addressOffset>256</addressOffset><size>32</size></register>
   </registers></peripheral></peripherals>
 </device>

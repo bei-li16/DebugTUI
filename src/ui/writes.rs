@@ -760,6 +760,43 @@ mod tests {
         }
     }
     #[test]
+    fn partial_mmio_write_shows_the_acknowledged_word_and_uncertain_result() {
+        let (engine, requests) = session::test_channel();
+        let mut app = app();
+        app.open_edit_value();
+        app.write_paste("42");
+        app.write_action(2, Some(&engine));
+        let preview = requests.try_recv().unwrap();
+        let mut value = response(&app, "split-write");
+        value["warning"] = json!("Non-atomic: two 32-bit writes.");
+        app.write_response(preview.id, &value, None);
+        assert!(
+            app.write_editor
+                .popup
+                .as_ref()
+                .unwrap()
+                .detail
+                .contains("Non-atomic")
+        );
+        app.write_action(3, Some(&engine));
+        let apply = requests.try_recv().unwrap();
+        value["outcome"] = json!("partial");
+        value["error"] = json!("reply lost");
+        value["warning"] =
+            json!("First word accepted; second word: unknown. Do not retry automatically.");
+        app.write_response(apply.id, &value, None);
+        for text in [
+            &app.notice,
+            &app.write_editor.popup.as_ref().unwrap().detail,
+        ] {
+            assert!(text.contains("Write partial"));
+            assert!(text.contains("reply lost"));
+            assert!(text.contains("First word accepted; second word: unknown"));
+            assert!(text.contains("Do not retry"));
+        }
+        assert!(requests.try_recv().is_err());
+    }
+    #[test]
     fn gdb_write_verification_warning_is_visible_in_preview_and_completion() {
         let (engine, requests) = session::test_channel();
         let mut app = app();

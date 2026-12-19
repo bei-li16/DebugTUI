@@ -974,7 +974,7 @@ M7＋M4 的相同 PPB 地址分别通过每核自己的 channel/target 访问。
 
 修改输入必须重新预览；切核、帧、运行、重连或换 ELF 后旧草稿不可应用。Core writer 的 Scope All 仍只写当前核心；共享区域只执行一次所属 owner 的写入。通用 GDB writer 的 `verified` 表示 GDB 寄存器视图按有效掩码回读一致，回执注明 `verification_basis=gdb_register_view`、`physical_storage_verified=false`；服务器可能暂存写入，不能把该结果当作物理存储独立验证。Cortex-M4 的 D/S/FPSCR 仍未提供 writer。`accepted` 表示后端已受理但没有完成安全验证，`mismatch` 表示回读不符，`unknown` 表示可能已写入而无法确定结果；不自动重试、回滚或重放。发送后关闭编辑窗口不会撤回操作。PC/SP 改动会使源码、栈、Locals、反汇编等视图失效并重新读取；这不是通用的目标恢复操作。
 
-未声明独立 writer 的对象可查看原因，当前 CPSR、系统／银行／浮点寄存器 writer 仍在开发。Watch／Locals 的标量及成员已接入 GDB 类型赋值。RAM 和 8/16/32 位 SVD MMIO writer 的声明方式与限制见下方。数值规划器支持 128 位，并不表示 GDB 整数 writer 能写 128 位向量；完整范围与验证限制见 [开发进度](docs/registers-development-status.md)。
+未声明独立 writer 的对象可查看原因，当前 CPSR、系统／银行／浮点寄存器 writer 仍在开发。Watch／Locals 的标量及成员已接入 GDB 类型赋值。RAM 和 SVD MMIO writer 的声明方式与限制见下方。数值规划器支持 128 位，并不表示 GDB 整数 writer 能写 128 位向量；完整范围与验证限制见 [开发进度](docs/registers-development-status.md)。
 
 ### 编辑 Watch／Locals 变量（开发分支）
 
@@ -990,7 +990,14 @@ Unsigned、Signed、Float、Bytes 输入会按 GDB 的实际类型与宽度校�
 
 在 Memory 或 Peripherals 选择 **Edit value**，或按 **e**。Memory 可修改字面地址和 1–4096 字节范围；Bytes 输入按地址递增顺序，例如 `12 34 56 78`。标量采用区域声明的字节序，并检查宽度和对齐；不接受会执行函数、赋值或解引用的地址表达式。Flash 提示使用 Download，未知区域或从 RAM 入口访问 MMIO 均拒绝。
 
-Peripherals 使用加载的 SVD 的实际寄存器地址、字段权限和特殊写语义。先在 Memory access 选择已声明的 TCL 通道；当前 writer 只执行单个对齐 8/16/32 位 `target write_memory`，64 位 MMIO 及 GDB MMIO writer 尚未适配。TCL 区域需列出 owner 对应的物理 CPU `halted_targets`；AP 的状态不能替代 CPU 暂停证明。布局字节序来自区域声明或 SVD，实际总线 target 字节序通过 `cget -endian` 查询并转换。[OpenOCD target 命令](https://openocd.org/doc/html/CPU-Configuration.html)
+Peripherals 依据 SVD 的实际寄存器地址、字段权限和特殊写语义生成预览。请在 Memory access 选择与写入区域一致的通道。下列行为适用于本地修复分支，已发布的 1.4.0 未包含本次修正。
+
+- **Tcl 通道**支持声明且自然对齐的 8、16、32、64 位寄存器。区域需列出 owner 对应的物理 CPU `halted_targets`，AP 状态不能替代 CPU 暂停证明。区域或 SVD 决定布局字节序，`cget -endian` 决定总线每次传输的字节序。64 位按地址递增分两次 `write_memory` 写 32 位，**不保证原子性**。只有芯片手册明确允许分两次访问时才可使用。MMIO 区域不能声明 128 位。[OpenOCD target 命令](https://openocd.org/doc/html/CPU-Configuration.html)
+- **GDB 通道**使用 `channel=""`，区域必须显式声明 `byte_writable=true` 并允许寄存器位宽。仅支持自然对齐的 8、16、32 位写。请先确认目标允许按字节写入，不能依赖 `-data-write-memory-bytes` 发出单次总线事务。
+
+64 位回执的 `word_outcomes` 按地址顺序记录两个字。首字应答丢失时结果为 `unknown`，第二字不发。首字已受理后，若取消或第二字应答丢失，结果为 `partial`，第二字分别显示 `not_sent` 或 `unknown`。此时目标可能只更新了一部分，应先独立核对状态，切勿重发整项。
+
+`verified` 仅表示按有效掩码回读相符。`verification_basis` 的 `gdb_memory_view` 可能包含缓存数据，`tcl_target_readback` 使用同一个 Tcl target，两者均标记 `physical_storage_verified=false`。
 
 RO 权限不会被 override 开放。只有目标手册确认保留位、RO 写效果或稳定验证掩码时，才添加 `[[writes.svd_overrides]]`。普通字段修改保留事务内新鲜读取的邻接 RW 位；无关 W1C/W0C 位使用不动作值。WO 或读副作用寄存器可执行不需要读取的写入，但不会自动回读；后端受理后显示 accepted。缺少一次写／解锁规则时拒绝。
 
