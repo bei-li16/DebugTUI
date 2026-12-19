@@ -90,6 +90,7 @@ pub(super) struct RegisterView {
     display_formats: BTreeMap<String, crate::registers::display::Format>,
     mpu_popup: Option<mpu::Popup>,
     vfp_write_targets: BTreeSet<String>,
+    vfp_control_targets: BTreeSet<String>,
 }
 impl RegisterView {
     pub(super) fn cache_view_available(&self) -> bool {
@@ -141,10 +142,6 @@ impl RegisterView {
         };
         let reason = if register.writer.is_none() || register.write.is_none() {
             Some("No independent writer and write semantics are declared for this object.".into())
-        } else if matches!(register.writer, Some(crate::registers::Writer::Vfp { .. }))
-            && !self.vfp_write_targets.contains(&context.core)
-        {
-            Some("Configure the independent registers.vfp_write_command and this core's TCL target before editing VFP storage.".into())
         } else if !register.access.writable() {
             Some("Register is read-only.".into())
         } else if self
@@ -156,6 +153,14 @@ impl RegisterView {
             == Implementation::No
         {
             Some("Capability conditions exclude this register; see Status for their source.".into())
+        } else if let Some(crate::registers::Writer::Vfp { name }) = &register.writer {
+            match name.as_str() {
+                "fpscr" if !self.vfp_control_targets.contains(&context.core) => Some("FPSCR needs a separate registers.vfp_control_write_command and physical TCL target.".into()),
+                "fpscr" if field.is_none() => Some("Select one FPSCR control field: AHP, DN, FZ or RMode.".into()),
+                "fpscr" => None,
+                _ if !self.vfp_write_targets.contains(&context.core) => Some("Configure the independent registers.vfp_write_command and this core's TCL target before editing VFP storage.".into()),
+                _ => None,
+            }
         } else {
             None
         };
@@ -210,14 +215,8 @@ impl RegisterView {
             preference_scope: String::new(),
             display_formats: BTreeMap::new(),
             mpu_popup: None,
-            vfp_write_targets: if config.vfp_write_command == "aarch64 vfp_write"
-                && config.vfp_command == "aarch64 vfp"
-                && !config.tcl_endpoint.is_empty()
-            {
-                config.targets.keys().cloned().collect()
-            } else {
-                BTreeSet::new()
-            },
+            vfp_write_targets: config.vfp_storage_targets(),
+            vfp_control_targets: config.vfp_control_targets(),
         };
         view.rebuild();
         view
@@ -385,14 +384,8 @@ impl App {
                 self.selection = 0;
             }
         }
-        self.register_view.vfp_write_targets = if config.vfp_write_command == "aarch64 vfp_write"
-            && config.vfp_command == "aarch64 vfp"
-            && !config.tcl_endpoint.is_empty()
-        {
-            config.targets.keys().cloned().collect()
-        } else {
-            BTreeSet::new()
-        };
+        self.register_view.vfp_write_targets = config.vfp_storage_targets();
+        self.register_view.vfp_control_targets = config.vfp_control_targets();
     }
     pub(super) fn sync_register_sample_validity(&mut self) {
         if self.register_view.runtime_state != self.snapshot.state {
@@ -1931,6 +1924,79 @@ mod tests {
             "scrollbar must expose final field: {line}"
         );
     }
+    #[test]
+    fn fpscr_editor_exposes_only_the_opted_in_core_field() {
+        let mut app = app();
+        app.project.registers.catalogue = app
+            .project
+            .registers
+            .catalogue
+            .with_file_name("cortex-r52-fpscr.toml");
+        app.project.registers.vfp_command = "aarch64 vfp".into();
+        app.project.registers.vfp_write_command = "aarch64 vfp_write".into();
+        app.project.registers.tcl_endpoint = "127.0.0.1:6666".into();
+        app.project
+            .registers
+            .targets
+            .insert("default".into(), "cpu0".into());
+        let context = app.register_context();
+        let mut view = RegisterView::load(&app.project);
+        view.query = "fpscr".into();
+        view.fields.insert("fpscr".into());
+        view.rebuild();
+        let row = view
+            .rows
+            .iter()
+            .position(|row| matches!(row, Row::Field(_, 3, _)))
+            .unwrap();
+        let candidate = view.edit_candidate(row, &context).unwrap();
+        assert_eq!(candidate.title, "FPSCR.RMode");
+        assert_eq!(candidate.bits, 2);
+        assert!(
+            candidate
+                .reason
+                .unwrap()
+                .contains("vfp_control_write_command")
+        );
+        app.project.registers.vfp_control_write_command = "aarch64 vfp_control_write".into();
+        assert!(app.project.registers.vfp_control_targets().is_empty());
+        app.project.registers.cp15_command = crate::registers::r52_core::COMMAND.into();
+        view.vfp_control_targets = app.project.registers.vfp_control_targets();
+        let field = view.edit_candidate(row, &context).unwrap();
+        assert!(field.reason.is_none());
+        let whole = view
+            .rows
+            .iter()
+            .position(|row| matches!(row, Row::Register(..)))
+            .unwrap();
+        assert!(
+            view.edit_candidate(whole, &context)
+                .unwrap()
+                .reason
+                .unwrap()
+                .contains("Select one FPSCR control field")
+        );
+        let peer = Context {
+            core: "peer".into(),
+            ..context.clone()
+        };
+        assert!(
+            view.edit_candidate(row, &peer)
+                .unwrap()
+                .reason
+                .unwrap()
+                .contains("physical TCL target")
+        );
+        view.facts.insert("vfp.present".into(), 0);
+        assert!(
+            view.edit_candidate(row, &context)
+                .unwrap()
+                .reason
+                .unwrap()
+                .contains("Capability conditions")
+        );
+    }
+
     #[test]
     fn vfp_editor_uses_native_width_and_requires_this_cores_independent_writer() {
         for (name, bits, raw) in [

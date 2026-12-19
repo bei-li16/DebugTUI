@@ -85,13 +85,7 @@ pub enum WriteResponse {
     },
 }
 impl WriteResponse {
-    pub fn parse(
-        text: &str,
-        view: WriteView,
-        command: &RawValue,
-        expected_midr: u32,
-    ) -> Result<Self, String> {
-        let words: Vec<_> = text.split_whitespace().collect();
+    pub(super) fn refusal(words: &[&str]) -> Result<Option<Self>, String> {
         if words.len() == 4 && words[0..3] == ["outcome", "not_sent", "reason"] {
             if ![
                 "pending-register-write",
@@ -107,7 +101,19 @@ impl WriteResponse {
             {
                 return Err("Unknown VFP pre-send refusal".into());
             }
-            return Ok(Self::NotSent(words[3].into()));
+            return Ok(Some(Self::NotSent(words[3].into())));
+        }
+        Ok(None)
+    }
+    pub fn parse(
+        text: &str,
+        view: WriteView,
+        command: &RawValue,
+        expected_midr: u32,
+    ) -> Result<Self, String> {
+        let words: Vec<_> = text.split_whitespace().collect();
+        if let Some(refusal) = Self::refusal(&words)? {
+            return Ok(refusal);
         }
         if words.len() != 24
             || [

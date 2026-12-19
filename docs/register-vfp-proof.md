@@ -1,6 +1,6 @@
 # VFP 当前 Debug 状态与读取来源
 
-当前补充：[R52 EDSCR 修正](register-r52-debug-state.md) 使用 HDD[15] 并接受 RES1[16]；本文后续构建证据属于旧补丁，新候选仍待构建验证。
+[R52 EDSCR 修正](register-r52-debug-state.md) 使用 HDD[15] 并接受 RES1[16]。下文保留 2026-10-06 的读取与存储写入证据；独立修复分支的 FPSCR v3 控制写见文末。
 
 2026-10-06。本轮纠正 REG-304 现有 Hyp 读取路径的权限依据，REG-304 仍待完成，EL1/Guest/User 的合法读取尚未适配。总进度保持26完成／45待完成；未执行上板。
 
@@ -24,4 +24,14 @@ EDSCR的DTR满/空位可在独立事务间变化；延后驱动保留完整原�
 
 Windows/Linux均从固定源树完整重建，七套生产事务、七协议及实际dummy命令通过；Windows本机DLL、三项离线配置验证通过。源码ZIP独立审计发现缺少TCP驱动的JSON夹具，已加入包和PROVENANCE；旧包明确拒绝，新包在全新目录脱离工作区编译七套模型、运行八项TCP测试与后端命令通过。Windows包校验十一项通过，新增JSON缺失/篡改两项；既有Git refs负向夹具补齐有效JSON后仍独立检查Git目录，原九项未删减。补丁、十一项源码锁及当前候选哈希见[后端源码自检](register-backend-source.md)，独立解压报告为 `artifacts/vfp-proof-source-package-report.json`。源码可构建和软件事务通过不等同于探针/板级支持。
 
-MIDR仅确认处理器型号，不是唯一核心标识；请求target到物理核的关联仍由工程配置及环境验收确认。本轮不增加TODO勾选，总进度 **26完成／45待完成**，目标active。EL1/Guest/User合法读取、FP状态writer、其余TODO、最终全套验收/升版/工具安装/Release仍待完成，八项环境case全部SKIPPED。
+MIDR 仅确认处理器型号，不是唯一核心标识；请求 target 到物理核的关联仍由工程配置和环境验收确认。该历史轮次保持 **26 完成／45 待完成**，八项环境 case 全部 SKIPPED。
+
+## 2026-12-20 独立修复分支的 FPSCR 控制写（F-06 子集）
+
+独立 RAW32 协议 v3 使用 `aarch64 vfp_control_write fpscr MASK VALUE MIDR EDSCR_STATE DSPSR DLR HCPTR MVFR0 MVFR1 FPEXC`。MASK 是 AHP、DN、FZ 或完整 RMode 字段之一，VALUE 已按该字段移位。要求当前 Debug EL2、TCP10 clear、`FPEXC=0x40000700`、有效 MVFR 与精确身份。D16 仅接受核对过的 r0p1 `0x410fd161`。同一 MIDR 下，若后端实际新鲜证明已变化，则在 VMSR 前返回 `not_sent`；比较的原始字段并不是唯一的硬件暂停序号。
+
+后端以新鲜 VMRS 合并未选位，保存、恢复并回读 R0，比较写前与写后的 MIDR、EDSCR 稳定位、DSPSR、DLR、HCPTR、FPEXC 和 MVFR。宿主复核回执的掩码、预期值、实际值和相邻位结果。恢复失败或矛盾回执标记结果未知并进入 FAULT。v2 存储 pair 仍要求 D13；默认配置及默认目录不会启用 v3。
+
+FPEXC 在两款已审核心上只有 EN[30] 可有效写入。VECITR 是 RES1，TFV、IDF 和 fault 位为 RAZ/WI。规划中的非 EN 功能写验收没有靠保留位写入代替；本分支不提供 FPEXC writer，也不改变 CPACR 或 FPU 使能状态。FPSCR 依据 Cortex-R52 TRM 100026_0104_01_en §16.6.2 pp.563–565、R52+ TRM 102199_0001_03_en §16.6.2 pp.567–569；FPEXC 依据各自 §16.6.6 pp.570–571、574–575。
+
+生产 C 回放分别覆盖 D13/D16 的 20 个字段写和 128 个传输故障点。隔离 Rust/Tcl 验收覆盖两型号、按核 opt-in、新鲜合并、保留位、frame／权限复核、协议拒绝、回读不符及未知结果。实板保持 SKIPPED，`board_support_verified=false`。[操作方法](../USER_GUIDE.md#编辑一个-fpscr-控制字段开发分支) · [既有 VFP 板卡用例](../tests/cases/register-vfp-proof.md)

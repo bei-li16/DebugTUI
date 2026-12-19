@@ -55,6 +55,8 @@ mod timer_adapter_cases;
 mod timer_cases;
 #[path = "selector_access/vfp_cases.rs"]
 mod vfp_cases;
+#[path = "selector_access/vfp_control_cases.rs"]
+mod vfp_control_cases;
 #[path = "selector_access/vfp_write_cases.rs"]
 mod vfp_write_cases;
 struct Fixture {

@@ -90,6 +90,7 @@ fn config_value(config: &crate::registers::Config) -> Value {
     // serialization deliberately omits defaults.
     value["component_owners"] = serde_json::to_value(&config.component_owners).unwrap();
     value["mmio_probe"] = Value::Bool(config.mmio_probe);
+    value["vfp_control_write_command"] = Value::String(config.vfp_control_write_command.clone());
     value
 }
 fn flatten(value: &Value, path: &mut Vec<String>, leaves: &mut BTreeMap<Vec<String>, Value>) {

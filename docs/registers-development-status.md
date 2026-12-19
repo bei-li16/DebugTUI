@@ -1,5 +1,13 @@
 # 寄存器功能实现进度
 
+## 2026-12-20 默认关闭的 FPSCR 控制写（F-06 子集）
+
+独立修复分支沿用 F-04 的配套 OpenOCD。显式选择对应目录、按核配置匹配的原生读写命令后，可预览并写入 AHP、DN、FZ 或完整 RMode 中的一个字段；旧工程无需改动。Apply 绑定物理 target 与同一次停止的证据，后端在 VMSR 前比较新鲜证明，再使用 VMRS 合并与读回。FPEXC、CPACR、累积异常位和未适配的上下文仍受保护；保留 v2 存储写的语义和拒绝路径。[协议](register-vfp-proof.md) · [配置和操作](../USER_GUIDE.md#编辑一个-fpscr-控制字段开发分支)
+
+离线全量 23 批，**969 通过、0 失败、3 既有忽略、0 过滤**，比 F-04 的 958 项增加 11 项（5 项单测／界面，6 项 worker）。`selector_access` 163/163，六项 FPSCR 定向用例另过；ZIP/npm 分发 14/14。严格 Clippy、fmt、六份基础目录与两份 FPSCR 目录的重新生成校验通过；标题版本与 F-00 归一化帧不变。日志与归档核对在本地 `artifacts/acceptance-20261219/fpscr-host-only/`。
+
+本轮不带入隔离的 F429 与验收预置改动，不更改 `main` 配套、正式安装或远端 Release。FPEXC 非 EN 功能写不以保留位或 RAZ/WI 替代；实板未执行，`board_support_verified=false`。
+
 ## 2026-12-20 R52+ 独立修复分支与配套 OpenOCD（F-04）
 
 七条已配置的原生路径按实际 MIDR 和同一次停止的证明校验 R52/R52+。身份矛盾使缓存、MPU 视图和写入草稿失效。D13 的既有显式 GDB 同名探测和目标限定 CP15 保留。D16 的受限读取不会授予旧 MRC/MRRC、旧 selector 或 VFP v2 存储写权限。D16 r0p1 的 GIC IIDR 依据对应手册校验。未核对的实现差异保留为 Unknown。[协议与限制](register-r52-core-read.md)

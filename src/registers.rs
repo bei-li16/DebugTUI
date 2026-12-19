@@ -79,6 +79,9 @@ pub struct Config {
     pub vfp_command: String,
     /// Independent opt-in writer. Reader availability never enables data writes.
     pub vfp_write_command: String,
+    /// Independent FPSCR v3 opt-in; neither the reader nor v2 grants this access.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub vfp_control_write_command: String,
     /// Opt-in MCR or bounded native command for saved/restored selector transactions.
     pub selector_command: String,
     /// Genuine ISB; empty retains the guarded legacy CP15ISB route.
@@ -94,6 +97,24 @@ pub struct Component {
 }
 
 impl Config {
+    fn vfp_targets(&self, enabled: bool) -> BTreeSet<String> {
+        if enabled && self.vfp_command == "aarch64 vfp" && !self.tcl_endpoint.is_empty() {
+            self.targets.keys().cloned().collect()
+        } else {
+            BTreeSet::new()
+        }
+    }
+    pub(crate) fn vfp_storage_targets(&self) -> BTreeSet<String> {
+        self.vfp_targets(self.vfp_write_command == "aarch64 vfp_write")
+    }
+    pub(crate) fn vfp_control_configured(&self) -> bool {
+        self.vfp_control_write_command == vfp::control::COMMAND
+            && self.vfp_command == "aarch64 vfp"
+            && self.cp15_command == r52_core::COMMAND
+    }
+    pub(crate) fn vfp_control_targets(&self) -> BTreeSet<String> {
+        self.vfp_targets(self.vfp_control_configured())
+    }
     pub fn component(
         &self,
         name: &str,
@@ -219,6 +240,9 @@ impl Config {
             return Err(
                 "registers.vfp_write_command requires aarch64 vfp_write and aarch64 vfp".into(),
             );
+        }
+        if !self.vfp_control_write_command.is_empty() && !self.vfp_control_configured() {
+            return Err("registers.vfp_control_write_command requires aarch64 vfp_control_write, aarch64 vfp, and aarch64 r52_read".into());
         }
         if !self.isb_command.is_empty()
             && (self.isb_command != "aarch64 isb"
@@ -408,7 +432,7 @@ pub enum DescriptionLocation {
 pub enum Writer {
     /// GDB's MI writer uses LONGEST, so it cannot represent a 128-bit vector.
     GdbInteger { name: String },
-    /// Fixed raw S/D/Q protocol with fresh physical alias merging and readback.
+    /// Separate physical writers: v2 raw S/D/Q pairs, or v3 FPSCR arithmetic fields.
     Vfp { name: String },
 }
 
@@ -872,6 +896,9 @@ impl Catalogue {
             }
             match (&register.writer, &register.write) {
                 (None, None) => {}
+                (Some(Writer::Vfp { name }), Some(write)) if name == "fpscr" => {
+                    vfp::control::validate_catalogue(self, register, write)?;
+                }
                 (Some(Writer::Vfp { name }), Some(write)) => {
                     let view = vfp::WriteView::parse(name)
                         .ok_or_else(|| format!("Invalid VFP writer for {}", register.id))?;

@@ -887,7 +887,7 @@ core0 = "board.cpu0"
 core1 = "board.cpu1"
 ```
 
-上例 target 名称须替换为实际映射；现有 stock xPack 不提供此协议。当前写入只适配已确认的 R52 D13、Hyp、HCPTR.TCP10=0、FPEXC.EN=1、暂停的物理 frame 0，且遵守 GDB `may-write-registers`。实际 MVFR 确认 D16/D32；D16 的 64 位 D 存储可写，高 D 和 Q 不开放。R52+ 实际身份、合法 EL1/Guest/User 路径以及 FPSCR/FPEXC 等控制 writer 仍待适配。
+上例 target 名称须替换为实际映射；现有 stock xPack 不提供此协议。v2 存储写入只适配已确认的 R52 D13、Hyp、HCPTR.TCP10=0、FPEXC.EN=1、暂停的物理 frame 0，且遵守 GDB `may-write-registers`。实际 MVFR 确认 D 寄存器容量；仅有 16 个 D 寄存器的配置不开放高 D 和 Q。R52+ 的存储写入和 EL1/Guest/User 路径仍不开放；下文的 FPSCR 控制写是独立入口，不启用 v2 存储写入。FPEXC 仍只读。
 
 在 Single、Double 或 Quad 中选中条目，按 `e` 或点 **Edit value**，输入后 **Preview**，核对物理核、target、通道和位宽，再显式 **Apply** 或 **Cancel**。S/D/Q 分别接受精确 32/64/128 位字符串；浮点输入仅适用于 S/D，NaN payload 应使用原始十六进制，字节输入需明确 LE/BE。Scope All 始终只写选中核，不广播。
 
@@ -902,6 +902,12 @@ Preview 不写 FP 数据，返回完整原始 pair 及单次草稿令牌。Apply
 结果 `verified` 表示完整 pair 回读一致，`mismatch` 包括邻接位变化，`not_sent` 表示已知未写，`unknown` 表示可能已改变存储。写后上下文变化时，已验证结果显示 `accepted`，已有 mismatch 保留。未知结果使共享通道进入 FAULT；不重试或自动恢复旧值。成功或未知写入使旧样本、别名、其他草稿及关联视图失效；重连不会重放草稿。
 
 软件验证与延后上板步骤见 [VFP 写入验收](tests/cases/register-vfp-writes.md)。实际 DebugTUI 驱动默认报告 skipped；本任务没有执行板卡测试。
+
+### 编辑一个 FPSCR 控制字段（开发分支）
+
+在使用本分支配套 OpenOCD 的工程中，将 `registers.catalogue` 指向对应型号的 `cortex-r52-fpscr.toml` 或 `cortex-r52+-fpscr.toml`。两份目录随 ZIP 和 npm 包提供，但默认不选用。保留该核的 Tcl endpoint 和物理 target，明确配置 `vfp_command = "aarch64 vfp"`、`cp15_command = "aarch64 r52_read"` 和 `vfp_control_write_command = "aarch64 vfp_control_write"`。若保留 MPU selector，须使用匹配的 `aarch64 r52_select`，不混用旧 MRC/MCR。只选目录或只配置写命令都不会开启写入；按核空命令可覆盖并关闭继承的配置。软件验证范围为当前 Debug EL2、TCP10 clear、FPU 已使能的 D13，以及已核对的 D16 `0x410fd161`。
+
+在 System Regs 展开 FPSCR，选中 AHP、DN、FZ 或完整 RMode 中的一个字段，再按 `e`。输入无符号字段值，经 **Preview** 核对物理 target 与掩码后明确 **Apply**。后端用发送时的新鲜 VMRS 值合并，再回读并核对未选位与前后物理状态。`verification_basis=vfp_vmrs` 表示同一适配器的读回证据，不是独立实板验证。FPEXC、CPACR、累积异常标志与其他字段保持写保护；未知结果进入 FAULT，不自动重试或回滚。[协议与限制](docs/register-vfp-proof.md)
 
 ### 读取 MPU／PMU 选择器组（开发分支）
 

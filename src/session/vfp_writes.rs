@@ -4,7 +4,7 @@ use super::*;
 use crate::{
     registers::{
         Context, Implementation, RawValue, Register, Writer,
-        vfp::{self, WriteResponse, WriteView},
+        vfp::{self, WriteResponse, WriteView, control},
     },
     writes::{Input, OnceState, Outcome, Prepared, Selection},
 };
@@ -17,23 +17,51 @@ struct Route {
     reader: String,
     writer: String,
 }
+#[derive(Clone, Copy)]
+enum Target {
+    Pair(WriteView),
+    Fpscr(control::Proof),
+}
+
+impl Route {
+    fn protocol(&self) -> (&'static str, &'static str) {
+        if self.writer == control::COMMAND {
+            (control::HANDSHAKE, control::PROTOCOL)
+        } else {
+            (
+                "aarch64 debugtui_vfp_write_protocol bound-midr",
+                vfp::WRITE_PROTOCOL,
+            )
+        }
+    }
+}
 pub(super) struct Draft {
     context: Context,
     thread: String,
     elf: PathBuf,
     created: Instant,
     register: Register,
-    view: WriteView,
+    target: Target,
     midr: u32,
     route: Route,
     plan: Prepared,
 }
 impl Engine {
-    fn vfp_write_route(&self) -> Result<Route, String> {
+    fn vfp_write_route(&self, name: &str) -> Result<Route, String> {
         let config = &self.project.registers;
-        if config.vfp_write_command != "aarch64 vfp_write" || config.vfp_command != "aarch64 vfp" {
-            return Err("Configure registers.vfp_write_command = aarch64 vfp_write independently of the reader".into());
-        }
+        let writer = if name == "fpscr" {
+            if !config.vfp_control_configured() {
+                return Err("FPSCR requires registers.vfp_control_write_command and the native aarch64 r52_read and aarch64 vfp readers".into());
+            }
+            &config.vfp_control_write_command
+        } else {
+            if config.vfp_write_command != "aarch64 vfp_write"
+                || config.vfp_command != "aarch64 vfp"
+            {
+                return Err("Configure registers.vfp_write_command = aarch64 vfp_write independently of the reader".into());
+            }
+            &config.vfp_write_command
+        };
         if config.tcl_endpoint.is_empty() {
             return Err("VFP writer requires an explicit TCL endpoint".into());
         }
@@ -45,13 +73,13 @@ impl Engine {
                 .ok_or("Declare this physical core's VFP target")?
                 .clone(),
             reader: config.vfp_command.clone(),
-            writer: config.vfp_write_command.clone(),
+            writer: writer.clone(),
         })
     }
     fn vfp_write_context(&mut self, expected: &Context) -> Result<String, String> {
         self.stopped()?;
         if self.stop_midr() == Some(super::registers::StopMidr::Conflict) {
-            return Err("VFP pair writer requires a consistent physical D13 MIDR".into());
+            return Err("VFP writer requires a consistent physical MIDR".into());
         }
         if self.cancellation.load(Ordering::Relaxed) {
             return Err("VFP write cancelled before sending".into());
@@ -125,6 +153,39 @@ impl Engine {
             .ok_or("VFP adapter omitted the physical pair")?;
         Ok((pair, midr))
     }
+    fn fpscr_preflight(&mut self) -> Result<(RawValue, control::Proof), String> {
+        let (catalogue, _) = self
+            .register_catalogue
+            .as_ref()
+            .map_err(Clone::clone)?
+            .as_ref()
+            .ok_or("FPSCR catalogue is missing")?;
+        let facts = self.effective_register_facts();
+        for id in ["fpscr", "mvfr0", "mvfr1", "fpexc", "midr"] {
+            let reg = catalogue
+                .register(id)
+                .ok_or("FPSCR proof definition missing")?;
+            if !crate::registers::r52_identity::reviewed(reg)
+                || catalogue.implementation(reg, &facts).0 == Implementation::No
+                || (catalogue.has_presence_rule(reg)
+                    && catalogue.implementation(reg, &facts).0 != Implementation::Yes)
+            {
+                return Err(format!(
+                    "FPSCR requires a reviewed, available {id} definition"
+                ));
+            }
+            if let Some((_, reason)) = catalogue.checked_el2_backend_denial(reg, &facts, true) {
+                return Err(reason);
+            }
+        }
+        let cpu = catalogue.cpu.clone();
+        let response = self
+            .fresh_vfp_response("fpscr", vfp::Kind::Control)
+            .map_err(|(_, error)| error)?;
+        self.observe_midr(response.evidence.midr.integer()?, true)?;
+        let proof = control::Proof::preflight(&response, &cpu)?;
+        Ok((response.value, proof))
+    }
     pub(super) fn preview_vfp_write(
         &mut self,
         p: &Json,
@@ -134,7 +195,7 @@ impl Engine {
         let Some(Writer::Vfp { name }) = &register.writer else {
             return Err("No VFP writer declared".into());
         };
-        let view = WriteView::parse(name).ok_or("Unadapted VFP writer")?;
+        let route = self.vfp_write_route(name)?;
         let spec = register
             .write
             .as_ref()
@@ -144,8 +205,14 @@ impl Engine {
         let input: Input =
             serde_json::from_value(p["input"].clone()).map_err(|e| format!("Write input: {e}"))?;
         let plan = spec.prepare(selection, &input, OnceState::Unknown)?;
-        plan.resolve(None)?; // Plain storage only; no unadapted write side effects.
-        let route = self.vfp_write_route()?;
+        if name == "fpscr" {
+            if input.kind != crate::writes::InputKind::Unsigned {
+                return Err("Use an unsigned FPSCR field value".into());
+            }
+            control::field_bits(&plan)?;
+        } else {
+            plan.resolve(None)?; // Plain storage only; no unadapted write side effects.
+        }
         self.write_drafts.3.retain(|_, draft| {
             draft.created.elapsed() < DRAFT_LIFETIME && draft.context == context
         });
@@ -158,19 +225,28 @@ impl Engine {
             .map(|s| s.acquire(false))
             .collect::<Result<Vec<_>, _>>()?;
         let thread = self.vfp_write_context(&context)?;
+        let (handshake, expected) = route.protocol();
+        let unsupported = if route.writer == control::COMMAND {
+            "Independent FPSCR control writer protocol unsupported"
+        } else {
+            "Independent MIDR-bound VFP writer protocol unsupported"
+        };
         let protocol = self
-            .physical_adapter_read(
-                "aarch64 debugtui_vfp_write_protocol bound-midr",
-                "VFP writer capability",
-            )
-            .map_err(|(_, error)| {
-                format!("Independent MIDR-bound VFP writer protocol unsupported: {error}")
-            })?;
-        if protocol != vfp::WRITE_PROTOCOL {
-            return Err("Independent MIDR-bound VFP writer protocol unsupported".into());
+            .physical_adapter_read(handshake, "VFP writer capability")
+            .map_err(|(_, error)| format!("{unsupported}: {error}"))?;
+        if protocol != expected {
+            return Err(unsupported.into());
         }
-        let (before, midr) = self.vfp_write_pair(register, view)?;
-        if self.vfp_write_context(&context)? != thread || self.vfp_write_route()? != route {
+        let (before, midr, target) = if name == "fpscr" {
+            let (before, proof) = self.fpscr_preflight()?;
+            plan.resolve(Some(&before))?;
+            (before, proof.midr, Target::Fpscr(proof))
+        } else {
+            let view = WriteView::parse(name).ok_or("Unadapted VFP writer")?;
+            let (pair, midr) = self.vfp_write_pair(register, view)?;
+            (pair, midr, Target::Pair(view))
+        };
+        if self.vfp_write_context(&context)? != thread || self.vfp_write_route(name)? != route {
             return Err("VFP context or route changed during preview".into());
         }
         let token = format!(
@@ -178,12 +254,27 @@ impl Engine {
             context.session,
             NEXT_DRAFT.fetch_add(1, Ordering::Relaxed)
         );
-        let result = json!({"draft":token,"target":{"kind":"register","id":register.id},"context":context,
+        let mut result = json!({"draft":token,"target":{"kind":"register","id":register.id},"context":context,
             "owner":context.core,"scope":"core","thread":thread,"elf":self.project.program.elf,
             "channel":"register_tcl","endpoint":route.endpoint,"target_name":route.target,"writer":name,
-            "expected_midr":format!("0x{midr:08x}"),"plan":plan,"observed_before":view.view(&before)?,"physical_pair_before":before,"atomic":false,
-            "warning":"Writes this physical core only. S/D preserve fresh sibling bits; Q uses two non-atomic writes. Raw values preserve NaN payloads. Unknown results are never retried or rolled back.",
+            "expected_midr":format!("0x{midr:08x}"),"plan":plan,"atomic":false,
             "expires_in_ms":DRAFT_LIFETIME.as_millis(),"outcome":Outcome::NotSent});
+        match target {
+            Target::Pair(view) => {
+                result["observed_before"] = json!(view.view(&before)?);
+                result["physical_pair_before"] = json!(before);
+                result["warning"] = json!(
+                    "Writes this physical core only. S/D preserve fresh sibling bits; Q uses two non-atomic writes. Raw values preserve NaN payloads. Unknown results are never retried or rolled back."
+                );
+            }
+            Target::Fpscr(_) => {
+                result["observed_before"] = json!(before);
+                result["field_bits"] = json!(control::field_bits(&plan)?);
+                result["warning"] = json!(
+                    "Changes one FPSCR arithmetic field on this core only. The adapter merges a fresh VMRS and checks its own readback. No FPU enable, retry or rollback."
+                );
+            }
+        }
         self.write_drafts.3.insert(
             token,
             Draft {
@@ -193,7 +284,7 @@ impl Engine {
                 created: Instant::now(),
                 register: register.clone(),
                 midr,
-                view,
+                target,
                 route,
                 plan,
             },
@@ -234,20 +325,36 @@ impl Engine {
         let resolved = (|| {
             if draft.created.elapsed() >= DRAFT_LIFETIME
                 || draft.elf != self.project.program.elf
-                || draft.route != self.vfp_write_route()?
+                || draft.route != self.vfp_write_route(name)?
                 || self.vfp_write_context(&draft.context)? != draft.thread
             {
                 return Err("VFP draft belongs to an expired context, thread, ELF or route".into());
             }
-            let (_, midr) = self.vfp_write_pair(&draft.register, draft.view)?;
-            if midr != draft.midr {
-                self.contradict_midr();
-                return Err("Physical MIDR changed since VFP preview".into());
-            }
-            if self.vfp_write_context(&draft.context)? != draft.thread {
+            let resolved = match draft.target {
+                Target::Pair(view) => {
+                    let (_, midr) = self.vfp_write_pair(&draft.register, view)?;
+                    if midr != draft.midr {
+                        self.contradict_midr();
+                        return Err("Physical MIDR changed since VFP preview".into());
+                    }
+                    draft.plan.resolve(None)?
+                }
+                Target::Fpscr(preview) => {
+                    let (fresh, proof) = self.fpscr_preflight()?;
+                    if proof != preview {
+                        return Err("Physical FPSCR proof changed since preview".into());
+                    }
+                    draft.plan.resolve(Some(&fresh))?
+                }
+            };
+            if self.vfp_write_context(&draft.context)? != draft.thread
+                || draft.context != self.register_context()
+                || self.snapshot.state != state::STOPPED
+                || self.cancellation.load(Ordering::Relaxed)
+            {
                 return Err("VFP context changed before sending".into());
             }
-            draft.plan.resolve(None)
+            Ok::<_, String>(resolved)
         })();
         let resolved = match resolved {
             Ok(resolved) => resolved,
@@ -257,21 +364,41 @@ impl Engine {
                 return Ok(result);
             }
         };
-        result["command_value"] = json!(resolved.command);
         result["verification_mask"] = json!(resolved.verification_mask);
-        // Only fixed validated names and canonical bits enter the atomic Tcl evaluation.
+        let payload = match draft.target {
+            Target::Pair(_) => {
+                result["command_value"] = json!(resolved.command);
+                format!("{} 0x{:08x}", resolved.command.hex, draft.midr)
+            }
+            Target::Fpscr(proof) => {
+                let bits = control::field_bits(&draft.plan)?;
+                result["field_bits"] = json!(bits);
+                result["verification_basis"] = json!("vfp_vmrs");
+                result["physical_storage_verified"] = json!(false);
+                format!(
+                    "{} {} {}",
+                    resolved.selected_mask.hex,
+                    bits.hex,
+                    proof.wire()
+                )
+            }
+        };
+        // Check the matching writer handshake in the same Tcl evaluation, not a prior RPC.
+        let (handshake, protocol) = draft.route.protocol();
         let operation = format!(
-            "if {{[catch {{aarch64 debugtui_vfp_write_protocol bound-midr}} __dt_fp_write_protocol] || $__dt_fp_write_protocol ne \"{}\"}} {{set __dt_fp_write_result \"outcome not_sent reason writer-unsupported\"}} else {{set __dt_fp_write_result [{} {} {} 0x{:08x}]}}; set __dt_fp_write_result",
-            vfp::WRITE_PROTOCOL,
+            "if {{[catch {{{handshake}}} __dt_fp_write_protocol] || $__dt_fp_write_protocol ne \"{protocol}\"}} {{set __dt_fp_write_result \"outcome not_sent reason writer-unsupported\"}} else {{set __dt_fp_write_result [{} {} {payload}]}}; set __dt_fp_write_result",
             draft.route.writer,
-            crate::live_watch::word(name),
-            resolved.command.hex,
-            draft.midr
+            crate::live_watch::word(name)
         );
         let mut submitted = false;
         let response = self.register_tcl_tracked(&operation, &mut submitted);
         let parsed = match response {
-            Ok(text) => WriteResponse::parse(&text, draft.view, &resolved.command, draft.midr),
+            Ok(text) => match draft.target {
+                Target::Pair(view) => {
+                    WriteResponse::parse(&text, view, &resolved.command, draft.midr)
+                }
+                Target::Fpscr(proof) => proof.receipt(&text, &draft.plan),
+            },
             Err((_, error)) if !submitted => {
                 result["error"] = json!(error);
                 result["code"] = json!("precondition_failed");
@@ -285,7 +412,7 @@ impl Engine {
                 result["error"] = json!(reason);
                 if matches!(reason.as_str(), "identity-changed" | "midr-mismatch") {
                     self.contradict_midr();
-                } else if reason == "target-not-halted" {
+                } else if matches!(reason.as_str(), "context-changed" | "target-not-halted") {
                     self.invalidate_register_boundary();
                     result["context_after"] = json!(self.register_context());
                 } else {
@@ -310,12 +437,23 @@ impl Engine {
                 expected,
                 observed,
             }) => {
-                result["physical_pair_before"] = json!(before);
-                result["physical_pair_expected"] = json!(expected);
-                result["physical_pair_observed"] = json!(observed);
-                result["observed"] = json!(draft.view.view(&observed)?);
+                let mask = match draft.target {
+                    Target::Pair(view) => {
+                        result["physical_pair_before"] = json!(before);
+                        result["physical_pair_expected"] = json!(expected);
+                        result["physical_pair_observed"] = json!(observed);
+                        result["observed"] = json!(view.view(&observed)?);
+                        view.mask()
+                    }
+                    Target::Fpscr(_) => {
+                        result["observed_before"] = json!(before);
+                        result["command_value"] = json!(expected);
+                        result["observed"] = json!(observed);
+                        draft.plan.selected_mask.integer()?
+                    }
+                };
                 result["neighbours_preserved"] =
-                    json!((before.integer()? ^ observed.integer()?) & !draft.view.mask() == 0);
+                    json!((before.integer()? ^ observed.integer()?) & !mask == 0);
                 // The backend returned a checked physical readback. Changed GDB/UI context
                 // prevents publishing it as a current selected-thread sample.
                 let after = (|| {

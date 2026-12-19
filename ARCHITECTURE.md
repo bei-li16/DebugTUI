@@ -22,6 +22,8 @@
 
 `session/register_adapter.rs` 为银行／VFP 共用物理线程、frame 0、服务租约和迟到上下文检查。`session/vfp.rs` 验证独立VFP v2协议及严格元数据／位宽，单个请求内按物理pair缓存D/S/Q，并保留pair的MVFR证据防止D16缓存授权Q。`registers/vfp.rs` 只识别手册规定的R52两种配置；控制原始值可保留未知字段，数据不依据未知字段授权。十五项Probe增加真实MVFR/FPEXC事实，未使能与未实现、工具不支持、访问受限分别保留原因。C事务先经外部Debug AP读取MIDR/EDSCR，每次核对HALT，以当前EL2/AArch32证明Hyp；保存DSPSR不独立授权。VMRS／两个GP与D的VMOV后，R0/R1保存恢复并物理回读，前后身份/执行状态、完整DSPSR/DLR/HCPTR/FPEXC一致才发布结果；无模式或FPU写入。当前Hyp路径有软件证据，EL1/Guest/User合法读取仍待适配，见[VFP证明](docs/register-vfp-proof.md)。
 
+独立的 FPSCR v3 控制写与 v2 存储 pair 不共用写命令。默认目录只读；显式字段目录、按核的 `vfp_control_write_command` 及原生 `r52_read`／`vfp` 读路径同时满足时，才可预览一个算术控制字段。草稿绑定物理 target 与停止证明；Apply 再核对权限和证明，后端在 VMSR 前比较完整的 expected proof，以本次 VMRS 合并并回读验证。已知未写与提交后不确定分开报告；未知结果隔离通道，不重试、不回滚。FPEXC 与 CPACR 保持写保护。
+
 `session/timer.rs` 接入按 CP15 编码选择的独立 Timer 协议，复用 `register_adapter.rs` 的服务租约/实际线程/物理 frame 0 前后检查。生产后端从所选 core 的 debug AP 获取当前 MIDR/EDSCR，再在同一状态内读取单项 MRC/MRRC；前后完整 DSPSR/DLR、暂存恢复回读与状态一致才发布。低 EL 不可证明的上层使能保持 Unknown；未知恢复隔离服务并进入 FAULT。`registers/timer.rs` 严格检查原生名称/宽度及新鲜身份/权限，证据写入该次 `provenance.access.timer`，不成为可跨 stop 复用的 implementation 事实。
 
 一次 MRRC 将同一值的两字放入 R0/R1，后续传输取得这个已复制的 pair；不同 Timer 条目分别请求，没有跨条目/跨核原子快照。`live_watch::TransactionProgress` 在开始写入和收到完整帧时记录 Instant；TCL 来源将终点写到 `Access.completed_ms`，MI 来源只在匹配请求 token 的结果记录后填充。起止都换算到当前 worker 的 session_started 单调时钟，记录传输区间，不声明精确核心时间；不同 worker 的数字不能作同步证据。未响应、未发送和旧 JSON 没有终点，不制造完成时间；失败与旧原值保留各自来源。Timer 新证据的 read_method 指明一次 MRC32/MRRC64，旧证据缺失该字段时保持 Unknown。详细一致性与环境限制见 [Timer 自检](docs/register-timer.md)。

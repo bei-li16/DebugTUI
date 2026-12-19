@@ -365,6 +365,8 @@ MPU 优先验证直接 PRBARn、PRLARn 访问；必须使用 PRSELR、HPRSELR �
 
 2026-10-06当前状态自检：专用读写协议v2先从外部AP确认HALT、MIDR/EDSCR当前EL2/AArch32，再检查HCPTR/MVFR/FPEXC；不再以保存DSPSR.M推断当前Hyp。低EL在CPU指令前受限，前后DSPSR/DLR及scratch核对；控制与pair均保留五项原始证明，失败保留原值来源，writer矛盾receipt为未知且不重试。73读/166写故障点、八项TCP、完整556通过/2ignored、F24 149/149与严格Clippy通过；[八项环境case](../tests/cases/register-vfp-proof.md)全部SKIPPED。完整EL1/Guest/User合法读取仍待完成，REG-304不勾选，总进度26/45，见[VFP证明](register-vfp-proof.md)。
 
+2026-12-20 F-06 [软件子集](registers-development-status.md)：默认关闭的 FPSCR 四字段 v3 写入在独立修复分支通过六项 worker 与 969 项全量回归；FPEXC 不开放写入。未适配的低 EL 读取及实板验收仍未完成，REG-304 保持未勾选。
+
 - [x] REG-305：实现 S、D 和可支持的 Q 视图；仅按目标能力建立对应关系，覆盖 NaN、无穷、负零及向量分量显示。
 
 2026-10-06存储视图批次软件验收：同次MVFR/FPEXC/完整pair来源、D16/D32完整标准视图、Unknown/矛盾/缺失/禁用/失败旧值、NaN/无穷/负零与向量分量、双核Scope All、实际EXE四种软件流程和四种正常启动标本对象已核对。当批完整552通过、2ignored、F24 145/145、严格Clippy通过；[八项环境case](../tests/cases/register-storage-views.md)全部SKIPPED。后续v2补齐当前Hyp证明，REG-304完整低EL读取权限仍待完成，存储元数据不授予权限。见[存储视图](register-storage-views.md)。完整进度**26/45**。

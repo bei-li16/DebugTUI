@@ -1,6 +1,7 @@
 //! R52 VFP evidence and fixed adapter wire format; no permissions inferred from CPACR.
 use super::RawValue;
 use serde::{Deserialize, Serialize};
+pub(crate) mod control;
 mod writes;
 pub use writes::{WRITE_PROTOCOL, WriteResponse, WriteView};
 
