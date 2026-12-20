@@ -54,8 +54,14 @@ def main():
               'vfp_write_transaction_passed', 'timer_transaction_passed',
               'pmu_transaction_passed', 'gic_transaction_passed', 'r52_core_transaction_passed',
               'r52_selector_transaction_passed']
-    if not all(report[field] for field in fields) or not report['vfp_write_deferred_driver_passed']:
+    if not all(report[field] is True for field in fields) or report['vfp_write_deferred_driver_passed'] is not True:
         raise ValueError('Standalone transaction or driver tests failed')
+    lock = json.loads(recipe.with_name('source.lock.json').read_bytes())
+    control_key = 'vfp_control_write_protocol'
+    if (report.get('vfp_control_write_transaction_passed') is not True or
+            report.get(control_key) != lock[control_key] or
+            report.get('vfp_control_write_transaction_binary_sha256') != report['vfp_write_transaction_binary_sha256']):
+        raise ValueError('Standalone FPSCR control proof missing or inconsistent')
     if report['board_tests_executed'] or (args.openocd and not report['backend_commands_passed']):
         raise ValueError('Unexpected backend verification result')
     result = {'archive': str(archive), 'archive_sha256': hashlib.sha256(archive.read_bytes()).hexdigest(),

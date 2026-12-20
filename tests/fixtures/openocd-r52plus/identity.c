@@ -204,6 +204,7 @@ static void check_fpsid(void)
  * protocol limitation, never a host write grant. Exercise write-3 refusals. */
 int main(void)
 {
+	check_fpscr("0x410fd161");
 	struct fixture f = fresh();
 	assert(f.midr == R52_PLUS && f.expected_midr == R52);
 	check_identity(f, DEBUGTUI_VFP_IDENTITY_CHANGED, 0); /* D13 preview, live D16 */

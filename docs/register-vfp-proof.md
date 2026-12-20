@@ -25,3 +25,11 @@ EDSCR的DTR满/空位可在独立事务间变化；延后驱动保留完整原�
 Windows/Linux均从固定源树完整重建，七套生产事务、七协议及实际dummy命令通过；Windows本机DLL、三项离线配置验证通过。源码ZIP独立审计发现缺少TCP驱动的JSON夹具，已加入包和PROVENANCE；旧包明确拒绝，新包在全新目录脱离工作区编译七套模型、运行八项TCP测试与后端命令通过。Windows包校验十一项通过，新增JSON缺失/篡改两项；既有Git refs负向夹具补齐有效JSON后仍独立检查Git目录，原九项未删减。补丁、十一项源码锁及当前候选哈希见[后端源码自检](register-backend-source.md)，独立解压报告为 `artifacts/vfp-proof-source-package-report.json`。源码可构建和软件事务通过不等同于探针/板级支持。
 
 MIDR仅确认处理器型号，不是唯一核心标识；请求target到物理核的关联仍由工程配置及环境验收确认。本轮不增加TODO勾选，总进度 **26完成／45待完成**，目标active。EL1/Guest/User合法读取、FP状态writer、其余TODO、最终全套验收/升版/工具安装/Release仍待完成，八项环境case全部SKIPPED。
+
+## 当前源码：独立 FPSCR 控制写
+
+`aarch64 debugtui_vfp_control_write_protocol` 协商 `debugtui-armv8-vfp-control-write-1`；存储 pair 仍使用原有的 v3 协议，且只接受 D13。控制命令格式为 `aarch64 vfp_control_write fpscr MASK VALUE MIDR EDSCR_STATE DSPSR DLR HCPTR MVFR0 MVFR1 FPEXC`。`MASK` 必须是 AHP、DN、FZ 或完整 RMode 的掩码之一，`VALUE` 已按字段移位。所有数值都要求精确 32 位。默认目录和默认配置不开放写入。
+
+当前 Debug EL2、TCP10 clear、实际 `FPEXC=0x40000700`、有效 MVFR 以及匹配的完整 MIDR 都是写入条件。Cortex-R52+ 仅限已核对的 r0p1 `0x410fd161`。预览、发送前和后端事务通过实际状态核对绑定；外部身份或状态在 VMSR 前发生变化不会继续写入。后端用自己的新鲜 VMRS 合并，保存并验证 R0，回读全字以及写前／写后证明。宿主区分未发送、失配及未知结果，并撤销过期草稿。未知结果隔离通道，不重试或回滚。[配置和操作](../USER_GUIDE.md#编辑一个-fpscr-控制字段)
+
+FPSCR 仅开放上述算术控制字段，不写累计标志或保留位。两份核手册 §16.6.6 中 FPEXC 的 VECITR 是 RES1，TFV、IDF 与故障位为 RAZ/WI，不能当作非 EN 的有效写入能力。本次不开放 FPEXC 或 CPACR writer，不自动使能 FPU。依据：Cortex-R52 TRM 100026_0104_01_en §16.6.2（563–565 页）、R52+ TRM 102199_0001_03_en §16.6.2（567–569 页）。回读是同通道证据，不等同于实板独立验证。

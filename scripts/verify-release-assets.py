@@ -111,8 +111,15 @@ def verify(assets, finalize):
     windows.check_source_provenance(record, source)
     backend = record['files']['bin/openocd.exe']['sha256']
     lock = windows.read_json(windows.HERE / 'source.lock.json')
-    if backend != lock['windows_candidate_sha256'] or backend != record['native_backend_test']['backend_sha256']:
+    native = record['native_backend_test']
+    if backend != lock['windows_candidate_sha256'] or backend != native['backend_sha256']:
         raise ValueError('Packaged OpenOCD differs from the locked or tested Windows executable')
+    control = 'vfp_control_write_protocol'
+    if control in lock and (native.get('vfp_control_write_transaction_passed') is not True or
+                            native.get(control) != lock[control] or
+                            not native.get('vfp_write_transaction_binary_sha256') or
+                            native.get('vfp_control_write_transaction_binary_sha256') != native['vfp_write_transaction_binary_sha256']):
+        raise ValueError('Packaged OpenOCD lacks matching FPSCR control proof')
 
     exe_sha = hashes[direct.name]
     check_package(portable, provenance, record['files'], 'debugtui.exe', exe_sha)

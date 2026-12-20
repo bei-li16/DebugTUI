@@ -4,7 +4,7 @@
 
 当前补丁提供有界普通 R52 读取 `aarch64 r52_read NAME` 与 MPU selector `aarch64 r52_select el1|el2 INDEX EXPECTED_COUNT EXPECTED_MIDR`，各有独立协议，见 [配置、当前 EL2 与事务边界](../../docs/register-r52-core-read.md)。普通读取、MPU 总览和 selector 共用当次 Debug 证据；selector 在后端单事务内验证容量、保存/选择/恢复回读及真正 T32 ISB，不使用保存 CPSR 授予权限。原生读取和 MPU 选择器支持已复核的 D13 和 D16，限定 AArch32、当前 Debug EL2 和受审计的寄存器范围，不接通新 PMU selector 或任意 CP15 指令。
 
-2026-12-19 的开发版要求选择器协议 v2 和 VFP 写协议 v3。调用者传入本次探测或预览观察到的完整 MIDR，包含 Variant 和 Revision。MIDR 参数使用 `0x` 和八位十六进制数字。后端在第一条 CPU 指令前核对外部身份，在选择、恢复和每次 VMOV 写入前再次核对。VFP 写入只接受 D13。原生 `r52_read` 增加 `id_pfr1` 和 `id_dfr0`，共 113 条固定读取路径。本轮 Linux 验证使用 dummy 和 remote-bitbang，未启用 J-Link。初始身份冲突返回 `midr-changed`，未修改选择器或 VFP 数据。事务中途身份漂移按状态不确定处理，不重试或推测恢复。旧协议拒绝执行这些操作。相同 MIDR 仍可能属于不同核心，目标、线程、停机代次和帧检查仍然必需。
+2026-12-19 的开发版要求选择器协议 v2 和 VFP 写协议 v3。调用者传入本次探测或预览观察到的完整 MIDR，包含 Variant 和 Revision。MIDR 参数使用 `0x` 和八位十六进制数字。后端在第一条 CPU 指令前核对外部身份，在选择、恢复和每次 VMOV 写入前再次核对。VFP S/D/Q 存储写入只接受 D13。原生 `r52_read` 增加 `id_pfr1` 和 `id_dfr0`，共 113 条固定读取路径。本轮 Linux 验证使用 dummy 和 remote-bitbang，未启用 J-Link。初始身份冲突返回 `midr-changed`，未修改选择器或 VFP 数据。事务中途身份漂移按状态不确定处理，不重试或推测恢复。旧协议拒绝执行这些操作。相同 MIDR 仍可能属于不同核心，目标、线程、停机代次和帧检查仍然必需。
 
 2026-10-06，当时的补丁已在 Windows/Linux 完整构建并通过实际协议、帮助、参数/索引边界及未 examine target 命令检查，九个生产 C 事务模型和八项 Python 驱动测试通过。Windows 本机 DLL 闭包、对应源码包及三项离线配置也通过。两平台均包含 J-Link、CMSIS-DAP、ST-Link、FTDI；这些检查未连接探针、未执行 ARM 指令。`source.lock.json` 的软件 build verified 为 true，当前 Windows/Linux 二进制摘要已记录；硬件 verified 仍为 false，现有安装未替换，最终 Release 尚未发布。
 
@@ -72,6 +72,10 @@ R52 TRM §§16.5–16.6 的两种配置为 SP-only D16（MVFR0=`0x10110021`、MV
 每次保存／恢复／物理回读 R0/R1，复核前后完整 DSPSR、DLR、HCPTR、FPEXC，以及外部身份和当前执行状态；传输／指令／恢复结果未知立即停用目标，不继续注入或重试。成功响应固定为 `midr RAW32 dscr RAW32 dspsr RAW32 dlr RAW32 hcptr RAW32 mvfr0 RAW32 mvfr1 RAW32 fpexc RAW32 value RAW32|RAW128`。主机拒绝旧协议、缺失或矛盾的当前状态；所有控制及数据值保留同次状态证明，旧 JSON 不伪造新字段。S/D/Q 的共享缓存仅在同一已校验的读取请求内有效，不跨核／停止点／线程／帧复用。Scope All 只访问选中核心。
 
 ## 构建和软件验证
+
+### 单字段 FPSCR 控制写入
+
+当前源码增量使用独立的 `aarch64 debugtui_vfp_control_write_protocol`，协议为 `debugtui-armv8-vfp-control-write-1 fpscr raw32 vmsr vmrs fresh-merge external-identity current-el scratch-readback no-enable stop-on-fault expected-proof`。它不更改同一后端的 selector v2 或 D13 S/D/Q 写入 v3。控制入口只允许 AHP、DN、FZ 或完整 RMode 中一个字段；完整 MIDR 和停止证明必须与后端取样相符。样本限定 D13 或 D16 r0p1，当前 Debug EL2、TCP10 clear、实际浮点使能和已核对的 MVFR 配置。后端在写前核对 pending GDB 状态，使用新鲜 VMRS 的全字，保留未选位，并在 VMSR 前再次核对外部身份和状态。故障后不重试。FPEXC 及其他控制仍不可写。[主机配置和回执](../../docs/register-vfp-proof.md#当前源码独立-fpscr-控制写)
 
 ### VFP 原始位写入后端
 

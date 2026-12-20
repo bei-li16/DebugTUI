@@ -100,6 +100,9 @@ def main():
               'vfp_transaction_binary_sha256': digest(vfp_executable),
               'vfp_write_transaction_passed': True, 'vfp_write_protocol': lock['vfp_write_protocol'],
               'vfp_write_transaction_binary_sha256': digest(vfp_write_executable),
+              'vfp_control_write_transaction_passed': True,
+              'vfp_control_write_protocol': lock['vfp_control_write_protocol'],
+              'vfp_control_write_transaction_binary_sha256': digest(vfp_write_executable),
               'vfp_write_deferred_driver_passed': True,
               'pmu_transaction_passed': True, 'pmu_protocol': lock['pmu_protocol'],
               'pmu_transaction_binary_sha256': digest(pmu_executable),
@@ -120,6 +123,7 @@ def main():
         bank_protocol = lock['banked_protocol']
         vfp_protocol = lock['vfp_protocol']
         vfp_write_protocol = lock['vfp_write_protocol']
+        vfp_control_write_protocol = lock['vfp_control_write_protocol']
         timer_protocol = lock['timer_protocol']
         pmu_protocol = lock['pmu_protocol']
         gic_protocol = lock['gic_protocol']
@@ -140,12 +144,14 @@ if {[aarch64 debugtui_adapter] ne "%s"} {error "adapter protocol mismatch"}
 if {[aarch64 debugtui_banked_protocol] ne "%s"} {error "banked protocol mismatch"}
 if {[aarch64 debugtui_vfp_protocol] ne "%s"} {error "VFP protocol mismatch"}
 if {[aarch64 debugtui_vfp_write_protocol] ne "%s"} {error "VFP writer protocol mismatch"}
+if {[aarch64 debugtui_vfp_control_write_protocol] ne "%s"} {error "FPSCR writer protocol mismatch"}
 if {[aarch64 debugtui_timer_protocol] ne "%s"} {error "Timer protocol mismatch"}
 help aarch64 mrrc
 help aarch64 isb
 help aarch64 banked
 help aarch64 vfp
 help aarch64 vfp_write
+help aarch64 vfp_control_write
 help aarch64 timer
 if {[aarch64 debugtui_pmu_protocol] ne "%s"} {error "PMU protocol mismatch"}
 help aarch64 pmu
@@ -225,6 +231,40 @@ foreach invalid {d32 q16 d01 D0 s0 fpinst fpinst2 d-1} {expect_error [list aarch
 foreach control {fpsid fpscr mvfr0 mvfr1 mvfr2 fpexc} {expect_error [list aarch64 vfp $control] -311}
 for {set index 0} {$index < 32} {incr index} {expect_error [list aarch64 vfp d$index] -311}
 for {set index 0} {$index < 16} {incr index} {expect_error [list aarch64 vfp q$index] -311}
+proc fpscr_write {name mask value midr {proof {0x00050200 0xa200041a 0x81234568 0x00000000 0x10110222 0x12111111 0x40000700}}} {
+    aarch64 vfp_control_write $name $mask $value $midr {*}$proof
+}
+expect_error {aarch64 debugtui_vfp_control_write_protocol 0} -601
+foreach args {{} {fpscr} {fpscr 0x04000000 0x00000000} {fpscr 0x04000000 0x00000000 0x411fd134} {fpscr 0x04000000 0x00000000 0x411fd134 0x00050200 0xa200041a 0x81234568 0x00000000 0x10110222 0x12111111 0x40000700 extra}} {
+    expect_error [list aarch64 vfp_control_write {*}$args] -601
+}
+foreach invalid {fpexc cpacr FPSCR fpsid s0 d0 q0} {
+    expect_error [list fpscr_write $invalid 0x04000000 0x00000000 0x411fd134] -603
+}
+foreach invalid {0x00000000 0x00000001 0x00400000 0x00800000 0x08000000 0x03000000 0x07c00000 0xffffffff} {
+    expect_error [list fpscr_write fpscr $invalid 0x00000000 0x411fd134] -603
+}
+foreach invalid {{} 0 0x0 0X04000000 0x0400000 0x004000000 0x0400000g 0x0400000; {0x04000000 }} {
+    expect_error [list fpscr_write fpscr $invalid 0x00000000 0x411fd134] -603
+    expect_error [list fpscr_write fpscr 0x04000000 $invalid 0x411fd134] -603
+}
+expect_error {fpscr_write fpscr 0x00c00000 0x00000003 0x411fd134} -603
+expect_error {fpscr_write fpscr 0x02000000 0x02000001 0x411fd134} -603
+foreach midr {0x411fd134 0x410FD161} {
+    foreach mask {0x04000000 0x02000000 0x01000000 0x00c00000} {
+        expect_error [list fpscr_write fpscr $mask 0x00000000 $midr] -311
+        expect_error [list fpscr_write fpscr $mask $mask $midr] -311
+    }
+    foreach value {0x00400000 0x00800000} {
+        expect_error [list fpscr_write fpscr 0x00c00000 $value $midr] -311
+    }
+}
+set proof {0x00050200 0xa200041a 0x81234568 0x00000000 0x10110222 0x12111111 0x40000700}
+for {set i 0} {$i < [llength $proof]} {incr i} {
+    expect_error [list fpscr_write fpscr 0x04000000 0x00000000 0x411fd134 [lreplace $proof $i $i 0x0]] -603
+}
+expect_error [list fpscr_write fpscr 0x04000000 0x00000000 0x411fd134 [lreplace $proof 0 0 0x01050213]] -603
+expect_error {fpscr_write fpscr 0x04000000 0x04000000 0x410fd162} -603
 expect_error {aarch64 debugtui_vfp_write_protocol 0} -601
 expect_error {aarch64 vfp_write s0 0x00000000 0x410fd161} -603
 foreach operands {{} {s0} {s0 0x00000000} {s0 0x00000000 0 0}} {expect_error [list aarch64 vfp_write {*}$operands] -601}
@@ -243,7 +283,7 @@ for {set index 0} {$index < 16} {incr index} {
 }
 puts "PASS: adapter protocol, command help, encoding bounds, unexamined target guards"
 shutdown
-''' % (protocol, bank_protocol, vfp_protocol, vfp_write_protocol, timer_protocol, pmu_protocol, gic_protocol, r52_core_protocol, r52_selector_protocol)
+''' % (protocol, bank_protocol, vfp_protocol, vfp_write_protocol, vfp_control_write_protocol, timer_protocol, pmu_protocol, gic_protocol, r52_core_protocol, r52_selector_protocol)
         script_file = out/'backend-commands.tcl'
         script_file.write_text(script, encoding='utf-8')
         result = subprocess.run([str(backend), '-f', str(script_file)],

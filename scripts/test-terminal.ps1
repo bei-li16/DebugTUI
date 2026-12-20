@@ -2,7 +2,8 @@ param([string]$Binary = (Join-Path (Split-Path $PSScriptRoot) 'target/debug/debu
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 $Binary = (Resolve-Path -LiteralPath $Binary).Path
-$out = Join-Path $root ('artifacts/terminal-' + (Get-Date -Format yyyyMMdd-HHmmss) + '-' + [guid]::NewGuid().ToString('N').Substring(0,8))
+$artifactRoot = if ($env:DEBUGTUI_TEST_ARTIFACT_ROOT) { $env:DEBUGTUI_TEST_ARTIFACT_ROOT } else { Join-Path $root 'artifacts' }
+$out = Join-Path $artifactRoot ('terminal-' + (Get-Date -Format yyyyMMdd-HHmmss) + '-' + [guid]::NewGuid().ToString('N').Substring(0,8))
 New-Item -ItemType Directory -Path $out -Force | Out-Null
 Add-Type -Path (Join-Path $root 'tests/conpty.cs')
 $cases = [System.Collections.Generic.List[object]]::new()
@@ -98,7 +99,7 @@ try {
     if ($terminal) { $terminal.Transcript() | Set-Content -LiteralPath (Join-Path $out 'terminal.vt.txt') -Encoding utf8; $terminal.Dispose() }
     $passed = @($cases | Where-Object status -eq passed).Count
     $failed = @($cases | Where-Object status -eq failed).Count
-    @{binary=$Binary;layer='Windows ConPTY demo';passed=($failed -eq 0 -and $cases.Count -eq 8);counts=@{passed=$passed;failed=$failed;skipped=0};cases=@($cases.ToArray());limitations=@('Demo validates terminal input/rendering, not target execution.','System clipboard is covered separately by an explicit opt-in native test.')} | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $out 'report.json') -Encoding utf8
+    @{binary=$Binary;binary_sha256=(Get-FileHash -LiteralPath $Binary).Hash.ToLowerInvariant();board_tests_executed=$false;layer='Windows ConPTY demo';passed=($failed -eq 0 -and $cases.Count -eq 8);counts=@{passed=$passed;failed=$failed;skipped=0};cases=@($cases.ToArray());limitations=@('Demo validates terminal input/rendering, not target execution.','System clipboard is covered separately by an explicit opt-in native test.')} | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $out 'report.json') -Encoding utf8
     Write-Output "RESULT passed=$passed failed=$failed $out"
 }
 if ($failed -gt 0 -or $cases.Count -ne 8) { exit 1 }

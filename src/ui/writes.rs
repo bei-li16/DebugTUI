@@ -340,8 +340,13 @@ impl App {
             popup.detail = if let Some(error) = error {
                 error.into()
             } else {
+                let target = result["target_name"]
+                    .as_str()
+                    .filter(|name| !name.is_empty())
+                    .map(|name| format!("OpenOCD target: {name}\n"))
+                    .unwrap_or_default();
                 format!(
-                    "{}\nOwner: {} · {} @ {}\nMask/range: {} · fresh read: {}\nApply sends this draft once.",
+                    "{target}{}\nOwner: {} · {} @ {}\nMask/range: {} · fresh read: {}\nApply sends this draft once.",
                     result["warning"].as_str().unwrap_or(""),
                     result["owner"].as_str().unwrap_or("?"),
                     result["channel"].as_str().unwrap_or("?"),
@@ -833,6 +838,29 @@ mod tests {
                 .detail
                 .contains("write-back cache")
         );
+    }
+
+    #[test]
+    fn tcl_write_confirmation_identifies_the_physical_target() {
+        let (engine, requests) = session::test_channel();
+        let mut app = app();
+        app.open_edit_value();
+        app.write_paste("42");
+        app.write_action(2, Some(&engine));
+        let preview = requests.try_recv().unwrap();
+        let mut receipt = response(&app, "cpu1-write");
+        receipt["channel"] = json!("register_tcl");
+        receipt["endpoint"] = json!("localhost:6666");
+        receipt["target_name"] = json!("tha6206.r52.1");
+        app.write_response(preview.id, &receipt, None);
+        let popup = app.write_editor.popup.as_ref().unwrap();
+        assert!(popup.detail.starts_with("OpenOCD target: tha6206.r52.1\n"));
+        assert!(
+            popup
+                .detail
+                .contains("Owner: default · register_tcl @ localhost:6666")
+        );
+        assert!(requests.try_recv().is_err());
     }
 
     #[test]

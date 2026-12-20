@@ -5,7 +5,19 @@
 const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict');
 const {spawnSync} = require('node:child_process');
 const {root, outputDirectory, parseOptions, Cases, hash} = require('./test-support/session.cjs');
-const options = parseOptions(process.argv.slice(2), ['--tools']);
+const options = parseOptions(process.argv.slice(2), ['--tools','--chip','--cores','--probe','--transport']);
+const sizes = {tha5102:1, tha6104:1, tha6206:2, tha6412:4};
+let selection;
+if (['chip','cores','probe','transport'].some(key => Object.hasOwn(options,key))) {
+  const {chip,cores,probe,transport} = options;
+  assert(Object.hasOwn(sizes,chip), 'Select a supported THA chip');
+  assert(/^[0-3](,[0-3])*$/.test(cores || ''), 'Select comma-separated physical core IDs');
+  const ids=cores.split(',').map(Number);
+  assert(new Set(ids).size===ids.length && ids.every(i=>i<sizes[chip]), 'Invalid or duplicate physical core');
+  assert(['cmsis-dap','jlink','stlink'].includes(probe), 'Select a bundled probe profile');
+  assert(['swd','jtag'].includes(transport) && !(transport==='jtag' && probe==='stlink'), 'Unsupported transport and probe combination');
+  selection={chip,cores:sizes[chip],mask:ids.reduce((mask,id)=>mask|(1<<id),0),probe,transport};
+}
 const tools = path.resolve(options.tools || path.join(root, 'tools'));
 const openocd = path.join(tools, 'bin/openocd/bin/openocd.exe');
 const out = outputDirectory('tha-tools');
@@ -18,7 +30,8 @@ function run(args) {
   return r;
 }
 function board(chip, mask, examine, probe='cmsis-dap', extra=[]) {
-  return ['-s', path.join(tools, 'bin/openocd/scripts'), '-s', path.join(tools, 'openocd'), '-f', path.join(tools, `openocd/probes/${probe}.cfg`),
+  return ['-c','rename init debugtui_guarded_init; proc init {args} {error "physical init prohibited"}',
+    '-s', path.join(tools, 'bin/openocd/scripts'), '-s', path.join(tools, 'openocd'), '-f', path.join(tools, `openocd/probes/${probe}.cfg`),
     '-c', `set CHIPNAME ${chip}`, '-c', `set DEBUGCORE ${mask}`, '-c', `set EXAMINECORE ${examine}`,
     ...extra, '-f', path.join(tools, 'openocd/tha6.cfg')];
 }
@@ -49,6 +62,13 @@ function checkBoard(chip, cores, mask, probe='cmsis-dap', extra=[]) {
   return {chip, mask, cores, probe, transport:extra.length ? 'jtag' : 'swd'};
 }
 (async()=>{
+  if (selection) {
+    await suite.test('THA-CONFIG-SELECTION', 'Validate the selected board, probe, transport and physical ports without init', () =>
+      checkBoard(selection.chip, selection.cores, selection.mask, selection.probe,
+        selection.transport==='jtag' ? ['-c','set THA_TRANSPORT jtag'] : []));
+    suite.finish();
+    return;
+  }
   await suite.test('THA-GDB', 'Bundled GDB accepts ARMv8-R, GHS unwind settings and the readonly Flash window', async()=>{
     const env = {...process.env}; delete env.PYTHONHOME; delete env.PYTHONPATH;
     const commands = ['set architecture armv8-r', 'maintenance set dwarf unwind off', 'set mem inaccessible-by-default off',

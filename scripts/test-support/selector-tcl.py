@@ -379,6 +379,9 @@ def evaluate(data):
         if op == 'debugtui_vfp_write_protocol':
             return (0, 'old-vfp-writer' if fault == 'vfp_write_protocol' else
                     'debugtui-armv8-vfp-write-3 expected-d13-midr external-identity current-el dspsr dlr vmov raw-pair fresh-merge scratch-readback no-enable stop-on-fault')
+        if op == 'debugtui_vfp_control_write_protocol':
+            return (0, 'old-control-adapter' if fault == 'control_protocol' else
+                    'debugtui-armv8-vfp-control-write-1 fpscr raw32 vmsr vmrs fresh-merge external-identity current-el scratch-readback no-enable stop-on-fault expected-proof')
         vfp_dscr = cpu.get('vfp_dscr', '0x01000200')
         vfp_dspsr = cpu.get('vfp_dspsr', '0xa2000410')
         vfp_midr = '0x511fd134' if fault == 'vfp_forged_identity' else midr
@@ -386,6 +389,43 @@ def evaluate(data):
         if fault == 'vfp_forged_el': vfp_dscr = '0x01000100'
         vfp_hcptr = '0x00000400' if fault == 'vfp_forged_trap' else '0x00000000'
         vfp_proof = f'midr {vfp_midr} dscr {vfp_dscr} dspsr {vfp_dspsr} dlr 0x81234568 hcptr {vfp_hcptr}'
+        if op == 'vfp_control_write':
+            assert len(args) == 11 and args[0] == 'fpscr'
+            assert all(re.fullmatch(r'0x[0-9a-f]{8}', x) for x in args[1:])
+            mask, bits = (int(x, 16) for x in args[1:3])
+            assert mask in (1 << 26, 1 << 25, 1 << 24, 3 << 22) and not (bits & ~mask)
+            if cpu.get('writer_midr', midr) != args[3]:
+                return (0, 'outcome not_sent reason midr-changed')
+            mvfr = ('0x10110021', '0x11000011') if fault == 'vfp_d16' or cpu.get('vfp_sp_only') else ('0x10110222', '0x12111111')
+            expected_proof = (f'0x{int(vfp_dscr, 16) & 0x0005bf00:08x}', vfp_dspsr,
+                              cpu.get('writer_dlr', '0x81234568'), vfp_hcptr, *mvfr, '0x40000700')
+            if args[4:] != expected_proof:
+                return (0, 'outcome not_sent reason context-changed')
+            if fault == 'control_refused':
+                return (0, 'outcome not_sent reason pending-register-write')
+            assert part == 0x410fd130 or midr == '0x410fd161'
+            before = cpu.get('fpscr', 0xa000009f)
+            if fault == 'control_halt_refused': return (0, 'outcome not_sent reason target-not-halted')
+            if fault == 'control_fresh': before ^= 0x10000001
+            expected = (before & ~mask) | bits
+            observed = expected
+            if fault == 'control_mismatch': observed ^= mask
+            if fault == 'control_neighbour': observed ^= 0x80000000
+            cpu['fpscr'] = observed
+            cpu['control_writes'] = cpu.get('control_writes', 0) + 1
+            if fault == 'control_unknown':
+                cpu['status'] = 'unknown'
+                return (1, 'Core state restoration failed: FPSCR result unknown', -1)
+            outcome = 'verified' if observed == expected else 'mismatch'
+            proof = f'{vfp_proof} mvfr0 {mvfr[0]} mvfr1 {mvfr[1]} fpexc 0x40000700'
+            words = proof.split()
+            after = ' '.join(f'{key}_after {raw}' for key, raw in zip(words[::2], words[1::2]))
+            if fault == 'control_forged_expected': expected ^= 0x20000000
+            if fault == 'control_forged_mask': mask ^= 1
+            if fault == 'control_forged_dlr': after = after.replace('0x81234568', '0x8123456c')
+            if fault == 'control_forged_enable': after = after.replace('0x40000700', '0x00000700')
+            if fault == 'control_truncated': after = ''
+            return (0, f'outcome {outcome} mask 0x{mask:08x} before 0x{before:08x} expected 0x{expected:08x} value 0x{observed:08x} {proof} {after}')
         if op == 'vfp_write':
             assert len(args) == 3 and re.fullmatch(r'[sdq](0|[1-9][0-9]?)', args[0])
             reg, raw, expected_midr = args
@@ -446,8 +486,9 @@ def evaluate(data):
             if fault == 'vfp_fault':
                 cpu['status'] = 'unknown'
                 return (1, 'Core state restoration failed: VFP fixture outcome unknown', -1)
-            single = fault == 'vfp_d16'
+            single = fault == 'vfp_d16' or cpu.get('vfp_sp_only')
             mvfr0, mvfr1 = (0x10110021, 0x11000011) if single else (0x10110222, 0x12111111)
+            if fault == 'control_no_half': mvfr1 &= ~0x0f000000
             if fault == 'vfp_unknown':
                 mvfr1 = 0x12113111
             enabled = fault != 'vfp_disabled'

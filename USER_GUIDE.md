@@ -1,6 +1,6 @@
 # DebugTUI 使用指南
 
-已发布版本见 [1.4.0 说明](docs/release-1.4.0.md)。本文同时说明后续源码中的 R52+ 只读适配与 F429 可选 D 写入，未作为 v1.4.0 更新发布。THA5102 的配置方法和软件验证范围见 [1.3.4 说明](docs/release-1.3.4.md)。寄存器访问策略及 STM32 实板验证见 [1.3.3 说明](docs/release-1.3.3.md)。完整功能索引见 [用户手册](docs/usermanual.pdf)。
+已发布版本见 [1.4.0 说明](docs/release-1.4.0.md)。本文同时说明后续源码中的 R52+ 原生读取、可选 FPSCR 控制字段写入与 F429 可选 D 写入，未作为 v1.4.0 更新发布。THA5102 的配置方法和软件验证范围见 [1.3.4 说明](docs/release-1.3.4.md)。寄存器访问策略及 STM32 实板验证见 [1.3.3 说明](docs/release-1.3.3.md)。完整功能索引见 [用户手册](docs/usermanual.pdf)。
 
 本文按 **v1.1.4** 更新，核对日期为 **2026-10-11**。快速开始见 [README](README.md)，新增能力、旧配置迁移与支持边界见 [1.1.4 发布说明](docs/release-1.1.4.md)。后文保留特定工程示例及可选后端说明，只有具备相应配置和后端证明的对象才启用读取/编辑；软件验证不表示全部硬件已经验证。
 
@@ -846,7 +846,7 @@ Headless 使用 `register_preferences`，提交 `scope` 和单个 `preferences`�
 
 ### 读取当前核心能力（开发分支）
 
-配置 R52 寄存器目录后，在暂停核心的物理 frame 0 点击 System Regs 的 **Probe caps**，或执行 `:register-probe`。这会显式采样 CPSR、MIDR、ID_PFR1、ID_DFR0、MPUIR、HMPUIR、CPACR、PMCR、ICC_CTLR 、ICH_VTR，以及 FPSID、MVFR0/1/2、FPEXC 共十五项中当前身份及权限允许的项目。连接、切核和下次暂停不会自动执行这项探测。当前软件识别 Arm Cortex-R52（MIDR 部件号 D13）和 Cortex-R52+（D16）。其他型号或无法读取的身份保留 Unknown，并停止扩展探测。D16 的原生读协议按实际回执逐项验证，不开放旧式 MRC/MCR 或 VFP 写入；离线模型通过不代表实板通过。
+配置 R52 寄存器目录后，在暂停核心的物理 frame 0 点击 System Regs 的 **Probe caps**，或执行 `:register-probe`。这会显式采样 CPSR、MIDR、ID_PFR1、ID_DFR0、MPUIR、HMPUIR、CPACR、PMCR、ICC_CTLR 、ICH_VTR，以及 FPSID、MVFR0/1/2、FPEXC 共十五项中当前身份及权限允许的项目。连接、切核和下次暂停不会自动执行这项探测。当前软件识别 Arm Cortex-R52（MIDR 部件号 D13）和 Cortex-R52+（D16）。其他型号或无法读取的身份保留 Unknown，并停止扩展探测。D16 的原生读协议按实际回执逐项验证，不开放旧式 MRC/MCR 或 S/D/Q 数据写入。FPSCR 的独立控制写不由探测自动启用。离线模型通过不代表实板通过。
 
 Log 保留逐项原始值、读取来源、错误和能力解码依据。EL1 MPU 数量来自 MPUIR[15:8]，EL2 来自 HMPUIR[7:0]；目录补齐 EL1 的 16–23 号区域，是否显示依实际实现数量判断。只有已确认的 Hyp 模式与 GIC 系统接口才探测物理 ICC 和 ICH；虚拟 ICH_VTR 的优先级信息不会用于物理 ICC AP 寄存器过滤。CPACR 权限值不能证明 FPU 已实现或 FPEXC.EN 已打开。
 
@@ -887,7 +887,7 @@ core0 = "board.cpu0"
 core1 = "board.cpu1"
 ```
 
-上例 target 名称须替换为实际映射。stock xPack 不提供此协议。写入要求已确认的 Cortex-R52（MIDR 部件号 D13）、当前 Debug EL2/Hyp、HCPTR.TCP10=0、FPEXC.EN=1 和暂停的物理 frame 0，并遵守 GDB `may-write-registers`。以 MVFR 确认实际浮点寄存器容量。FPU 只实现 16 个 D 寄存器时，只能写 D0–D15 及相应的 S 视图。Cortex-R52+、EL1/Guest/User 路径及 FPSCR/FPEXC 等控制寄存器写入仍待适配。
+上例 target 名称须替换为实际映射。stock xPack 不提供此协议。写入要求已确认的 Cortex-R52（MIDR 部件号 D13）、当前 Debug EL2/Hyp、HCPTR.TCP10=0、FPEXC.EN=1 和暂停的物理 frame 0，并遵守 GDB `may-write-registers`。以 MVFR 确认实际浮点寄存器容量。FPU 只实现 16 个 D 寄存器时，只能写 D0–D15 及相应的 S 视图。Cortex-R52+ 的 S/D/Q 写入与 EL1/Guest/User 路径仍不开放。下面的 FPSCR 入口与 S/D/Q 使用不同协议，不会启用存储写入。
 
 在 Single、Double 或 Quad 中选中条目，按 `e` 或点 **Edit value**，输入后 **Preview**，核对物理核、target、通道和位宽，再显式 **Apply** 或 **Cancel**。S/D/Q 分别接受精确 32/64/128 位字符串；浮点输入仅适用于 S/D，NaN payload 应使用原始十六进制，字节输入需明确 LE/BE。Scope All 始终只写选中核，不广播。
 
@@ -902,6 +902,12 @@ Preview 不写 FP 数据，返回完整原始 pair 及单次草稿令牌。Apply
 结果 `verified` 表示完整 pair 回读一致，`mismatch` 包括邻接位变化，`not_sent` 表示已知未写，`unknown` 表示可能已改变存储。写后上下文变化时，已验证结果显示 `accepted`，已有 mismatch 保留。未知结果使共享通道进入 FAULT；不重试或自动恢复旧值。成功或未知写入使旧样本、别名、其他草稿及关联视图失效；重连不会重放草稿。
 
 软件验证与延后上板步骤见 [VFP 写入验收](tests/cases/register-vfp-writes.md)。实际 DebugTUI 驱动默认报告 skipped；本任务没有执行板卡测试。
+
+### 编辑一个 FPSCR 控制字段
+
+在使用当前源码配套 OpenOCD 的工程中，将 `registers.catalogue` 指向对应型号的 `cortex-r52-fpscr.toml` 或 `cortex-r52+-fpscr.toml`。ZIP 和 npm 包包含这两份目录，但默认不会选择。保留该核的 Tcl endpoint 和物理 target，显式配置 `vfp_command = "aarch64 vfp"`、`cp15_command = "aarch64 r52_read"` 和 `vfp_control_write_command = "aarch64 vfp_control_write"`。只选目录或只配置写命令都不会开启写入；按核可用空命令关闭继承的写入配置。软件验证范围为当前 Debug EL2、TCP10 clear、FPU 已使能的 D13，以及已核对的 D16 `0x410fd161`。
+
+在 System Regs 展开 FPSCR，选中 AHP、DN、FZ 或完整 RMode 的一个字段，再按 `e`。输入无符号字段值，经 **Preview** 核对物理 target 与掩码，再显式 **Apply**。后端从当次的新鲜读数合并未选位，回读全字并核对前后状态。`verification_basis=vfp_vmrs` 表示同一适配器的读回证据，不是独立实板验证。FPEXC、CPACR、累计异常标志及其他字段保持写保护。未知结果进入 FAULT，不自动重试或回滚。[协议与限制](docs/register-vfp-proof.md)
 
 ### 读取 MPU／PMU 选择器组（开发分支）
 

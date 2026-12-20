@@ -16,6 +16,12 @@
 
 原 27 个入口跳过 104 个阶段，THA6206 另跳过 38 个，共 28 个入口、142 个跳过阶段。[原八个只读入口和夹具](../tests/cases/registers-readonly-release.md)保留。`--binary` 另做实际 EXE 离线模板验证。此处未执行 EXE、固件、实板或人工终端检查。
 
+## F-05　人工登记矩阵证据
+
+1. 固定本轮源码、DebugTUI、GDB、OpenOCD、目标描述和固件的版本及摘要。引用 [R52+ 差异审计](../reference/cortex-r52-plus-system-registers-audit.md)，不要把描述或静态容量当成实测值。
+2. 上板窗口按本页分核记录停止代次、物理 target、实际 thread/frame、读回与独立样本。只对本次通过的具体类别补注 `verified`，附 validation JSON、原始报告和 `PROVENANCE.json` 的路径与 SHA-256。未执行的环境保留 `SKIPPED` 及原因，不覆盖历史报告。若证据不一致先记 FAIL 并隔离。
+3. 附注保存在矩阵导出文件或相邻说明中，不改应用生成的基础矩阵、芯片描述或默认 `board_support_verified`。软件回放、历史板测和本轮实板证据分别记录。
+
 ## F-10、F-11　THA6206
 
 每次复制一份记录，填写 `批次 / case / UTC / 板号与 revision / 探针与传输 / EXE、GDB、OpenOCD、配置、固件和 ELF 的 SHA256 / core、AP、target、endpoint / frame 0 停止点 / 独立读值来源 / MI、Tcl、JSONL 和截图路径 / 恢复前后 / 状态与原因`。MCAL 与 Bao 分开，逐次记录 `[0]`、`[1]`、`[0,1]`，单核 1 先确认 core0 初始化。核对镜像与只读段，禁止在生产程序上安排试写。
@@ -25,7 +31,7 @@
 - 第一层记录 BUS-H01～03 的 AP 读值、选核切换、无效目标拒绝与重连恢复，保留 MATRIX-H01 离线与 H02 双核导出。第二层需独立的 EL2/Hyp 固件停止点、每核 RAM 和静态中断状态，逐项记录 banked、VFP 重叠存储、Timer、PMU、GIC 和 MATRIX-H03～06。VFP 的 HCPTR 来自同一物理回执，须与固件字比较。
 - PMCR 固定域 `& 0xffffff80` 逐型号为 `0x41132000`、`0x41162000`，保留原始低位，冻结基线须预先关闭计数。MMIO 仅在 `mapping_verified=true` 且固件侧为 1 时核对独立的 CPU MIDR、外部 MIDR 和两个 IIDR。D16 只接受 r0p1 `0x410fd161` 搭配 `0x0500143b`。D13 `0x411fd134` 的旧静态软件示例保留 `0x0100043b`，实板和新鲜探测须核对 `0x0101443b`。禁止猜测地址或容量。
 - BANK-P04、BANK/FP-P06～08、TIMER-H03/04、低 EL ICV、MMIO-P02～06 受控负例及 MATRIX-H07 保持 SKIPPED。D16 低 EL 银行缺独立身份证据、TCP10 陷阱缺独立 HCPTR 路线、STM 未证实存在、运行态未获许可时分别跳过。禁止自动切模式、使能 FPU 或启用未知组件。
-- WRITE-H01 类型变量、H02 安全核心寄存器、H03 D13 S/D/Q、H04 预留 RAM、H05 受控断连与重连、H06 MCAL/Bao 工作流均为 SKIPPED。另行授权且有独立读回和恢复点后逐项填写 `对象 / owner / 写前值 / 掩码 / 命令 / 回执 / 独立读回 / 相邻哨兵 / 恢复`。S/D/Q writer 保持 D13 限制。未就绪的 FPSCR/FPEXC 写、故障注入、无安全 scratch 的 64 位 MMIO 写均跳过。GICR_TYPER 只读。结果未知时隔离并停止，禁止重放或盲目回滚。移除本轮 Watch 和断点，核对选择器、scratch、控制、peer 与配置哈希，按独立恢复方案确认最终状态。
+- WRITE-H01 类型变量、H02 安全核心寄存器、H03 D13 S/D/Q、H04 预留 RAM、H05 受控断连与重连、H06 MCAL/Bao 工作流均为 SKIPPED。另行授权且有独立读回和恢复点后逐项填写 `对象 / owner / 写前值 / 掩码 / 命令 / 回执 / 独立读回 / 相邻哨兵 / 恢复`。S/D/Q writer 保持 D13 限制。FPSCR 新增的算术字段写入仅有软件证据，在本现场清单中仍跳过。FPEXC 不提供写入。故障注入和无安全 scratch 的 64 位 MMIO 写也均跳过。GICR_TYPER 只读。结果未知时隔离并停止，禁止重放或盲目回滚。移除本轮 Watch 和断点，核对选择器、scratch、控制、peer 与配置哈希，按独立恢复方案确认最终状态。
 
 ## F-12、F-13　缺设备批次
 
@@ -39,7 +45,21 @@
 | F-13c | THA6412 `[0,1,2,3]` 与 `[1,3]`，核对后者仅开放 3334、3336，检查非选核隔离 | SKIPPED / 缺板 / — |
 | F-13d | 在兼容板上分别选 J-Link、ST-Link 代表组合，记录 SWD/JTAG、实际 DPIDR，JTAG 对照 `0x6BA00477` | SKIPPED / 缺受控组合 / — |
 
-THA6206 MCAL 脚本固定使用该板布局。其他芯片按[独立配置](../tests/cases/chip-profiles.md)人工核验，禁止套用其 AP 地址和下载流程。
+THA6206 MCAL 脚本固定使用该板布局；其他芯片不套用其 AP 地址和下载流程。在持板前，用参数化入口核对选核、端口、探针和传输。这只解析随包 OpenOCD 配置，`init` 受到保护，不连接探针或执行复位。以下三例分别覆盖单核 CMSIS-DAP、单核 ST-Link 以及非连续选核 J-Link：
+
+```powershell
+node scripts/test-tha-tools.cjs --chip tha5102 --cores 0 --probe cmsis-dap --transport swd
+```
+
+```powershell
+node scripts/test-tha-tools.cjs --chip tha6104 --cores 0 --probe stlink --transport swd
+```
+
+```powershell
+node scripts/test-tha-tools.cjs --chip tha6412 --cores 1,3 --probe jlink --transport jtag
+```
+
+现场核对仍按[独立配置](../tests/cases/chip-profiles.md)进行。离线报告不能抵扣板级步骤。
 
 ## F-14　J-Link 长会话对照
 

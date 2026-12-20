@@ -40,6 +40,7 @@ core_config! {
     banked_command: String,
     vfp_command: String,
     vfp_write_command: String,
+    vfp_control_write_command: String,
     selector_command: String,
     isb_command: String,
 }

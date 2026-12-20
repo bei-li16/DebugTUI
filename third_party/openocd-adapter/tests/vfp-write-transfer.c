@@ -1,16 +1,19 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* Execute the production transaction against independent physical bit storage. */
 #include <assert.h>
+#include <inttypes.h>
 #include <stdio.h>
 #include "armv8_debugtui_vfp_write.h"
 
 struct fixture {
 	uint32_t gpr[2], dspsr, dlr, dscr, midr, expected_midr, hcptr, mvfr0, mvfr1, fpexc;
-	unsigned int debug_reads, dlr_reads;
-	uint32_t debug_change, identity_change, dlr_change;
+	unsigned int debug_reads, midr_reads, change_midr_at;
+	uint32_t debug_change, dlr_change;
 	uint64_t d[32];
 	unsigned int operations, fail_at, writes, corrupt_restore;
-	bool fail_after_commit;
+	bool fail_after_commit, control, corrupt_payload;
+	uint32_t fpscr, flip_fpscr, dscr_after_change;
+	unsigned int fpscr_reads, vmsr_at;
 	unsigned int changed, corrupt_data;
 };
 
@@ -32,6 +35,8 @@ static int write_gpr(void *context, unsigned int reg, uint32_t value)
 		return -7;
 	bool corrupt = f->writes && f->corrupt_restore == reg + 1 &&
 		value == (reg ? UINT32_C(0x55667788) : UINT32_C(0x11223344));
+	if (f->corrupt_payload && value != UINT32_C(0x11223344))
+		corrupt = true;
 	f->gpr[reg] = value ^ (corrupt ? 1 : 0);
 	return 0;
 }
@@ -40,8 +45,16 @@ static int execute(void *context, uint32_t opcode)
 {
 	struct fixture *f = context;
 	bool write = (opcode & UINT32_C(0xfff00fd0)) == UINT32_C(0xec400b10);
-	if (++f->operations == f->fail_at && !(write && f->fail_after_commit))
+	bool vmsr = opcode == UINT32_C(0xeee10a10); /* VMSR FPSCR,R0 only */
+	if (++f->operations == f->fail_at && !((write || vmsr) && f->fail_after_commit))
 		return -7;
+	if (vmsr) {
+		assert(f->control && !f->writes && f->fpscr_reads == 1 && f->midr_reads == 4);
+		f->vmsr_at = f->operations;
+		f->fpscr = f->gpr[0] ^ f->flip_fpscr;
+		f->writes++;
+		return f->operations == f->fail_at ? -7 : 0;
+	}
 	if (opcode == DEBUGTUI_READ_DSPSR)
 		f->gpr[0] = f->dspsr ^ (f->writes && f->changed == 1 ? 1u << 26 : 0);
 	else if (opcode == DEBUGTUI_BANKED_READ_DLR)
@@ -50,12 +63,18 @@ static int execute(void *context, uint32_t opcode)
 		f->gpr[0] = f->hcptr ^ (f->writes && f->changed == 2 ? 1u << 15 : 0);
 	else if ((opcode & UINT32_C(0xfff00fff)) == DEBUGTUI_VMRS(0)) {
 		switch ((opcode >> 16) & 15) {
+		case 1:
+			assert(f->control && opcode == UINT32_C(0xeef10a10));
+			f->fpscr_reads++;
+			f->gpr[0] = f->fpscr;
+			break;
 		case 7: f->gpr[0] = f->mvfr0 ^ (f->writes && f->changed == 3 ? 1u << 28 : 0); break;
 		case 6: f->gpr[0] = f->mvfr1 ^ (f->writes && f->changed == 4 ? 1u << 28 : 0); break;
 		case 8: f->gpr[0] = f->fpexc ^ (f->writes && f->changed == 5 ? 1u << 30 : 0); break;
 		default: assert(false); /* No control writes or unrelated instructions. */
 		}
 	} else {
+		assert(!f->control);
 		unsigned int index = (opcode & 15) | ((opcode & 32) >> 1);
 		assert(index < 32);
 		if (write) {
@@ -83,11 +102,15 @@ static int read_debug(void *context, uint32_t offset, uint32_t *value)
 	if (offset == DEBUGTUI_BANKED_DSCR) {
 		f->debug_reads++;
 		*value = f->dscr ^ (f->writes && f->changed == 8 ? 1u << 8 : 0);
+		if (f->writes)
+			*value ^= f->dscr_after_change;
 		if (f->debug_reads == 4)
 			*value ^= f->debug_change;
 	} else {
 		assert(offset == DEBUGTUI_BANKED_MIDR);
 		*value = f->midr ^ (f->writes && f->changed == 9 ? 1u << 4 : 0);
+		if (++f->midr_reads == f->change_midr_at)
+			*value ^= 1; /* Same D13 part, different revision. */
 	}
 	return 0;
 }
@@ -100,19 +123,222 @@ static struct fixture fresh(void)
 	return f;
 }
 
+static struct armv8_debugtui_banked_io io_for(struct fixture *f)
+{
+	return (struct armv8_debugtui_banked_io){.core = {.context = f, .read_gpr = read_gpr,
+		.write_gpr = write_gpr, .execute = execute}, .read_debug = read_debug};
+}
+
 static int transfer(struct fixture *f, const char *name, const char *raw,
 	struct armv8_debugtui_vfp_write_result *result, bool *sent, bool *uncertain)
 {
 	struct armv8_debugtui_vfp_write_request request;
 	assert(armv8_debugtui_vfp_write_request(name, raw, &request));
 	request.expected_midr = f->expected_midr;
-	struct armv8_debugtui_banked_io io = {.core = {.context = f, .read_gpr = read_gpr,
-		.write_gpr = write_gpr, .execute = execute}, .read_debug = read_debug};
+	struct armv8_debugtui_banked_io io = io_for(f);
 	return armv8_debugtui_vfp_write_transfer(&io, &request, result, sent, uncertain);
+}
+
+static struct fixture fresh_control(bool simd, uint32_t midr)
+{
+	struct fixture f = fresh();
+	f.midr = midr;
+	f.control = true;
+	f.fpscr = simd ? 0xa840009f : 0xa040009f;
+	if (!simd) {
+		f.mvfr0 = 0x10110021;
+		f.mvfr1 = 0x11000011;
+	}
+	return f;
+}
+
+static int write_fpscr(struct fixture *f, const struct armv8_debugtui_vfp_control_write_request *request,
+	struct armv8_debugtui_vfp_control_write_result *result, bool *sent, bool *uncertain)
+{
+	struct armv8_debugtui_banked_io io = io_for(f);
+	return armv8_debugtui_vfp_control_write_transfer(&io, request, result, sent, uncertain);
+}
+
+static void no_receipt(struct fixture *f, const struct armv8_debugtui_vfp_control_write_request *request,
+	int expected, bool attempted)
+{
+	struct armv8_debugtui_vfp_control_write_result result;
+	unsigned char untouched[sizeof(result)];
+	memset(&result, 0xa5, sizeof(result));
+	memcpy(untouched, &result, sizeof(result));
+	bool sent = !attempted, uncertain = expected > 0;
+	struct fixture before = *f;
+	int status = write_fpscr(f, request, &result, &sent, &uncertain);
+	assert(status == expected && uncertain == (expected < 0) && sent == attempted);
+	assert(!memcmp(untouched, &result, sizeof(result)) && !memcmp(f->d, before.d, sizeof(f->d)));
+	assert(f->writes <= 1);
+	if (!attempted)
+		assert(!f->writes && f->fpscr == before.fpscr);
+	if (!uncertain)
+		assert(!memcmp(f->gpr, before.gpr, sizeof(f->gpr)));
+	if (expected == DEBUGTUI_VFP_IDENTITY_CHANGED)
+		assert(f->operations == 2 && !strcmp(armv8_debugtui_vfp_write_reason(status), "midr-changed"));
+}
+
+static void check_fpscr(const char *midr)
+{
+	struct armv8_debugtui_vfp_control_write_request request;
+	struct armv8_debugtui_vfp_control_write_result result;
+	bool sent, uncertain;
+	uint32_t identity = strcmp(midr, "0x410fd161") == 0 ? 0x410fd161 : 0x411fd134;
+	const char *mask = "0x04000000", *zero = "0x00000000";
+	const char *proof[] = {"0x00050200", "0xa200041a", "0x81234568", "0x00000000",
+		"0x10110222", "0x12111111", "0x40000700"};
+	assert(!strcmp(DEBUGTUI_VFP_CONTROL_WRITE_PROTOCOL,
+		"debugtui-armv8-vfp-control-write-1 fpscr raw32 vmsr vmrs fresh-merge external-identity current-el scratch-readback no-enable stop-on-fault expected-proof"));
+	const char *names[] = {"fpexc", "cpacr", "FPSCR", "fpscr ", "fpsid", "s0", "d0", "q0", ""};
+	for (unsigned int i = 0; i < sizeof(names) / sizeof(names[0]); i++)
+		assert(!armv8_debugtui_vfp_control_write_request(names[i], mask, zero, midr, proof, &request));
+	const char *invalid[] = {"", "0", "0x0", "0X04000000", "0x0400000", "0x004000000", "0x0400000;",
+		"0x0400000g", "-0x04000000", "0x04000000 ", " 0x04000000"};
+	for (unsigned int i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
+		assert(!armv8_debugtui_vfp_control_write_request("fpscr", invalid[i], zero, midr, proof, &request));
+		assert(!armv8_debugtui_vfp_control_write_request("fpscr", mask, invalid[i], midr, proof, &request));
+		assert(!armv8_debugtui_vfp_control_write_request("fpscr", mask, zero, invalid[i], proof, &request));
+	}
+	assert(!armv8_debugtui_vfp_control_write_request("fpscr", mask, zero, NULL, proof, &request));
+	assert(!armv8_debugtui_vfp_control_write_request("fpscr", mask, zero, "0x410fd034", proof, &request));
+	const char *masks[] = {"0x00000000", "0x00400000", "0x00800000", "0x08000000", "0x80000000",
+		"0x00000001", "0x03000000", "0x07c00000", "0xffffffff"};
+	for (unsigned int i = 0; i < sizeof(masks) / sizeof(masks[0]); i++)
+		assert(!armv8_debugtui_vfp_control_write_request("fpscr", masks[i], zero, midr, proof, &request));
+	assert(!armv8_debugtui_vfp_control_write_request("fpscr", mask, "0x04000001", midr, proof, &request));
+	assert(!armv8_debugtui_vfp_control_write_request("fpscr", "0x00c00000", "0x00000003", midr, proof, &request));
+	assert(!armv8_debugtui_vfp_control_write_request("fpscr", mask, zero, midr, NULL, &request));
+	for (unsigned int i = 0; i < sizeof(proof) / sizeof(proof[0]); i++) {
+		const char *saved = proof[i];
+		proof[i] = "0x1";
+		assert(!armv8_debugtui_vfp_control_write_request("fpscr", mask, zero, midr, proof, &request));
+		proof[i] = saved;
+	}
+	const uint32_t fields[] = {0x04000000, 0x02000000, 0x01000000, 0x00c00000};
+	unsigned int operations = 0, send_at = 0;
+	for (unsigned int simd = 0; simd <= 1; simd++) {
+		proof[4] = simd ? "0x10110222" : "0x10110021";
+		proof[5] = simd ? "0x12111111" : "0x11000011";
+		uint32_t implemented = simd ? 0xffc0009f : 0xf7c0009f;
+		for (unsigned int i = 0; i < 4; i++) {
+			for (unsigned int j = 0; j < (i == 3 ? 4u : 2u); j++) {
+				uint32_t bits = j * (i == 3 ? 0x00400000u : fields[i]);
+				char field[11], raw[11];
+				snprintf(field, sizeof(field), "0x%08" PRIx32, fields[i]);
+				snprintf(raw, sizeof(raw), "0x%08" PRIx32, bits);
+				assert(armv8_debugtui_vfp_control_write_request("fpscr", field, raw, midr, proof, &request));
+				struct fixture f = fresh_control(simd, identity);
+				f.fpscr = implemented & ~bits;
+				f.dscr_after_change = 3u << 29; /* transport flags can change */
+				struct fixture before = f;
+				assert(write_fpscr(&f, &request, &result, &sent, &uncertain) == 0 && sent && !uncertain);
+				assert(f.writes == 1 && f.fpscr_reads == 2 && f.fpscr == ((implemented & ~fields[i]) | bits));
+				assert(result.before.words[0] == before.fpscr && result.observed.words[0] == f.fpscr);
+				assert(result.expected == f.fpscr && result.before.midr == f.midr && result.observed.midr == f.midr);
+				assert(result.before.dscr == f.dscr && result.observed.dscr == (f.dscr ^ f.dscr_after_change));
+				assert(result.before.mvfr0 == f.mvfr0 && result.before.mvfr1 == f.mvfr1 && result.before.neon == simd);
+				assert(result.before.fpexc == f.fpexc && result.before.hcptr == f.hcptr);
+				assert(result.before.dspsr == f.dspsr && result.before.dlr == f.dlr);
+				assert(!memcmp(f.gpr, before.gpr, sizeof(f.gpr)) && !memcmp(f.d, before.d, sizeof(f.d)));
+				operations = f.operations;
+				send_at = f.vmsr_at;
+			}
+		}
+		assert(armv8_debugtui_vfp_control_write_request("fpscr", mask, mask, midr, proof, &request));
+		for (unsigned int bit = 0; bit < 32; bit++) {
+			uint32_t flip = UINT32_C(1) << bit;
+			struct fixture f = fresh_control(simd, identity);
+			if (!(flip & implemented)) {
+				f.fpscr |= flip;
+				no_receipt(&f, &request, DEBUGTUI_VFP_UNSUPPORTED, false);
+				f = fresh_control(simd, identity); f.flip_fpscr = flip;
+				no_receipt(&f, &request, -1, true);
+			} else {
+				f.flip_fpscr = flip;
+				assert(write_fpscr(&f, &request, &result, &sent, &uncertain) == DEBUGTUI_VFP_WRITE_MISMATCH);
+				assert(sent && !uncertain && f.writes == 1 && (result.expected ^ result.observed.words[0]) == flip);
+			}
+		}
+	}
+	assert(operations && send_at);
+	for (unsigned int at = 1; at <= operations; at++) {
+		struct fixture f = fresh_control(true, identity); f.fail_at = at;
+		no_receipt(&f, &request, -7, at >= send_at);
+		assert(f.operations == at && f.writes == (unsigned int)(at > send_at));
+	}
+	struct fixture f = fresh_control(true, identity); f.fail_at = send_at; f.fail_after_commit = true;
+	no_receipt(&f, &request, -7, true);
+	assert(f.writes == 1 && f.operations == send_at);
+	for (unsigned int at = 1; at <= 7; at++) {
+		f = fresh_control(true, identity); f.change_midr_at = at;
+		no_receipt(&f, &request, at == 1 ? DEBUGTUI_VFP_IDENTITY_CHANGED : -1, at > 4);
+		assert(f.midr_reads == at);
+	}
+	f = fresh_control(true, identity); f.midr = f.midr == 0x410fd161 ? 0x411fd134 : 0x410fd161;
+	no_receipt(&f, &request, DEBUGTUI_VFP_IDENTITY_CHANGED, false);
+	for (unsigned int el = 0; el < 2; el++) {
+		f = fresh_control(true, identity); f.dscr = 0x01050013 | el << 8;
+		no_receipt(&f, &request, DEBUGTUI_VFP_RESTRICTED, false);
+		assert(f.operations == 2);
+	}
+	f = fresh_control(true, identity); f.dscr |= 1u << 15;
+	no_receipt(&f, &request, DEBUGTUI_VFP_UNSUPPORTED, false);
+	f = fresh_control(true, identity); f.dscr |= 1u << 6;
+	no_receipt(&f, &request, -1, false);
+	f = fresh_control(true, identity); f.hcptr = 1u << 10;
+	no_receipt(&f, &request, DEBUGTUI_VFP_RESTRICTED, false);
+	f = fresh_control(true, identity); f.mvfr1 |= 2u << 12;
+	no_receipt(&f, &request, DEBUGTUI_VFP_UNSUPPORTED, false);
+	f = fresh_control(true, identity); f.fpexc = 0x700;
+	no_receipt(&f, &request, DEBUGTUI_VFP_DISABLED, false);
+	f = fresh_control(true, identity); f.fpexc ^= 1;
+	no_receipt(&f, &request, DEBUGTUI_VFP_UNSUPPORTED, false);
+	assert(!f.fpscr_reads);
+	/* Same MIDR, permissions and capacity, but the stopped PC changed before dispatch. */
+	f = fresh_control(true, identity); f.dlr ^= 4;
+	no_receipt(&f, &request, DEBUGTUI_VFP_CONTEXT_CHANGED, false);
+	assert(f.fpscr_reads == 1 && f.midr_reads == 2);
+	assert(!strcmp(armv8_debugtui_vfp_write_reason(DEBUGTUI_VFP_CONTEXT_CHANGED), "context-changed"));
+	f = fresh_control(true, identity); f.dspsr ^= 1u << 26;
+	no_receipt(&f, &request, DEBUGTUI_VFP_CONTEXT_CHANGED, false);
+	f = fresh_control(true, identity); f.corrupt_payload = true;
+	no_receipt(&f, &request, -1, false);
+	f = fresh_control(true, identity); f.corrupt_restore = 1;
+	no_receipt(&f, &request, -1, true);
+	f = fresh_control(true, identity); f.dlr_change = 4;
+	no_receipt(&f, &request, -1, true);
+	for (unsigned int change = 1; change <= 5; change++) {
+		f = fresh_control(true, identity); f.changed = change;
+		no_receipt(&f, &request, -1, true);
+	}
+	for (unsigned int bit = 0; bit < 32; bit++) {
+		if (!((UINT32_C(1) << bit) & UINT32_C(0x0005bf00)))
+			continue;
+		f = fresh_control(true, identity); f.debug_change = 1u << bit;
+		no_receipt(&f, &request, -1, false);
+		f = fresh_control(true, identity); f.dscr_after_change = 1u << bit;
+		no_receipt(&f, &request, -1, true);
+	}
+	assert(!armv8_debugtui_vfp_control_write_request("fpscr", mask, zero, "0x410fd162", proof, &request));
+	f = fresh_control(true, identity); f.midr = 0x410fd162;
+	no_receipt(&f, &request, DEBUGTUI_VFP_IDENTITY_CHANGED, false);
+	/* SP/SIMD capacity alone does not grant the AHP bit without the FPHP feature. */
+	proof[5] = "0x10111111";
+	assert(armv8_debugtui_vfp_control_write_request("fpscr", mask, mask, midr, proof, &request));
+	f = fresh_control(true, identity); f.mvfr1 = 0x10111111;
+	no_receipt(&f, &request, DEBUGTUI_VFP_NOT_IMPLEMENTED, false);
+	printf("PASS: FPSCR control-1 %s, 20 field writes, SP-only/SIMD bit masks, %u fault points, stable proofs and refusals\n",
+		midr, operations);
 }
 
 int main(void)
 {
+	check_fpscr("0x411fd134");
+#ifndef REPLAY_D13
+	check_fpscr("0x410fd161");
+#endif
 	struct armv8_debugtui_vfp_write_request request;
 	const char *invalid[] = {"s32", "s01", "S0", "s-1", "d32", "q16", "d01", "fpscr", "fpexc", "mvfr0", ""};
 	for (unsigned int i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++)

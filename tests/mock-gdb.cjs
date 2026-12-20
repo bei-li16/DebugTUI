@@ -18,6 +18,7 @@ let registerWritten = false;
 let writerProbed = false;
 let registerReadCount = 0;
 let registerPermissionQueries = 0;
+let frameQueriesSincePermission = 0;
 let memoryWritten = false;
 let memoryWriterProbed = false;
 const variables = process.env.DEBUGTUI_TEST_WATCH_RESOLVE ? require('./mock-watch-gdb.cjs') : process.env.DEBUGTUI_TEST_BITFIELD_VARIABLE ? require('./mock-bitfield-variable-gdb.cjs') : process.env.DEBUGTUI_TEST_WIDE_VARIABLE ? require('./mock-wide-variable-gdb.cjs') : process.env.DEBUGTUI_TEST_FLOAT_VARIABLE ? require('./mock-float-variable-gdb.cjs') : process.env.DEBUGTUI_TEST_VARIABLES ? require('./mock-variable-gdb.cjs') : null;
@@ -83,6 +84,7 @@ readline.createInterface({ input: process.stdin }).on('line', input => {
   if (cmd.startsWith('-gdb-set ') || cmd.startsWith('-file-exec-and-symbols ')) return done();
   if (cmd === '-gdb-show may-write-registers') {
     registerPermissionQueries++;
+    frameQueriesSincePermission = 0;
     const disabled = process.env.DEBUGTUI_TEST_REGISTER_READONLY || (writerProbed && process.env.DEBUGTUI_TEST_WRITE_PERMISSION_CHANGE) || (process.env.DEBUGTUI_TEST_REGISTER_PERMISSION_AFTER && registerPermissionQueries > Number(process.env.DEBUGTUI_TEST_REGISTER_PERMISSION_AFTER));
     return done(`value="${disabled ? 'off' : 'on'}"`);
   }
@@ -125,6 +127,8 @@ readline.createInterface({ input: process.stdin }).on('line', input => {
     return done(state === 'ready' ? 'threads=[]' : `threads=[{id="${thread}",state="${state}"}],current-thread-id="${thread}"`);
   }
   if (cmd === '-stack-info-frame') {
+    const phase = `${registerPermissionQueries}:${++frameQueriesSincePermission}`;
+    if (process.env.DEBUGTUI_TEST_THREAD_NOTICE_AT_FRAME === phase) send('=thread-selected,id="2"');
     if (process.env.DEBUGTUI_TEST_CONTEXT_FILE) {
       const context = JSON.parse(fs.readFileSync(process.env.DEBUGTUI_TEST_CONTEXT_FILE, 'utf8'));
       if (Number.isInteger(context.frame)) frameLevel = context.frame;

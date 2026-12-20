@@ -12,7 +12,8 @@ const metadata=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8')
 const cpus=['cortex-m3','cortex-m4','cortex-m7','cortex-r52','cortex-r52+'];
 const required=['tools/debug-generic.toml','tools/devices/stm32f429.toml','docs/chip-description-host.md','profiles/registers/stm32f429.toml','docs/stm32f429-registers.md','profiles/install.cjs','profiles/devices.toml','profiles/registers/armv7m-common.toml',
   'profiles/registers/generate-stm32f429-d-writes.cjs',
-  ...cpus.map(cpu=>`profiles/registers/${cpu}.toml`),'profiles/registers-readonly-multicore.toml.example',
+  ...cpus.map(cpu=>`profiles/registers/${cpu}.toml`),'profiles/registers/cortex-r52-fpscr.toml','profiles/registers/cortex-r52+-fpscr.toml',
+  'profiles/registers-readonly-multicore.toml.example',
   'profiles/registers-readonly-r52.toml.example','docs/registers-readonly-guide.md','tests/cases/registers-readonly-release.md','tests/README.md'];
 const historical=Boolean(options['previous-package']);
 assert(historical===Boolean(options['previous-sha256']) && historical===Boolean(options['previous-version']),'Previous package, SHA256 and version must be provided together');
@@ -124,6 +125,22 @@ function f429(exe,directory,templates) {
   assert.equal(hash(file),hash(path.join(root,'reference/stm32f429-system-registers.toml')));
   return {definitions:617,writers:16,opt_in_writers:writers.length,sha256:hash(file),source:shipped.source};
 }
+function fpscr(exe,directory,templates) {
+  return ['cortex-r52','cortex-r52+'].map(cpu=>{
+    const file=path.join(templates,`${cpu}-fpscr.toml`);
+    const [builtin]=query(exe,directory,`cpu='${cpu}'`);
+    const [explicit]=query(exe,directory,tomlPath(file));
+    const base=builtin.catalogue.registers, opted=explicit.catalogue.registers;
+    const fpscr=opts=>opts.find(r=>r.id==='fpscr');
+    assert.deepEqual(opted.map(r=>r.id).sort(),base.map(r=>r.id).sort());
+    assert(!fpscr(base).writer,'The built-in FPSCR must stay read-only');
+    assert.deepEqual(fpscr(opted).fields.map(f=>f.name),['AHP','DN','FZ','RMode']);
+    assert.deepEqual(fpscr(opted).writer,{kind:'vfp',name:'fpscr'});
+    assert.deepEqual(opted.map(r=>r.writer?r.id:null).filter(Boolean).sort(),
+      base.map(r=>r.writer?r.id:null).filter(Boolean).concat('fpscr').sort());
+    return {cpu,fields:fpscr(opted).fields.map(f=>f.name),default_writer:false,explicit_writer:true,sha256:hash(file)};
+  });
+}
 function extract(file,destination) {
   // A POSIX tar (e.g. Git for Windows GNU tar) earlier on PATH treats
   // `G:/...` drive paths as remote host specifications and fails. Always use
@@ -202,7 +219,8 @@ function assertPreserved() { assert.deepEqual(snapshot(config),preserved,'Instal
       const result=powershell(path.join(root,'scripts/test-support/extract-register-zip.ps1'),['-Archive',assets.zip,'-Destination',directory]);assert.equal(result.status,0,result.stderr);
       for(const file of required) assert.equal(hash(path.join(directory,file)),hash(path.join(root,file)));
       const exe=path.join(directory,'debugtui.exe');assert.equal(hash(exe),hash(binary));clean(exe,user);
-      return {catalogues:parity(exe,user,path.join(directory,'profiles/registers'),true),f429:f429(exe,user,path.join(directory,'profiles/registers'))};
+      const templates=path.join(directory,'profiles/registers');
+      return {catalogues:parity(exe,user,templates,true),f429:f429(exe,user,templates),fpscr:fpscr(exe,user,templates)};
     });
     await suite.test('REG-PKG-INIT-PRESERVE','Repeated init preserves arbitrary valid/invalid and nested customer content',async()=>{
       const user=path.join(out,'init 客户');initialize(binary,user);const before=seed(user);initialize(binary,user);initialize(binary,user);assert.deepEqual(snapshot(user),before);return {customer_files:before};
@@ -235,7 +253,8 @@ function assertPreserved() { assert.deepEqual(snapshot(config),preserved,'Instal
       }
       const exe=path.join(installed,'bin/debugtui.exe');const builtins=query(exe,config,"cpu='cortex-r52'",true);assert(builtins.every(list=>list.source==='builtin:cortex-r52'));
       const users=query(exe,config,"cpu='cortex-m4'",true);assert(users.every(list=>list.source.startsWith('user:')&&list.catalogue.cpu==='customer-model'));
-      assertPreserved();return {builtins:builtins.map(list=>list.source),users:users.map(list=>list.source),f429:f429(exe,config,path.join(installed,'profiles/registers'))};
+      const templates=path.join(installed,'profiles/registers');
+      assertPreserved();return {builtins:builtins.map(list=>list.source),users:users.map(list=>list.source),f429:f429(exe,config,templates),fpscr:fpscr(exe,config,templates)};
     });
     await suite.test('REG-PKG-REPEAT','Same-version package reinstall invokes idempotent init',async()=>{npmSuccess(['install',...lifecycle,assets.tgz]);assertPreserved();assert.equal(hash(path.join(installed,'bin/debugtui.exe')),hash(binary));});
     await suite.test('REG-PKG-UNINSTALL','Private-prefix uninstall preserves external user data',async()=>{npmSuccess(['uninstall',...lifecycle,metadata.name]);assert(!fs.existsSync(path.join(prefix,'debugtui.cmd')));assertPreserved();});

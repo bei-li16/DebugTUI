@@ -4,8 +4,8 @@
 
 Only the eight complete transaction headers added by the patch are needed.
 The test fixture supplies four opcode packers from the AArch32 encodings.
-D16 VFP writes are refusal-only. The old write-2 transaction accepting D16
-was a legacy limitation, not authorization for the host.
+D16 storage-pair writes remain refusal-only. Test the separate FPSCR field
+writer on both audited identities.
 No OpenOCD binary, downloaded sources, hardware or ARM execution is involved.
 """
 import argparse
@@ -30,7 +30,7 @@ MODELS = {
     'mrrc': 'e478851e9e0e60a8bed90469899db8e89e0cd0a70c5c4e6f5a7b4cd1184f8bed',
     'banked': 'f201dd5fd50745bb4728f6b2f55a305846c2e64fba046a5487d19b866642fe2c',
     'vfp': '0c2863e04d862c5b34c42706ddeaf57792307b2a53ab7c954cbed50b79cb98ba',
-    'vfp-write': '3ce02bcccb2507bf047e709de24316ee82349a53893c5e9f51da587c60287695',
+    'vfp-write': '940d0806f34fb4e094b08749da2125c4b29f5d60a760fe4e1ec9af1fa4959689',
     'timer': '5605a7b1f1bee15f14e50a14ff94648739bc8556c503101e2e88d075ed8581ae',
     'pmu': '25b36f1a93d733e6d21fdb3586e4f9a536e7160cee6f2b3a5b5e475e063c0411',
     'gic': 'c4b9a32408d3cd8e681c94d0381eeb3c1b223188b37d2db896c76e41079e0b5a',
@@ -142,7 +142,7 @@ def main():
             for variant in ('D13', 'D16'):
                 staged = replay_fixture(model, variant, source.decode('utf-8'))
                 run(cc, work, model, variant, staged.encode('utf-8'))
-    print('PASS: 8 D13 baselines, 8 R52+ replays (7 suites + VFP write refusals only) '
+    print('PASS: 8 D13 baselines, 8 R52+ replays (7 read/selector suites + FPSCR controls and pair-write refusals) '
           'and 1 shared MRRC/MRC/MCR suite (no MIDR).')
     print('Test-only opcode packers. board_tests_executed=false')
 
