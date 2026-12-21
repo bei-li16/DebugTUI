@@ -612,6 +612,8 @@ impl Drop for ServerProcess {
     }
 }
 
+type ResolvedRegisterCatalogue = (Arc<crate::registers::Catalogue>, String);
+
 struct Engine {
     project: Project,
     events: SyncSender<Event>,
@@ -639,7 +641,8 @@ struct Engine {
     reg_names: Vec<String>,
     connected_gdb_endpoint: Option<String>,
     register_value_access: Option<crate::registers::provenance::Access>,
-    register_catalogue: Result<Option<(crate::registers::Catalogue, String)>, String>,
+    // Requests can retain the resolved definitions while mutating session state.
+    register_catalogue: Result<Option<ResolvedRegisterCatalogue>, String>,
     register_session: u64,
     register_access_fault: Option<String>,
     // An identity conflict outlives the invalidated snapshot. A complete
@@ -785,8 +788,16 @@ impl Engine {
             json!({"downloaded":true,"task":kind,"completed":true,"state":self.snapshot.state})
         })
     }
+    fn load_register_catalogue(
+        project: &Project,
+    ) -> Result<Option<ResolvedRegisterCatalogue>, String> {
+        Ok(project
+            .registers
+            .load()?
+            .map(|(catalogue, source)| (Arc::new(catalogue), source)))
+    }
     fn new(project: Project, events: SyncSender<Event>, cancellation: Arc<AtomicBool>) -> Self {
-        let register_catalogue = project.registers.load();
+        let register_catalogue = Self::load_register_catalogue(&project);
         let watch_names = project.watch.clone();
         let saved_breakpoints = project.breakpoints.clone();
         Self {
@@ -1330,7 +1341,7 @@ impl Engine {
         self.register_access_fault = None;
         self.r52_reprobe_required = false;
         self.r52_identity = None;
-        self.register_catalogue = self.project.registers.load();
+        self.register_catalogue = Self::load_register_catalogue(&self.project);
         self.snapshot = Snapshot::default();
         self.guest_return = None;
         self.snapshot.register_session = self.register_session;

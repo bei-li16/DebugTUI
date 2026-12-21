@@ -8,7 +8,7 @@ impl Engine {
         let configured = self.register_catalogue.as_ref().map_err(Clone::clone)?;
         let (catalogue, source) = configured
             .as_ref()
-            .map(|(c, s)| (Some(c.clone()), s.clone()))
+            .map(|(catalogue, source)| (Some(catalogue.as_ref().clone()), source.clone()))
             .unwrap_or((None, "gdb".into()));
         let mut registers = self.project.registers.clone();
         if registers.topology.chip.is_empty() {

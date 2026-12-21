@@ -1598,15 +1598,13 @@ reader = { kind = "description_only", location = { kind = "core_private", addres
         let mut engine = engine();
         let (endpoint, worker) = server("__DEBUGTUI_RPC__0:0x01020304\x1a");
         engine.project.registers.tcl_endpoint = endpoint;
-        engine
+        let (catalogue, _) = engine
             .register_catalogue
             .as_mut()
             .unwrap()
             .as_mut()
-            .unwrap()
-            .0
-            .registers[0]
-            .reader = Reader::Backend {
+            .unwrap();
+        Arc::make_mut(catalogue).registers[0].reader = Reader::Backend {
             name: "custom".into(),
         };
         let result = engine.read_registers(&json!({"ids":["r0"]})).unwrap();

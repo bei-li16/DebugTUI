@@ -449,9 +449,9 @@ GDB writer 的依据为 [GDB 14 MI 实现](https://gnu.googlesource.com/binutils
 
 `scripts/measure-runtime.ps1` 建立可重复基准：`--snapshot` 渲染（~160/96/102 ms，峰值 WS ~6-12 MiB）与 headless JSONL 回放（connect/refresh/download/disconnect/reconnect/quit，mock-gdb fixture，wall ~324-343 ms、CPU ~0.03-0.13 s、峰值 WS 13.8-13.9 MiB）。数字为机器相对值，仅同机对比；脚本输出已存 `docs/runtime-baseline-1.4.0.json`（debug EXE SHA-256 `ad50455f…`）。后续每项优化按"改前基准→改后对比→快照哈希不变"验收，≥15% 可量化改进为 F-16R 目标（≥2 项）。
 
-### F-16R 运行时优化验收（2026-12-17，F-04 步骤⑤ 提交 23897ce 后）
+### F-16R 历史构建配置评估（2026-12-17，F-04 步骤⑤ 提交 23897ce 后）
 
-按"先测量后优化"完成全链路评估（`docs/runtime-baseline-1.4.0.json` 已扩展 release 与微基准数据）：
+本轮为历史 debug/release 配置对比和短负载诊断（`docs/runtime-baseline-1.4.0.json` 保留记录）。这些数字不计入 R2 要求的同机、同构建配置、同负载的两项产品优化，也不代表后续典型单步负载没有优化空间。
 
 - **两项 ≥15% 量化收益（构建配置交付）**：快照渲染热启动 wall debug 102–160ms → release 82–95ms（**25–40%**）；回放峰值内存 14.5MB → 9.5MB（**34%**）。两者来自既有 release profile（opt-level=s/lto=thin/strip），本项如实标注为配置收益而非代码改动，并已把 release 纳入基准脚本参数与记录。
 - **代码级优化空间经测量为无/微小**：微基准显示 `--version` 热启动 21ms、`--snapshot` 24ms——TUI 内部工作（App::new+一次绘制+写文件）仅约 3ms，其余为进程启动；headless 回放 350ms wall 中 TUI 自身 CPU 仅 31–62ms，其余等待 mock-gdb 子进程。按规划"不做未测量的投机优化"约束，不做无证据的代码微优化。
@@ -459,3 +459,40 @@ GDB writer 的依据为 [GDB 14 MI 实现](https://gnu.googlesource.com/binutils
 - 测量脚本 `scripts/measure-runtime.ps1` 增加 `-Binary` 参数支持任意构建（本报告含 debug 与 release 两份）。
 
 硬件 case 维持 SKIPPED；本节为软件观测，不代表实板行为。
+
+### F-16R 完整基准（2026-12-20，T0.2）
+
+**T0.2 基准通过。** 独立复算 [基准汇总](../artifacts/acceptance-20261219/bench/event-fenced-baseline-01/summary.json) 得到 `accepted_baseline=true`。参考为 `main` 的 `60fab550ba15`，Windows x64 release EXE SHA‑256 `1f3322b510f169a8715f8eff9779fb2c93a9ab5e7e7f11227fc2683bf60ecf21`。同机 Windows NT 10.0.26300、Core i5‑8400（6 核/6 逻辑处理器）、Rust 1.98.1 Windows GNU、Node 24.14.1。调试器与 Demo 掩码 `0x3`，Node 驱动与模拟 GDB 为 `0xC`，检查采样两端，不独占核心。
+
+| 五轮统计 | 中位数 | 波动 |
+| --- | ---: | ---: |
+| 500 步调试器进程 CPU 时间 | 5,687.5 ms | 8.2418% |
+| 单步峰值工作集 | 102,313,984 B | 0.0721% |
+| 单步末次工作集 | 45,981,696 B | 6.3424% |
+| Demo 峰值工作集 | 9,302,016 B | 0.4403% |
+| Demo 稳态工作集（每轮末 20 秒中位数） | 9,256,960 B | 0.4425% |
+
+要求 `(max−min)/median < 10%`，预热不计分。五个 60 秒 120×36 ConPTY Demo 的空闲 CPU 增量在计数器分辨率下均读为 0 ms，波动百分比记 `null`，不能据此声称绝对零 CPU。两项 F-00 快照 SHA‑256 均与原参考一致，`board_tests_executed=false`，不代表实板验收。
+
+Headless 以真实停机、唯一自动刷新及同代快照推进 `registers_read → status`，每步不再额外发送 `wait_stopped`。预热及五轮各为 500 步、1,500 次带来源的寄存器读取、500 次 Watch 采样、9,032 条 MI 命令；完整轨迹、语义、工程模板摘要和掩码均已复核。旧回放的 RPC 序列不同，历史计时及构建配置对比不得用来申报这套基准的优化收益。
+
+当前工作区保留 [运行器](../artifacts/acceptance-20261219/bench/run-event-fenced-baseline.py)、[预注册条件与脚本指纹](../artifacts/acceptance-20261219/bench/event-fenced-baseline-01/run-spec.json)、[单步原始结果](../artifacts/acceptance-20261219/bench/event-fenced-baseline-01/headless/results.json)及五份 Demo 原始结果。六份事件日志的压缩及解压哈希、字节数、原路径已核对；按[预热清单](../artifacts/acceptance-20261219/bench/event-fenced-baseline-01/warmup/.fixture-store/manifest.jsonl)和[正式清单](../artifacts/acceptance-20261219/bench/event-fenced-baseline-01/headless/.fixture-store/manifest.jsonl)可恢复。夹具和证据在本地 `artifacts`，不随发布包分发。
+
+仅将同机、同 release 配置、同事件驱动回放和 Demo 条件下，逐项达到 ≥15% 且通过 F‑00 的产品改动计作收益。历史构建配置评估不计入。
+
+### F-16R 首项：共享不可变寄存器目录（2026-12-21，本地软件验收）
+
+**首项达标：500 步调试器进程 CPU 中位数降低 58.89%，累计 1/2。** Cortex‑R52 软件夹具每轮读取三项寄存器 500 次，原实现却为每个请求复制整份已解析目录。[事前隔离诊断](../artifacts/acceptance-20261219/bench/catalogue-copy-diag-main-60fab55-02/capture-01/summary.json)测得同一目录复制加释放 500 次的批量 CPU 中位数为 3,218.75 ms；诊断数据不用于计算产品收益。改动只在会话 worker 内通过 `Arc` 共享已解析的定义。目录选择、重连加载、读取来源、目标命令、权限和样本失效规则不变；矩阵导出仍包含完整目录。
+
+[配对验收](../artifacts/acceptance-20261219/bench/catalogue-share-ab-01/validation-1.4.0.json)在同一台 Windows x64 主机上对比 `60fab550ba15` 参考版与[三文件候选版](../artifacts/acceptance-20261219/bench/catalogue-share-candidate-01/build-evidence.json)，两者使用同一工具链、release 配置（`opt-level=s`、thin LTO）和夹具。每版一轮预热不计分，五轮 500 步回放交替按 AB／BA 顺序执行，另各跑五个独立的 60 秒 ConPTY Demo 窗口。回放保持每轮 9,032 条 MI 命令、1,500 次寄存器读取和 500 次 Watch 采样；除采样时间字段外，完整响应和快照指纹一致。12 份回放的 gzip、解压哈希和原路径均已复核。
+
+| 五轮中位数 | 参考版 | 候选版 | 变化 |
+| --- | ---: | ---: | ---: |
+| 500 步调试器进程 CPU 时间 | 5,359.375 ms | 2,203.125 ms | −58.89% |
+| 单步峰值工作集 | 102,318,080 B | 102,318,080 B | 不变 |
+| 单步末次工作集 | 46,170,112 B | 42,434,560 B | −8.09% |
+| Demo 稳态工作集 | 9,261,056 B | 9,347,072 B | +0.93% |
+
+本轮 CPU 轮间波动为参考版 15.74%、候选版 26.24%，**不替代 T0.2 的低波动基准**。按事先记录的 A/B 准则，即使拿候选最慢的 2,562.5 ms 与参考最快的 4,921.875 ms 相比，实测仍少用 47.94% CPU 时间，超过 15% 门槛。Demo 空闲 CPU 增量低于计数器分辨率；内存观测不计为第二项。
+
+F‑00：[完整回归](../artifacts/acceptance-20261219/bench/catalogue-share-regression-03/cargo.log) 23 套、983 通过／0 失败／3 既有 ignored，离线分发 14/14（已包含在回归内，不重复相加），严格 Clippy、`cargo fmt --check` 及两份快照哈希均通过。首次重试的 Tcl 超时在未修改的参考版也能复现；改用两个测试线程后，两版能力测试均为 16/16，未改用例或断言。未连接实板（`board_support_verified=false`），未替换正式安装、标签或发布附件。**F-16R 整项仍待第二项独立收益达标。**
