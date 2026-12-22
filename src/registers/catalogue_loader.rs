@@ -6,40 +6,106 @@ pub const MAX_INHERITANCE_DEPTH: usize = 3;
 const MAX_GRAPH_NODES: usize = 16;
 const MAX_GRAPH_BYTES: usize = 16 * 1024 * 1024;
 
+#[derive(Clone, Copy)]
+enum Input<'a> {
+    Toml(&'a str),
+    Embedded {
+        name: &'static str,
+        payload: &'a [u8],
+        source_bytes: usize,
+    },
+}
+
+impl Input<'_> {
+    fn source_len(self) -> usize {
+        match self {
+            Self::Toml(text) => text.len(),
+            Self::Embedded { source_bytes, .. } => source_bytes,
+        }
+    }
+
+    fn decode(self, label: &str) -> Result<Catalogue, String> {
+        match self {
+            Self::Toml(text) => toml::from_str(text.trim_start_matches('\u{feff}'))
+                .map_err(|error| format!("{label}: {error}")),
+            Self::Embedded { payload, .. } => match payload.split_first() {
+                Some((b'J', json)) => {
+                    serde_json::from_slice(json).map_err(|error| format!("{label}: {error}"))
+                }
+                Some((b'T', bytes)) => {
+                    let text =
+                        std::str::from_utf8(bytes).map_err(|error| format!("{label}: {error}"))?;
+                    Input::Toml(text).decode(label)
+                }
+                _ => Err(format!("{label}: unknown embedded declaration encoding")),
+            },
+        }
+    }
+}
+
+enum CacheKey {
+    Toml(String),
+    Embedded(&'static str),
+}
+
+impl CacheKey {
+    fn matches(&self, input: Input<'_>) -> bool {
+        match (self, input) {
+            (Self::Toml(cached), Input::Toml(text)) => cached == text,
+            (Self::Embedded(cached), Input::Embedded { name, .. }) => *cached == name,
+            _ => false,
+        }
+    }
+}
+
+struct CachedDeclarations {
+    key: CacheKey,
+    source_bytes: usize,
+    catalogue: Catalogue,
+}
+
 /// Share only parsed declarations, before origins, inheritance or board/runtime
-/// facts are attached. Files and every parent are still read on each load.
-/// Exact content equality also catches same-size rewrites and restored mtimes.
-fn declarations(text: &str, label: &str) -> Result<Catalogue, String> {
+/// facts are attached. Files and their file-backed parents are read on each load.
+/// Exact contents still detect same-size rewrites and restored mtimes.
+fn declarations(input: Input<'_>, label: &str) -> Result<Catalogue, String> {
     use std::{
         collections::VecDeque,
         sync::{Mutex, OnceLock},
     };
     const MAX_ENTRIES: usize = 4;
-    const MAX_TEXT_BYTES: usize = 8 * 1024 * 1024;
-    static CACHE: OnceLock<Mutex<VecDeque<(String, Catalogue)>>> = OnceLock::new();
+    const MAX_SOURCE_BYTES: usize = 8 * 1024 * 1024;
+    static CACHE: OnceLock<Mutex<VecDeque<CachedDeclarations>>> = OnceLock::new();
     let mut cache = CACHE
         .get_or_init(Mutex::default)
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some(index) = cache.iter().position(|(source, _)| source == text) {
+    if let Some(index) = cache.iter().position(|entry| entry.key.matches(input)) {
         let entry = cache.remove(index).unwrap();
-        let result = entry.1.clone();
+        let result = entry.catalogue.clone();
         cache.push_back(entry);
         return Ok(result);
     }
-    // Serializing cold parses avoids duplicate large allocations when several
-    // core workers open the same catalogue at the same time. No recursive load
-    // happens inside this lock; graph resolution follows after it is released.
-    let parsed: Catalogue = toml::from_str(text.trim_start_matches('\u{feff}'))
-        .map_err(|error| format!("{label}: {error}"))?;
+    // Serialize cold decoding to bound allocations across concurrent workers.
+    // Inheritance and validation run after the cache lock is released.
+    let parsed = input.decode(label)?;
+    let source_bytes = input.source_len();
     while cache.len() >= MAX_ENTRIES
-        || cache.iter().map(|(source, _)| source.len()).sum::<usize>() + text.len() > MAX_TEXT_BYTES
+        || cache.iter().map(|entry| entry.source_bytes).sum::<usize>() + source_bytes
+            > MAX_SOURCE_BYTES
     {
         if cache.pop_front().is_none() {
             break;
         }
     }
-    cache.push_back((text.into(), parsed.clone()));
+    let key = match input {
+        Input::Toml(text) => CacheKey::Toml(text.into()),
+        Input::Embedded { name, .. } => CacheKey::Embedded(name),
+    };
+    cache.push_back(CachedDeclarations {
+        key,
+        source_bytes,
+        catalogue: parsed.clone(),
+    });
     Ok(parsed)
 }
 
@@ -54,22 +120,34 @@ pub(super) fn file(path: &Path) -> Result<Catalogue, String> {
     Loader::default().file(path)
 }
 pub(super) fn inline(text: &str) -> Result<Catalogue, String> {
-    Loader::default().resolve(text, "inline".into(), None)
+    Loader::default().resolve(Input::Toml(text), "inline".into(), None)
 }
-pub(super) fn builtin(cpu: &str, text: &str) -> Result<Catalogue, String> {
-    Loader::default().resolve(text, format!("builtin:{cpu}"), None)
+pub(super) fn builtin(cpu: &str) -> Result<Catalogue, String> {
+    let input = embedded(cpu).ok_or_else(|| format!("Missing built-in catalogue '{cpu}'"))?;
+    Loader::default().resolve(input, format!("builtin:{cpu}"), None)
 }
 
-fn embedded(name: &str) -> Option<&'static str> {
-    match name {
-        "cortex-r52" => Some(include_str!("../../profiles/registers/cortex-r52.toml")),
-        "cortex-r52+" => Some(include_str!("../../profiles/registers/cortex-r52+.toml")),
-        "cortex-m4" => Some(include_str!("../../profiles/registers/cortex-m4.toml")),
-        "cortex-m3" => Some(include_str!("../../profiles/registers/cortex-m3.toml")),
-        "cortex-m7" => Some(include_str!("../../profiles/registers/cortex-m7.toml")),
-        "armv7m-common" => Some(include_str!("../../profiles/registers/armv7m-common.toml")),
-        _ => None,
+fn embedded(name: &str) -> Option<Input<'static>> {
+    macro_rules! declarations {
+        ($name:literal) => {
+            Input::Embedded {
+                name: $name,
+                payload: include_bytes!(concat!(env!("OUT_DIR"), "/", $name, ".catalogue")),
+                // Resource budgets stay in terms of the declaring TOML input.
+                source_bytes: include_bytes!(concat!("../../profiles/registers/", $name, ".toml"))
+                    .len(),
+            }
+        };
     }
+    Some(match name {
+        "cortex-r52" => declarations!("cortex-r52"),
+        "cortex-r52+" => declarations!("cortex-r52+"),
+        "cortex-m4" => declarations!("cortex-m4"),
+        "cortex-m3" => declarations!("cortex-m3"),
+        "cortex-m7" => declarations!("cortex-m7"),
+        "armv7m-common" => declarations!("armv7m-common"),
+        _ => return None,
+    })
 }
 impl Loader {
     fn file(&mut self, path: &Path) -> Result<Catalogue, String> {
@@ -94,7 +172,7 @@ impl Loader {
         }
         let text =
             String::from_utf8(bytes).map_err(|error| format!("{label}: not UTF-8: {error}"))?;
-        self.resolve(&text, label, path.parent())
+        self.resolve(Input::Toml(&text), label, path.parent())
     }
     fn parent(&mut self, name: &str, base: Option<&Path>) -> Result<Catalogue, String> {
         // Names search the declaring file's directory first, then embedded definitions.
@@ -120,12 +198,12 @@ impl Loader {
                 "Relative parent '{name}' requires a declaring catalogue file"
             ));
         }
-        let text = embedded(name).ok_or_else(|| format!("Missing parent catalogue '{name}'"))?;
-        self.resolve(text, format!("builtin:{name}"), None)
+        let input = embedded(name).ok_or_else(|| format!("Missing parent catalogue '{name}'"))?;
+        self.resolve(input, format!("builtin:{name}"), None)
     }
     fn resolve(
         &mut self,
-        text: &str,
+        input: Input<'_>,
         label: String,
         base: Option<&Path>,
     ) -> Result<Catalogue, String> {
@@ -138,15 +216,16 @@ impl Loader {
         if self.stack.len() >= MAX_INHERITANCE_DEPTH {
             return Err("Catalogue inheritance exceeds 3 layers".into());
         }
-        if text.len() as u64 > MAX_CATALOGUE_BYTES {
+        let source_bytes = input.source_len();
+        if source_bytes as u64 > MAX_CATALOGUE_BYTES {
             return Err("Register catalogue exceeds 4 MiB".into());
         }
         self.nodes += 1;
-        self.bytes += text.len();
+        self.bytes += source_bytes;
         if self.nodes > MAX_GRAPH_NODES || self.bytes > MAX_GRAPH_BYTES {
             return Err("Catalogue inheritance graph exceeds resource limits".into());
         }
-        let mut child = declarations(text, &label)?;
+        let mut child = declarations(input, &label)?;
         if let Some(meta) = &child.meta {
             meta.validate()?;
         }

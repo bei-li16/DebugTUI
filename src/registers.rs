@@ -796,15 +796,12 @@ impl Catalogue {
         static M4: OnceLock<Result<Catalogue, String>> = OnceLock::new();
         static M3: OnceLock<Result<Catalogue, String>> = OnceLock::new();
         static M7: OnceLock<Result<Catalogue, String>> = OnceLock::new();
-        let (cache, text) = match cpu {
-            "cortex-r52" => (&R52, include_str!("../profiles/registers/cortex-r52.toml")),
-            "cortex-r52+" => (
-                &R52_PLUS,
-                include_str!("../profiles/registers/cortex-r52+.toml"),
-            ),
-            "cortex-m4" => (&M4, include_str!("../profiles/registers/cortex-m4.toml")),
-            "cortex-m3" => (&M3, include_str!("../profiles/registers/cortex-m3.toml")),
-            "cortex-m7" => (&M7, include_str!("../profiles/registers/cortex-m7.toml")),
+        let cache = match cpu {
+            "cortex-r52" => &R52,
+            "cortex-r52+" => &R52_PLUS,
+            "cortex-m4" => &M4,
+            "cortex-m3" => &M3,
+            "cortex-m7" => &M7,
             _ => {
                 return Err(format!(
                     "Unknown CPU catalogue '{cpu}'; select an explicit register catalogue file"
@@ -812,7 +809,7 @@ impl Catalogue {
             }
         };
         cache
-            .get_or_init(|| catalogue_loader::builtin(cpu, text))
+            .get_or_init(|| catalogue_loader::builtin(cpu))
             .as_ref()
             .map_err(Clone::clone)
     }

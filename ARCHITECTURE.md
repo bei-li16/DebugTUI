@@ -10,6 +10,8 @@
 
 每个会话 worker 用 `Arc` 持有已解析的不可变目录。请求复用定义，避免深拷贝目录；连接和重连仍按当前工程重新加载，目录来源和 `registers_list`／`registers_matrix` 输出结构不变。样本、读取权限和 owner 证据仍按现有会话、核心、停止代次和栈帧规则校验。
 
+`build.rs` 在构建时仅将内置寄存器 TOML 声明预编码为紧凑 JSON；无法等值表示的声明嵌入原 TOML，不同时嵌入两种格式。运行时仍按原 TOML 字节数执行大小限制，沿用继承、覆盖、目录校验和来源赋值；内置名称与外部文本分别作为缓存键。用户目录仍在运行时读取 TOML，旧工程配置无需修改。
+
 `session/register_matrix.rs` 提供纯缓存 `registers_matrix`，由 `registers/matrix.rs` 汇总类别、全依赖位宽/条件、配置路线及完整观察索引。协调器在响应边界重新核对共享 owner epoch、过滤 Probe 并重算矩阵；运行、旧上下文或未接受的共享值不成为当前观察。配置计划和读取结果分开保留，12 个 AArch32 计划类别的硬件支持保持 unverified，STM 目录和未观察类别均显式列出；[能力矩阵](docs/register-capability-matrix.md) 导出没有目标 I/O。
 
 `launch/channels.rs` 编辑项目的 `memory_access` 草稿，不改写继承的工具 profile。配置加载记录实际来源。`ui/monitor.rs` 的 Watch／外设策略按芯片、核心和条目保存，绑定及迟到响应检查会话、停止代次和栈帧；Watch 地址仍由 GDB 在暂停时解析。

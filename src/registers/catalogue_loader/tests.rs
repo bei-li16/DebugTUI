@@ -1,6 +1,126 @@
 use super::*;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+#[path = "../../../build.rs"]
+mod build;
+
+#[test]
+fn embedded_declarations_match_source_toml() {
+    macro_rules! source {
+        ($name:literal) => {
+            (
+                $name,
+                include_str!(concat!("../../../profiles/registers/", $name, ".toml")),
+            )
+        };
+    }
+    for (name, text) in [
+        source!("cortex-r52"),
+        source!("cortex-r52+"),
+        source!("cortex-m3"),
+        source!("cortex-m4"),
+        source!("cortex-m7"),
+        source!("armv7m-common"),
+    ] {
+        let packed = embedded(name).unwrap();
+        assert_eq!(packed.source_len(), text.len());
+        let Input::Embedded { payload, .. } = packed else {
+            unreachable!();
+        };
+        assert_eq!(
+            payload.first(),
+            Some(&b'J'),
+            "{name}: expected compact data"
+        );
+        let expected = Input::Toml(text).decode(name).unwrap();
+        let actual = packed.decode(name).unwrap();
+        // Both are input-only and are deliberately omitted on serialization.
+        assert_eq!(actual.extends, expected.extends, "{name}");
+        assert_eq!(actual.registers.len(), expected.registers.len(), "{name}");
+        assert!(
+            actual
+                .registers
+                .iter()
+                .zip(&expected.registers)
+                .all(|(a, b)| { a.override_definition == b.override_definition }),
+            "{name}: register overrides differ"
+        );
+        assert!(
+            serde_json::to_value(&actual).unwrap() == serde_json::to_value(&expected).unwrap(),
+            "{name}: declarations differ"
+        );
+    }
+}
+
+#[test]
+fn compiled_declarations_do_not_change_external_format_or_source_limits() {
+    let input = embedded("cortex-m3").unwrap();
+    let Input::Embedded { payload, .. } = input else {
+        unreachable!();
+    };
+    declarations(input, "builtin:cortex-m3").unwrap();
+    let json = std::str::from_utf8(payload.strip_prefix(b"J").unwrap()).unwrap();
+    assert!(
+        Catalogue::parse(json).is_err(),
+        "external inputs must still be TOML"
+    );
+
+    let oversized = Input::Embedded {
+        name: "oversized fixture",
+        payload: b"J{}",
+        source_bytes: MAX_CATALOGUE_BYTES as usize + 1,
+    };
+    let error = Loader::default()
+        .resolve(oversized, "builtin:oversized fixture".into(), None)
+        .unwrap_err();
+    assert!(error.contains("exceeds 4 MiB"), "{error}");
+    let mut loader = Loader {
+        bytes: MAX_GRAPH_BYTES - input.source_len() + 1,
+        ..Loader::default()
+    };
+    let error = loader
+        .resolve(input, "builtin:cortex-m3".into(), None)
+        .unwrap_err();
+    assert!(error.contains("graph exceeds resource limits"), "{error}");
+}
+
+#[test]
+fn embedded_fallback_preserves_toml_only_declaration_forms() {
+    for (name, access, reset, expected) in [
+        ("fixture-wide", "\"ro\"", "0xffffffffffffffff", u64::MAX),
+        ("fixture-unit-table", "{ ro = {} }", "0", 0),
+        ("fixture-unit-array", "{ ro = [] }", "0", 0),
+    ] {
+        let text = format!(
+            "version=1\ncpu='fixture'\narchitecture='fixture'\n\
+             [[groups]]\nid='core'\nname='core'\n\
+             [[registers]]\nid='r0'\nname='R0'\ngroup='core'\nbits=64\n\
+             access={access}\nreset={reset}\nreader={{kind='gdb',name='r0'}}\n"
+        );
+        let written = build::encode_declarations(&text);
+        assert_eq!(written.strip_prefix(b"T"), Some(text.as_bytes()));
+        let label = format!("builtin:{name}");
+        let resolved = Loader::default()
+            .resolve(
+                Input::Embedded {
+                    name,
+                    payload: &written,
+                    source_bytes: text.len(),
+                },
+                label.clone(),
+                None,
+            )
+            .unwrap();
+        let register = resolved.register("r0").unwrap();
+        assert_eq!(register.access, Access::Ro);
+        assert_eq!(register.reset, Some(expected));
+        assert_eq!(
+            register.definition_origin.as_ref().unwrap().declared_in,
+            label
+        );
+    }
+}
+
 fn fixture() -> PathBuf {
     static SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let root = std::env::temp_dir().join(format!(

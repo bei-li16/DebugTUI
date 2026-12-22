@@ -20,6 +20,10 @@ toml = "0.9"
 unicode-width = "0.2"
 svd-parser = { version = "0.14.10", features = ["expand"] }
 
+[build-dependencies]
+serde_json = "1"
+toml = "0.9"
+
 [profile.release]
 opt-level = "s"
 lto = "thin"
