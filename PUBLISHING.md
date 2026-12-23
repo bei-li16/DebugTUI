@@ -2,9 +2,13 @@
 
 GitHub 仓库：<https://github.com/bei-li16/debugtui>。当前通过 GitHub Release 分发安装包，npm 从 Release URL 安装；源码 push 和 Release 附件发布是两个独立操作。
 
+## 1.4.1 软件升级
+
+1.4.1 包含 R52/R52+ 访问与写入边界、MMIO 和 MI 修复及两项 F‑16R 优化。该版本只做软件验收，原计划中的实板批次仍待板卡窗口。打包时使用与随包 OpenOCD 完全匹配的对应源码，并以已发布的 1.4.0 TGZ 做本地升级复验。范围见 [1.4.1 说明](docs/release-1.4.1.md)；只有完成独立的发布操作后，公网 Latest URL 才会升级。
+
 ## 1.4.0 发布与安装
 
-1.4.0 为 software-only 范围发布(R2 约束):R52+ 家族解锁(THA6206 扩展寄存器软件层面可用)、寄存器写入收尾与运行时评估。`board_support_verified=false` 如实标注;实板证据批次为 1.4.1。使用下文 Latest URL 安装或升级,验证范围见 [1.4.0 说明](docs/release-1.4.0.md)。
+1.4.0 为 software-only 范围发布(R2 约束):R52+ 家族解锁(THA6206 扩展寄存器软件层面可用)、寄存器写入收尾与运行时评估。`board_support_verified=false` 如实标注。固定版本与验证范围见 [1.4.0 说明](docs/release-1.4.0.md)。
 
 ## 1.3.4 发布与安装
 

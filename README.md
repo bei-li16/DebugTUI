@@ -4,7 +4,7 @@
 
 DebugTUI 是基于 GDB/MI 的终端调试工作台，可在 PowerShell、Windows Terminal 或 VS Code 终端中使用。支持源码断点、单步、Watch、寄存器与 SVD 外设查看、单核/多核调试，以及调用工程的 Build / Download 命令。
 
-当前正式版 **1.4.0**，支持 **Windows x64** 和 Bao＋每核 VM 的多 ELF 调试。本版为 R52+ 解锁、寄存器写入收尾与运行时评估,THA6206 的 Cortex-R52+ 扩展寄存器在软件层面可用;实板证据批次为 1.4.1。npm 和完整 ZIP 内置 ARM GDB、OpenOCD、STM32F429 与 THA5102/6104/6206/6412 芯片配置及 STM32F429 SVD。THA SVD 按本地文件打包，THA5102 的 SVD 默认留空。调试时无需 Node、Python 或 VS Code 常驻。工程保存一份 `debug.toml`，通过 Probe、Chip 和 Debug cores 选择目标。更新与安装方法见 [1.4.0 说明](docs/release-1.4.0.md)，多 ELF 用法见 [Bao＋VM 调试](docs/bao-multi-elf.md)。
+当前源码版本 **1.4.1**，支持 **Windows x64** 和 Bao＋每核 VM 的多 ELF 调试。此版本包含 R52/R52+ 寄存器访问、可选写入及运行时优化，只做软件验收；正式下载以 [GitHub Latest](https://github.com/bei-li16/DebugTUI/releases/latest) 为准。npm 和完整 ZIP 内置 ARM GDB、OpenOCD、STM32F429 与 THA5102/6104/6206/6412 芯片配置及 STM32F429 SVD。THA SVD 按本地文件打包，THA5102 的 SVD 默认留空。调试时无需 Node、Python 或 VS Code 常驻。工程保存一份 `debug.toml`，通过 Probe、Chip 和 Debug cores 选择目标。更新与验证范围见 [1.4.1 说明](docs/release-1.4.1.md)，多 ELF 用法见 [Bao＋VM 调试](docs/bao-multi-elf.md)。
 
 1.3.3 整合寄存器访问策略、F429 受控读取和 Watch 清理修复，需要成套升级 Host 与描述文件。SCB、NVIC、SysTick、快速连续搜索及访问保护的 STM32 FreeRTOS 实板结果见 [1.3.3 说明](docs/release-1.3.3.md)。
 
