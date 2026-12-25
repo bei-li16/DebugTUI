@@ -39,6 +39,7 @@ pub(crate) fn metadata(value: &toml::Value, path: &Path) -> Result<Option<Metada
 }
 
 fn read(path: &Path) -> Result<Option<Metadata>, String> {
+    crate::config::inputs::observe(path);
     let text =
         fs::read_to_string(path).map_err(|e| format!("Chip profile {}: {e}", path.display()))?;
     let value = toml::from_str(text.trim_start_matches('\u{feff}'))
@@ -52,6 +53,7 @@ impl Catalogue {
         directory: &Path,
         replace: bool,
     ) -> Result<(), String> {
+        crate::config::inputs::observe(directory);
         let entries = match fs::read_dir(directory) {
             Ok(entries) => entries,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),

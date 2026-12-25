@@ -16,7 +16,7 @@ class Conversion(unittest.TestCase):
         result = subprocess.run([sys.executable,str(root/"scripts/generate-register-catalogues.py"),"--check"],
                                 cwd=root,capture_output=True,text=True,check=False)
         self.assertEqual(result.returncode,0,result.stderr)
-        self.assertIn("6 catalogues match offline regeneration",result.stdout)
+        self.assertIn("6 catalogues and 2 FPSCR overlays match offline regeneration",result.stdout)
 
     def test_only_finite_integer_operations_are_accepted(self):
         self.assertEqual(self.header.number("SCB_CPUID_PARTNO_Msk"),0xfff0)

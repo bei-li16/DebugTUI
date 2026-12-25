@@ -10,7 +10,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot
 $Binary = (Resolve-Path -LiteralPath $Binary).Path
-$out = Join-Path $repo ('artifacts/source-remap-' + (Get-Date -Format yyyyMMdd-HHmmss) + '-' + [guid]::NewGuid().ToString('N').Substring(0,8))
+# Keep the rendered sample path and its [found] suffix visible in the 120-column preview.
+$out = Join-Path $repo ('artifacts/sr-' + [guid]::NewGuid().ToString('N').Substring(0,8))
 New-Item -ItemType Directory -Path $out | Out-Null
 # Windows locks running executables. Test a private copy so a build cannot race it.
 $inputBinary = $Binary
@@ -42,7 +43,7 @@ function Finish-Terminal {
 }
 function Select-RemapField([bool]$PrefixEnabled) {
     Wait-Screen '\u203a Project' | Out-Null
-    $fields = @('Memory channels','Register catalogue','CPU registers')
+    $fields = @('Symbol images','Memory channels','Register catalogue','CPU registers')
     if ($PrefixEnabled) { $fields += 'ELF path prefix' }
     $fields += 'Source remap'
     foreach ($field in $fields) {
@@ -83,15 +84,35 @@ animations='off'
     Wait-Screen '\[found\]' | Out-Null
     if ($ExpectedPrefix) { Wait-Screen ([regex]::Escape($ExpectedPrefix) + ' ->') | Out-Null }
     $terminal.Screen() | Set-Content -LiteralPath (Join-Path $directory 'scan.screen.txt') -Encoding utf8
-    # Parent/child navigation changes the preview without applying it.
-    $terminal.Send("${esc}[D")
-    Start-Sleep -Milliseconds 100
-    $terminal.Send("${esc}[C")
-    Start-Sleep -Milliseconds 100
-    # Rescan selects the best match again.
-    $terminal.Send('r')
-    Start-Sleep -Milliseconds 150
+    # Rescan clears the inventory. The pre-scan frame has the same summary, so
+    # leave the parent selected and wait for the best child to reappear.
+    if ($ExpectedPrefix) {
+        $parentPrefix = $ExpectedPrefix -replace '/[^/]+$',''
+        $parentPattern = '(?m)^' + [regex]::Escape($parentPrefix) + ' ->'
+        $bestPattern = '(?m)^' + [regex]::Escape($ExpectedPrefix) + ' ->'
+        $terminal.Send("${esc}[D")
+        Wait-Screen $parentPattern | Out-Null
+        $terminal.Send("${esc}[C")
+        Wait-Screen $bestPattern | Out-Null
+        Wait-Screen '\[found\]' | Out-Null
+        $terminal.Send("${esc}[D")
+        Wait-Screen $parentPattern | Out-Null
+        $terminal.Send('r')
+        Wait-Screen $bestPattern | Out-Null
+    } else {
+        # A user-supplied ELF may have no parent candidate.
+        $terminal.Send("${esc}[D")
+        $terminal.Send("${esc}[C")
+        $n = $terminal.Transcript().Length
+        $terminal.Send('r')
+        $deadline = [datetime]::UtcNow.AddSeconds(35)
+        while ($terminal.Transcript().Substring($n) -notmatch 'Scanning ELF source directories|source files; columns: found / covered') {
+            if ([datetime]::UtcNow -gt $deadline) { throw 'No rescan observed' }
+            Start-Sleep -Milliseconds 20
+        }
+    }
     Wait-Screen 'source files; columns: found / covered' | Out-Null
+    Wait-Screen '\[found\]' | Set-Content -LiteralPath (Join-Path $directory 'rescan.screen.txt') -Encoding utf8
     $terminal.Send("`r")
     Wait-Screen 'Selected .* -> Source root' | Out-Null
     $terminal.Screen() | Set-Content -LiteralPath (Join-Path $directory 'setup-enabled.screen.txt') -Encoding utf8

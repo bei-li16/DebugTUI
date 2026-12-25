@@ -19,10 +19,12 @@ function Invoke-Npm([string[]]$NpmArguments) {
     $previousPreference = $ErrorActionPreference
     try {
         $ErrorActionPreference = 'Continue'
-        $output = & npm.cmd @NpmArguments 2>&1
+        # npm can print update notices on stderr after a complete --json response.
+        $diagnostics = Join-Path $out 'npm.stderr.log'
+        $output = & npm.cmd @NpmArguments 2>> $diagnostics
         $exitCode = $LASTEXITCODE
     } finally { $ErrorActionPreference = $previousPreference }
-    if ($exitCode -ne 0) { throw "npm failed (exit $exitCode): $output" }
+    if ($exitCode -ne 0) { throw "npm failed (exit $exitCode): $output; see $diagnostics" }
     return $output
 }
 function Test-Case([string]$Id, [string]$Description, [scriptblock]$Body) {

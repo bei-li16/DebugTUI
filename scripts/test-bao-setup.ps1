@@ -37,7 +37,7 @@ try {
     Wait-Screen '\u2502Save config.*Ctrl\+S\u2502' | Out-Null
     if ($terminal.Screen() -match 'Save to project') { throw 'Removed save toggle is still visible' }
     $terminal.Screen() | Set-Content -LiteralPath (Join-Path $out 'core0.screen.txt')
-    $terminal.Send(("`t"*3)+"`r") # Project -> Debug cores
+    $terminal.Send(("`t"*4)+"`r") # Project -> Tools / profile -> Probe -> Chip -> Debug cores
     Wait-Screen 'Debug cores: tha6206' | Out-Null
     $terminal.Send('n'+"${esc}[B"+' '+"`r")
     Wait-Screen 'Debug cores\s+\[1\]' | Out-Null

@@ -157,6 +157,7 @@ impl Config {
     }
     fn load_cpu_directory(&self, directory: &Path) -> Result<Option<(Catalogue, String)>, String> {
         let user = directory.join(format!("{}.toml", self.cpu));
+        crate::config::inputs::observe(&user);
         match fs::symlink_metadata(&user) {
             Ok(_) => {
                 // An existing but unreadable, non-file or dangling override is

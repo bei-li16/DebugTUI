@@ -91,6 +91,10 @@ pub fn parse(line: &str) -> Result<Option<Record>, String> {
         return Err(format!("not an MI record: {line}"));
     }
     let class = p.word()?;
+    let breakpoint_record = matches!(
+        (kind, class.as_str()),
+        ('^', "done") | ('=', "breakpoint-created" | "breakpoint-modified")
+    );
     let mut fields = Vec::new();
     while p.peek() == Some(b',') {
         p.i += 1;
@@ -98,18 +102,14 @@ pub fn parse(line: &str) -> Result<Option<Record>, String> {
         // Limit the exception to this complete status payload. In particular
         // a command result cannot smuggle fields through an anonymous tuple.
         if kind == '+' && class == "download" && fields.is_empty() && p.peek() == Some(b'{') {
-            p.expect(b'{')?;
-            loop {
-                fields.push(p.result(1)?);
-                if p.peek() != Some(b',') {
-                    break;
-                }
-                p.i += 1;
-            }
-            p.expect(b'}')?;
+            fields = p.anonymous_fields(1)?;
             break;
         }
-        fields.push(p.result(0)?);
+        fields.push(if breakpoint_record {
+            p.breakpoint_result(0)?
+        } else {
+            p.result(0)?
+        });
     }
     if p.i != p.b.len() {
         return Err(format!("trailing data at {}", p.i));
@@ -195,6 +195,53 @@ impl Parser<'_> {
         self.expect(b'=')?;
         Ok((key, self.value(depth + 1)?))
     }
+    fn anonymous_fields(&mut self, depth: usize) -> Result<Vec<(String, Value)>, String> {
+        self.expect(b'{')?;
+        let mut fields = vec![self.result(depth)?];
+        while self.peek() == Some(b',') {
+            self.i += 1;
+            fields.push(self.result(depth)?);
+        }
+        self.expect(b'}')?;
+        Ok(fields)
+    }
+    // MI2 emits bkpt={...},{number="1.1",...},{number="1.2",...}.
+    // Use the MI3 locations list so a -break-list refresh and an insert or
+    // notification all describe one logical breakpoint, with the same id.
+    fn breakpoint_result(&mut self, depth: usize) -> Result<(String, Value), String> {
+        let (key, mut parent) = self.result(depth)?;
+        if key != "bkpt" || !self.b[self.i..].starts_with(b",{") {
+            return Ok((key, parent));
+        }
+        let id = parent.field("number").map(Value::text).unwrap_or_default();
+        if id.is_empty()
+            || !id.bytes().all(|b| b.is_ascii_digit())
+            || parent.field("addr").map(Value::text) != Some("<MULTIPLE>")
+            || parent.field("locations").is_some()
+        {
+            return Err(format!(
+                "unexpected anonymous breakpoint tuple at {}",
+                self.i
+            ));
+        }
+        let mut locations = Vec::new();
+        while self.b[self.i..].starts_with(b",{") {
+            self.i += 1;
+            let location = Value::Tuple(self.anonymous_fields(depth + 2)?);
+            let suffix = location
+                .field("number")
+                .and_then(|n| n.text().strip_prefix(id))
+                .and_then(|s| s.strip_prefix('.'));
+            if !suffix.is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())) {
+                return Err(format!("invalid location for breakpoint {id}"));
+            }
+            locations.push(location);
+        }
+        if let Value::Tuple(fields) = &mut parent {
+            fields.push(("locations".into(), Value::List(locations)));
+        }
+        Ok((key, parent))
+    }
     fn value(&mut self, depth: usize) -> Result<Value, String> {
         if depth > 64 {
             return Err("MI nesting limit exceeded".into());
@@ -221,7 +268,8 @@ impl Parser<'_> {
                     if matches!(self.peek(), Some(b'"' | b'{' | b'[')) {
                         v.push(self.value(depth + 1)?);
                     } else {
-                        v.push(Value::Tuple(vec![self.result(depth + 1)?]));
+                        // MI2 uses the same spelling inside BreakpointTable.body.
+                        v.push(Value::Tuple(vec![self.breakpoint_result(depth + 1)?]));
                     }
                     if self.peek() != Some(b',') {
                         break;
@@ -272,6 +320,56 @@ mod tests {
         assert_eq!(r.kind, '*');
         assert_eq!(r.token, None);
         assert_eq!(r.data.field("value").unwrap().string("new"), "0");
+    }
+    #[test]
+    fn mi2_arm_breakpoint_locations_survive_insert_and_async_updates() {
+        // 49 inlined copies in the THA5102 Demo AXF. Keep the real field
+        // spelling and generate the repeated sites rather than storing a log.
+        let mut body = String::from(
+            r#"bkpt={number="1",type="hw breakpoint",disp="keep",enabled="y",addr="<MULTIPLE>",times="0",ignore="1",original-location="Stm_Hal_GetValue"}"#,
+        );
+        for i in 1..=49 {
+            body.push_str(&format!(
+                r#",{{number="1.{i}",enabled="y",addr="0x0800{i:04x}",func="Stm_Hal_GetValue",file=".\\..\\..\\SDK\\stm\\inc/stm_hal.h",line="111",thread-groups=["i1"]}}"#,
+            ));
+        }
+        for prefix in ["62^done", "=breakpoint-created", "=breakpoint-modified"] {
+            let record = parse(&format!("{prefix},{body}")).unwrap().unwrap();
+            assert_eq!(record.token, (record.kind == '^').then_some(62));
+            let parent = record.data.field("bkpt").unwrap();
+            assert_eq!(parent.string("number"), "1");
+            assert_eq!(parent.string("original-location"), "Stm_Hal_GetValue");
+            let sites = parent.field("locations").unwrap().items();
+            assert_eq!(sites.len(), 49);
+            assert_eq!(sites[0].string("number"), "1.1");
+            assert_eq!(sites[48].string("number"), "1.49");
+            assert_eq!(
+                sites[48].field("thread-groups").unwrap().items()[0].text(),
+                "i1"
+            );
+        }
+    }
+    #[test]
+    fn mi2_break_list_matches_mi3_without_merging_separate_breakpoints() {
+        let mi2 = r#"4^done,BreakpointTable={body=[bkpt={number="1",addr="<MULTIPLE>"},{number="1.1",enabled="n"},{number="1.2",enabled="y"},bkpt={number="2",addr="0x4000"},bkpt={number="3",addr="<MULTIPLE>"},{number="3.1",addr="0x6000"}]}"#;
+        let mi3 = r#"4^done,BreakpointTable={body=[bkpt={number="1",addr="<MULTIPLE>",locations=[{number="1.1",enabled="n"},{number="1.2",enabled="y"}]},bkpt={number="2",addr="0x4000"},bkpt={number="3",addr="<MULTIPLE>",locations=[{number="3.1",addr="0x6000"}]}]}"#;
+        assert_eq!(parse(mi2).unwrap(), parse(mi3).unwrap());
+    }
+    #[test]
+    fn anonymous_breakpoint_locations_must_match_the_immediate_parent() {
+        for line in [
+            r#"1^done,bkpt={number="1",addr="0x8000"},{number="1.1"}"#,
+            r#"1^done,bkpt={number="1",addr="<MULTIPLE>"},{number="10.1"}"#,
+            r#"1^done,bkpt={number="1",addr="<MULTIPLE>"},{number="1."}"#,
+            r#"1^done,bkpt={number="1",addr="<MULTIPLE>"},{value="hidden"}"#,
+            r#"1^done,bkpt={number="1",addr="<MULTIPLE>"},{number="1.1",}"#,
+            r#"1^done,bkpt={number="1",addr="<MULTIPLE>"},{number="1.1""#,
+            r#"1^done,bkpt={number="1",addr="<MULTIPLE>",locations=[]},{number="1.1"}"#,
+            r#"=thread-created,bkpt={number="1",addr="<MULTIPLE>"},{number="1.1"}"#,
+            r#"1^done,BreakpointTable={body=[bkpt={number="1",addr="<MULTIPLE>"},{number="2.1"}]}"#,
+        ] {
+            assert!(parse(line).is_err(), "{line}");
+        }
     }
     #[test]
     fn reject_truncation_and_trailing_data() {

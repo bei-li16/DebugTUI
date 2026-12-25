@@ -461,7 +461,9 @@ pub(super) fn rows(a: &App, start: usize, height: usize) -> Vec<Line<'static>> {
                     String::new()
                 }
             );
-            let display = if !b.options().kind.is_data() && !b.file.is_empty() && b.line > 0 {
+            let display = if !b.locations.is_empty() {
+                format!("[{} sites] {}", b.locations.len(), b.location)
+            } else if !b.options().kind.is_data() && !b.file.is_empty() && b.line > 0 {
                 format!(
                     "{}:{}",
                     b.file
@@ -513,7 +515,12 @@ pub(super) fn detail(a: &App) -> String {
                 )
             } else {
                 format!(
-                    "Hits {} · Ignore {} · {}{} · Cores: {}",
+                    "{}Hits {} · Ignore {} · {}{} · Cores: {}",
+                    if b.locations.is_empty() {
+                        String::new()
+                    } else {
+                        format!("{} locations · ", b.locations.len())
+                    },
                     b.hit_count,
                     b.ignore_count,
                     if b.condition.is_empty() {
@@ -719,6 +726,15 @@ mod tests {
     }
     fn key(a: &mut App, code: KeyCode, engine: &EngineHandle) {
         a.key(KeyEvent::new(code, KeyModifiers::NONE), Some(engine));
+    }
+    #[test]
+    fn multiple_locations_render_as_one_editable_parent() {
+        let mut a = fixture();
+        a.snapshot.breakpoints[0].locations = vec![Default::default(); 49];
+        let lines = rows(&a, 0, 10);
+        assert_eq!(lines.len(), 1);
+        assert!(lines[0].to_string().contains("[49 sites] main"));
+        assert!(detail(&a).contains("49 locations"));
     }
     #[test]
     fn checkbox_disables_without_deleting_and_guards_repeat() {

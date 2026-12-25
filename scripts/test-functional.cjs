@@ -17,7 +17,8 @@ const findTool = (explicit, name, candidates) => {
 };
 const gdb = findTool(options.gdb || process.env.DEBUGTUI_TEST_GDB, 'gdb', ['C:/MinGW/bin/gdb.exe','C:/Program Files/mingw64/bin/gdb.exe']);
 const cc = findTool(options.cc || process.env.DEBUGTUI_TEST_CC, 'gcc', ['C:/MinGW/bin/gcc.exe','C:/Program Files/mingw64/bin/gcc.exe']);
-const env = {...process.env, ...(gdb?{DEBUGTUI_TEST_GDB:gdb}:{}), ...(cc?{DEBUGTUI_TEST_CC:cc}:{})};
+const cxx = findTool(process.env.DEBUGTUI_TEST_CXX, 'g++', cc ? [path.join(path.dirname(cc), process.platform==='win32'?'g++.exe':'g++')] : []);
+const env = {...process.env, ...(gdb?{DEBUGTUI_TEST_GDB:gdb}:{}), ...(cc?{DEBUGTUI_TEST_CC:cc}:{}), ...(cxx?{DEBUGTUI_TEST_CXX:cxx}:{})};
 // Require PS7 for suites with intentional native stderr negative cases.
 const powershell = findTool(null,process.platform==='win32'?'pwsh.exe':'pwsh',[]);
 const ps = (id,file,args=[],native=false) => ({id,command:powershell,args:['-NoProfile','-ExecutionPolicy','Bypass','-File',path.join(root,file),...args],windows:true,native});
@@ -83,10 +84,9 @@ async function execute(suite) {
       timedOut=true;
       if(process.platform==='win32') spawnSync('taskkill.exe',['/PID',String(child.pid),'/T','/F'],{windowsHide:true,timeout:10000});
       else child.kill('SIGKILL');
-    // Cargo includes sequential integration tests and real npm/ZIP packaging
-    // for five CPU catalogues. The distribution check alone takes about four
-    // minutes; allow fifteen for the complete Cargo stage. Per-child limits stay.
-    },suite.id==='unit'?900000:180000);
+    // A cold, single-job Cargo run with sequential register and packaging
+    // tests takes over 40 minutes. Keep the individual test deadlines intact.
+    },suite.id==='unit'?3600000:['source-remap','distribution'].includes(suite.id)?480000:180000);
     const finish=async(code,error)=>{
       if(done)return;done=true;clearTimeout(timer); await new Promise(r=>log.end(r));
       const artifacts=artifactRoots.flatMap(directory=>fs.readdirSync(directory).filter(name=>!before.get(directory).has(name)).map(name=>path.join(directory,name)));

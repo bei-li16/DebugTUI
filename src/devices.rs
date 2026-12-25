@@ -124,6 +124,7 @@ impl Catalogue {
         Ok(catalogue)
     }
     pub fn load(path: &Path) -> Result<Self, String> {
+        crate::config::inputs::observe(path);
         let text = fs::read_to_string(path)
             .map_err(|e| format!("Device catalogue {}: {e}", path.display()))?;
         Self::parse(&text)
@@ -542,6 +543,7 @@ pub(crate) fn resolve_with_profile(
         }
     }
     if !selected_registers && let Some(path) = preferred_catalogue {
+        crate::config::inputs::observe(&path);
         // Missing optional payloads fall back to the GDB target description.
         // A present but malformed file is reported by the register loader.
         let installed = match fs::symlink_metadata(&path) {

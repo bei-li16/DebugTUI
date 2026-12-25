@@ -18,7 +18,7 @@ index 3d855ab..ac80e97 100644
  	%D%/armv8_cache.h \
  	%D%/avrt.h \
 diff --git a/src/target/aarch64.c b/src/target/aarch64.c
-index 19ab923..52b58f9 100644
+index 19ab923..fa9bcde 100644
 --- a/src/target/aarch64.c
 +++ b/src/target/aarch64.c
 @@ -15,6 +15,13 @@
@@ -35,7 +35,87 @@ index 19ab923..52b58f9 100644
  #include "armv8_cache.h"
  #include "arm_coresight.h"
  #include "arm_semihosting.h"
-@@ -3154,6 +3161,10 @@ COMMAND_HANDLER(aarch64_mcrmrc_command)
+@@ -1021,6 +1028,52 @@ static int aarch64_resume(struct target *target, bool current,
+ 	return ERROR_OK;
+ }
+ 
++/* An R52 can stay halted after GDB detaches, or after this server
++ * disappears. A replacement server cannot see this process's dirty
++ * register cache. Finish successful debug entry and memory transfers
++ * with the scratch registers restored, without resuming the target. */
++static int armv8r_finish_access(struct target *target, int result)
++{
++	struct armv8_common *armv8 = target_to_armv8(target);
++	struct arm *arm = &armv8->arm;
++
++	if (!armv8->is_armv8r || arm->core_state == ARM_STATE_AARCH64 ||
++			result != ERROR_OK || target->state != TARGET_HALTED)
++		return result;
++
++	/* Restore SCTLR first: this operation can itself use R0. Do not
++	 * flush the entire context, touch PC or change breakpoint state. */
++	int retval = aarch64_restore_system_control_reg(target);
++	if (retval != ERROR_OK)
++		return retval;
++
++	struct arm_dpm *dpm = &armv8->dpm;
++	retval = dpm->prepare(dpm);
++	if (retval != ERROR_OK)
++		return retval;
++	for (int i = ARMV8_R1; i >= ARMV8_R0; --i) {
++		struct reg *reg = armv8_reg_current(arm, i);
++		if (!reg || !reg->valid) {
++			retval = ERROR_FAIL;
++			break;
++		}
++		uint32_t expected = buf_get_u32(reg->value, 0, 32);
++		uint64_t observed = 0;
++		retval = armv8->write_reg_u64(armv8, i, expected);
++		if (retval == ERROR_OK)
++			retval = armv8->read_reg_u64(armv8, i, &observed);
++		if (retval != ERROR_OK || observed != expected) {
++			retval = ERROR_FAIL;
++			break;
++		}
++		/* Preserve dirty flags. Resume still owns its normal writeback. */
++	}
++	int finish = dpm->finish(dpm);
++	if (retval != ERROR_OK || finish != ERROR_OK)
++		LOG_TARGET_ERROR(target, "R52 scratch restoration failed; halted context uncertain");
++	return retval != ERROR_OK ? retval : finish;
++}
++
+ static int aarch64_debug_entry(struct target *target)
+ {
+ 	int retval = ERROR_OK;
+@@ -1087,7 +1140,7 @@ static int aarch64_debug_entry(struct target *target)
+ 	if (retval == ERROR_OK && armv8->post_debug_entry)
+ 		retval = armv8->post_debug_entry(target);
+ 
+-	return retval;
++	return armv8r_finish_access(target, retval);
+ }
+ 
+ static int aarch64_post_debug_entry(struct target *target)
+@@ -2571,6 +2624,7 @@ static int aarch64_read_phys_memory(struct target *target,
+ 		if (retval != ERROR_OK)
+ 			return retval;
+ 		retval = aarch64_read_cpu_memory(target, address, size, count, buffer);
++		return armv8r_finish_access(target, retval);
+ 	}
+ 	return retval;
+ }
+@@ -2606,7 +2660,8 @@ static int aarch64_write_phys_memory(struct target *target,
+ 		retval = aarch64_mmu_modify(target, 0);
+ 		if (retval != ERROR_OK)
+ 			return retval;
+-		return aarch64_write_cpu_memory(target, address, size, count, buffer);
++		retval = aarch64_write_cpu_memory(target, address, size, count, buffer);
++		return armv8r_finish_access(target, retval);
+ 	}
+ 
+ 	return retval;
+@@ -3154,6 +3209,10 @@ COMMAND_HANDLER(aarch64_mcrmrc_command)
  		command_print(CMD, "%s: not an ARM", target_name(target));
  		return ERROR_FAIL;
  	}
@@ -46,7 +126,7 @@ index 19ab923..52b58f9 100644
  
  	if (target->state != TARGET_HALTED) {
  		command_print(CMD, "Error: [%s] not halted", target_name(target));
-@@ -3212,16 +3223,24 @@ COMMAND_HANDLER(aarch64_mcrmrc_command)
+@@ -3212,16 +3271,24 @@ COMMAND_HANDLER(aarch64_mcrmrc_command)
  
  		/* NOTE: parameters reordered! */
  		/* ARMV4_5_MCR(cpnum, op1, 0, crn, crm, op2) */
@@ -75,7 +155,7 @@ index 19ab923..52b58f9 100644
  
  		command_print(CMD, "0x%" PRIx32, value);
  	}
-@@ -3229,7 +3248,702 @@ COMMAND_HANDLER(aarch64_mcrmrc_command)
+@@ -3229,7 +3296,702 @@ COMMAND_HANDLER(aarch64_mcrmrc_command)
  	return ERROR_OK;
  }
  

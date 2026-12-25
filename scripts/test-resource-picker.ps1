@@ -87,7 +87,7 @@ on_exit='detach'
         Wait-Screen 'Probe\s+jlink'
         if ($terminal.Screen().Contains('Error:')) { throw 'Probe still reports an error' }
         # Do not match the static help text "Saved as [tools] probe" before saving.
-        $terminal.Send([string][char]19); Wait-Screen 'Saved (?:[A-Za-z]:|\\\\)'
+        $terminal.Send([string][char]19); Wait-Screen 'Saved\s+(?:[A-Za-z]:|\\\\)'
         $saved = Get-Content -LiteralPath $project -Raw
         foreach ($expected in @('builtin:arm-openocd','builtin:svd/STM32F429.svd','jlink','counter','firmware.elf','build.cmd')) {
             if (-not $saved.Contains($expected)) { throw "Lost field: $expected" }

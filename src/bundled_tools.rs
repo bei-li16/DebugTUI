@@ -34,7 +34,11 @@ fn root_for_executable(exe: &Path) -> Result<PathBuf, String> {
     {
         candidates.push(target.parent().unwrap().join("tools"));
     }
-    candidates.into_iter().find(|p| p.join("debug-env.toml").is_file())
+    candidates.into_iter().find(|p| {
+        let file = p.join("debug-env.toml");
+        crate::config::inputs::observe(&file);
+        file.is_file()
+    })
         .ok_or_else(|| "Bundled ARM tools are missing. Reinstall the npm package or extract the complete portable ZIP beside debugtui.exe.".into())
 }
 
@@ -121,6 +125,7 @@ pub(crate) fn apply_selection(
             let candidate = crate::devices::user_dir()?
                 .join("profiles/chips")
                 .join(format!("{chip}.toml"));
+            crate::config::inputs::observe(&candidate);
             candidate.is_file().then_some(candidate)
         } else {
             None

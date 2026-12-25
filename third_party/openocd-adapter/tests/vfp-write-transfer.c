@@ -353,7 +353,7 @@ int main(void)
 		unsigned int count = kind == 2 ? 16 : 32;
 		for (unsigned int index = 0; index < count; index++) {
 			struct fixture f = fresh(), before = f;
-			char name[4];
+			char name[12]; /* Prefix, up to ten decimal digits and NUL. */
 			snprintf(name, sizeof(name), "%c%u", "sdq"[kind], index);
 			const char *raw = kind == 0 ? "0x7fa12345" : kind == 1 ? "0xfff0123456789abc" :
 				"0x8123456789abcdef7ff0123456789abc";

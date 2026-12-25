@@ -2,7 +2,8 @@
 
     python -I -B scripts/test-openocd-r52plus-replay.py --cc gcc
 
-Only the eight complete transaction headers added by the patch are needed.
+Use the eight complete transaction headers and the halted-context helper
+directly from the locked patch.
 The test fixture supplies four opcode packers from the AArch32 encodings.
 D16 storage-pair writes remain refusal-only. Test the separate FPSCR field
 writer on both audited identities.
@@ -30,7 +31,7 @@ MODELS = {
     'mrrc': 'e478851e9e0e60a8bed90469899db8e89e0cd0a70c5c4e6f5a7b4cd1184f8bed',
     'banked': 'f201dd5fd50745bb4728f6b2f55a305846c2e64fba046a5487d19b866642fe2c',
     'vfp': '0c2863e04d862c5b34c42706ddeaf57792307b2a53ab7c954cbed50b79cb98ba',
-    'vfp-write': '940d0806f34fb4e094b08749da2125c4b29f5d60a760fe4e1ec9af1fa4959689',
+    'vfp-write': 'abd60c462be0fb4c8243a47623018282dea4a590a6f38faca3d54a2dbbb29c9b',
     'timer': '5605a7b1f1bee15f14e50a14ff94648739bc8556c503101e2e88d075ed8581ae',
     'pmu': '25b36f1a93d733e6d21fdb3586e4f9a536e7160cee6f2b3a5b5e475e063c0411',
     'gic': 'c4b9a32408d3cd8e681c94d0381eeb3c1b223188b37d2db896c76e41079e0b5a',
@@ -66,6 +67,13 @@ def locked_headers():
     if len(headers) != 8 or {f'src/target/{name}' for name in headers} != expected:
         raise ValueError('Expected exactly the eight locked adapter headers')
     print(f"Verified {len(headers)} production headers from patch {lock['patch_sha256']}")
+    # Extract only additions in the one complete helper. Link the real body
+    # to the fake DPM, never a second implementation of the restore logic.
+    helper = re.search(rb'^\+static int armv8r_finish_access\(.*?\n\+}\n',
+                       patch, re.MULTILINE | re.DOTALL)
+    if not helper or not all(line.startswith(b'+') for line in helper[0].splitlines()):
+        raise ValueError('Expected the complete R52 scratch restore helper')
+    headers['scratch.inc'] = re.sub(rb'^\+', b'', helper[0], flags=re.MULTILINE)
     return headers
 
 
@@ -101,7 +109,7 @@ def run(cc, work, model, variant, source):
     print(f'[{model} / {variant}]', flush=True)
     (work / 'model.c').write_bytes(source)
     args = [cc, '-std=c11', '-Wall', '-Wextra', '-Werror', '-UNDEBUG']
-    if model == 'mrrc':
+    if model in ('mrrc', 'scratch'):
         args += ['model.c']
     else:
         args += ['-DMODEL_' + model.upper().replace('-', '_'), f'-DREPLAY_{variant}', 'identity.c']
@@ -135,6 +143,7 @@ def main():
             (work / name).write_bytes(data)
         for name in ('arm_opcodes.h', 'identity.c'):
             shutil.copyfile(FIXTURES / name, work / name)
+        run(cc, work, 'scratch', 'halted', (FIXTURES / 'scratch.c').read_bytes())
         for model, source in sources.items():
             if model == 'mrrc':
                 run(cc, work, model, 'shared', source)
@@ -142,7 +151,7 @@ def main():
             for variant in ('D13', 'D16'):
                 staged = replay_fixture(model, variant, source.decode('utf-8'))
                 run(cc, work, model, variant, staged.encode('utf-8'))
-    print('PASS: 8 D13 baselines, 8 R52+ replays (7 read/selector suites + FPSCR controls and pair-write refusals) '
+    print('PASS: halted R52 scratch restore, 8 D13 baselines, 8 R52+ replays (7 read/selector suites + FPSCR controls and pair-write refusals) '
           'and 1 shared MRRC/MRC/MCR suite (no MIDR).')
     print('Test-only opcode packers. board_tests_executed=false')
 

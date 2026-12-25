@@ -1262,8 +1262,9 @@ impl App {
             b.location
                 .replace('\\', "/")
                 .eq_ignore_ascii_case(&location)
-                || (b.line as usize == self.source_line + 1
-                    && self.source_key(&b.file) == source_key)
+                || b.source_sites().any(|(file, line, _)| {
+                    line as usize == self.source_line + 1 && self.source_key(file) == source_key
+                })
         }) {
             let number = b.id.clone();
             if b.enabled {
@@ -2642,6 +2643,9 @@ pub fn run(
                 }
                 Input::FocusGained => {
                     app.fx.focus(true);
+                    if let Some(setup) = &mut app.setup {
+                        setup.invalidate_preview();
+                    }
                     dirty = true;
                 }
                 Input::Paste(text) => {

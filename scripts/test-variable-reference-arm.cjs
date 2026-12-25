@@ -24,7 +24,8 @@ quit
 (async()=>{
   await suite.test('WRITE-T-VAR-R52-REFERENCE-TYPES','R52 DWARF reference resolves to 32-bit unsigned target type; generated constant requires no Python',async()=>{
     const log=execFileSync(gdb,['-q','-nx','-batch','-x',commands],{encoding:'utf8',windowsHide:true,timeout:30000});fs.writeFileSync(path.join(out,'gdb.log'),log);
-    assert(log.includes('currently "armv8-r"'));assert(log.includes('type = unsigned int &'));assert(log.includes('$1 = 4'));assert(log.includes('$2 = 0x89abcdef'));assert(log.includes('^done,value="off"'));
+    // uint32_t can name unsigned int or unsigned long under the target ABI.
+    assert(log.includes('currently "armv8-r"'));assert.match(log,/^type = unsigned (?:int|long) &$/m);assert.match(log,/^\$1 = 4$/m);assert(log.includes('$2 = 0x89abcdef'));assert(log.includes('^done,value="off"'));
     const wide=/\$3 = ([01])/.exec(log);assert(wide);return {reference_bits:32,compiler_has_int128:wide[1]==='1',target_connected:false,assignment_sent:false};
   });suite.finish();
 })();

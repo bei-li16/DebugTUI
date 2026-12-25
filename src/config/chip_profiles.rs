@@ -82,6 +82,7 @@ pub(crate) fn load(
                 return Err("probe.config must not be empty".into());
             }
             let path = absolute(tools_dir, &probe.config);
+            inputs::observe(&path);
             let path = fs::canonicalize(&path)
                 .map_err(|e| format!("Probe config {}: {e}", path.display()))?;
             if !path.is_file() {
@@ -125,6 +126,7 @@ pub(crate) fn load(
 
 impl Loader<'_> {
     fn read(&mut self, path: &Path) -> Result<toml::Value, String> {
+        inputs::observe(path);
         let path =
             fs::canonicalize(path).map_err(|e| format!("Chip profile {}: {e}", path.display()))?;
         if self.stack.contains(&path) {

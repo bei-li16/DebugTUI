@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 pub(crate) mod chip_profiles;
 #[cfg(test)]
 mod core_register_tests;
+pub(crate) mod inputs;
 pub(crate) mod register_sources;
 use std::{
     collections::BTreeMap,
@@ -770,6 +771,7 @@ impl Project {
         let mut environment = toml::Value::Table(toml::Table::new());
         let mut selected_path = None;
         if let Some(p) = selected {
+            inputs::observe(&p);
             let p =
                 fs::canonicalize(&p).map_err(|e| format!("Environment {}: {e}", p.display()))?;
             environment = read_toml(&p)?;

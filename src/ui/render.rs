@@ -434,20 +434,17 @@ fn source(f: &mut UiFrame, a: &mut App, rect: Rect) {
     }
     let current_file = a.source_is_frame();
     let source_key = a.source_key(&a.source_file);
-    let breakpoint_lines: HashSet<usize> = a
-        .snapshot
-        .breakpoints
-        .iter()
-        .filter(|b| b.enabled && a.source_key(&b.file) == source_key)
-        .map(|b| b.line as usize)
-        .collect();
-    let disabled_lines: HashSet<usize> = a
-        .snapshot
-        .breakpoints
-        .iter()
-        .filter(|b| !b.enabled && a.source_key(&b.file) == source_key)
-        .map(|b| b.line as usize)
-        .collect();
+    let mut breakpoint_lines = HashSet::new();
+    let mut disabled_lines = HashSet::new();
+    for (file, line, enabled) in a.snapshot.breakpoints.iter().flat_map(|b| b.source_sites()) {
+        if a.source_key(file) == source_key {
+            if enabled {
+                breakpoint_lines.insert(line as usize);
+            } else {
+                disabled_lines.insert(line as usize);
+            }
+        }
+    }
     let gutter = source_text::gutter(a.source.len()).min(a.source_rect.width);
     a.source_text.area = Rect::new(
         a.source_rect.x + gutter,

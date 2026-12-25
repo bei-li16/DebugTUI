@@ -58,13 +58,13 @@ endpoint='local.1'
     # the action buttons. ELF path prefix is skipped while remapping is off.
     Wait-Screen '\u203a Project' | Out-Null
     $terminal.Send("${esc}[A")
-    Wait-Screen '\u203a Memory channels' | Out-Null
-    foreach ($field in @('Register catalogue','CPU registers','Source remap')) {
+    Wait-Screen '\u203a Symbol images' | Out-Null
+    foreach ($field in @('Memory channels','Register catalogue','CPU registers','Source remap')) {
         $terminal.Send("${esc}[A")
         Wait-Screen ('\u203a '+[regex]::Escape($field)) | Out-Null
     }
     # The disabled ELF prefix is skipped between Source remap and CPU registers.
-    foreach ($field in @('CPU registers','Register catalogue','Memory channels','Project')) {
+    foreach ($field in @('CPU registers','Register catalogue','Memory channels','Symbol images','Project')) {
         $terminal.Send("${esc}[B")
         Wait-Screen ('\u203a '+[regex]::Escape($field)) | Out-Null
     }
@@ -75,7 +75,7 @@ endpoint='local.1'
     $terminal.Send('n'+"${esc}[B"+' '+"`r") # core1 only
     Wait-Screen 'Debug cores\s+\[1\]' | Out-Null
     $terminal.Send([string][char]19)
-    Wait-Screen 'Saved (?:[A-Za-z]:|\\\\)' | Out-Null
+    Wait-Screen 'Saved\s+(?:[A-Za-z]:|\\\\)' | Out-Null
     $terminal.Screen() | Set-Content -LiteralPath (Join-Path $out 'core1.screen.txt')
     Close-Terminal
     $terminal=[DebugTuiTerminal]::new($Binary,'--setup',$out,120,36)
@@ -83,7 +83,7 @@ endpoint='local.1'
     $terminal.Send(("`t"*3)+"`r`r"+'a'+"`r")
     Wait-Screen 'Debug cores\s+\[0, 1\]' | Out-Null
     $terminal.Send([string][char]19)
-    Wait-Screen 'Saved (?:[A-Za-z]:|\\\\)' | Out-Null
+    Wait-Screen 'Saved\s+(?:[A-Za-z]:|\\\\)' | Out-Null
     $terminal.Screen() | Set-Content -LiteralPath (Join-Path $out 'dual.screen.txt')
     $terminal.Send("${esc}[A`rn") # Core IDs -> Chip -> Add
     Wait-Screen 'Add chip' | Out-Null
@@ -92,7 +92,7 @@ endpoint='local.1'
     $terminal.Send("`r`r")
     Wait-Screen 'Chip\s+s32k144' | Out-Null
     $terminal.Send([string][char]19)
-    Wait-Screen 'Saved (?:[A-Za-z]:|\\\\)' | Out-Null
+    Wait-Screen 'Saved\s+(?:[A-Za-z]:|\\\\)' | Out-Null
     $terminal.Screen() | Set-Content -LiteralPath (Join-Path $out 's32k144.screen.txt')
     Close-Terminal
     $profile=Join-Path $env:DEBUGTUI_CONFIG_DIR 'profiles/devices.toml'

@@ -151,6 +151,7 @@ fn embedded(name: &str) -> Option<Input<'static>> {
 }
 impl Loader {
     fn file(&mut self, path: &Path) -> Result<Catalogue, String> {
+        crate::config::inputs::observe(path);
         let path = fs::canonicalize(path)
             .map_err(|error| format!("Register catalogue {}: {error}", path.display()))?;
         let label = format!("file:{}", path.display());
@@ -188,6 +189,7 @@ impl Loader {
             } else {
                 name.into()
             });
+            crate::config::inputs::observe(&path);
             match fs::symlink_metadata(&path) {
                 Ok(_) => return self.file(&path),
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound && named => {}

@@ -23,6 +23,8 @@ use std::{
 mod banked;
 mod breakpoints;
 mod capabilities;
+mod connection;
+pub(crate) use connection::ServiceWatch;
 mod execution_failure;
 mod gic;
 mod guest;
@@ -149,9 +151,23 @@ pub struct WatchTree {
     pub has_more: bool,
     pub limited: bool,
 }
+/// A resolved site belongs to its parent definition. GDB assigns new site
+/// numbers when symbols change, so these never enter project preferences.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BreakpointLocation {
+    pub id: String,
+    pub enabled: bool,
+    pub address: String,
+    pub function: String,
+    pub file: String,
+    pub line: u32,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Breakpoint {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub locations: Vec<BreakpointLocation>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub debug_file: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -333,6 +349,11 @@ impl Default for Snapshot {
         }
     }
 }
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum WorkerControl {
+    ServiceExited,
+    ReconnectCleanup,
+}
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Request {
     pub id: u64,
@@ -342,6 +363,8 @@ pub struct Request {
     /// Supplied only by the coordinator, never accepted from a headless client.
     #[serde(skip)]
     pub(crate) write_peers: Vec<CoreStatus>,
+    #[serde(skip)]
+    pub(crate) control: Option<WorkerControl>,
     /// Local request cancellation; never interrupts transport or restoration.
     #[serde(skip)]
     pub(crate) read_cancel: Arc<AtomicBool>,
@@ -362,6 +385,7 @@ impl Request {
             method: method.into(),
             params,
             write_peers: vec![],
+            control: None,
             read_cancel: Arc::new(AtomicBool::new(false)),
         }
     }
@@ -619,6 +643,7 @@ struct Engine {
     events: SyncSender<Event>,
     snapshot: Snapshot,
     gdb: Option<Gdb>,
+    connection_loss: Option<connection::Loss>,
     server: Option<ServerProcess>,
     logs: Logs,
     /// Rung by requests, GDB output and log lines; the idle worker sleeps on it.
@@ -805,6 +830,7 @@ impl Engine {
             events,
             snapshot: Snapshot::default(),
             gdb: None,
+            connection_loss: None,
             server: None,
             logs: Logs::default(),
             inbox: Doorbell::default(),
@@ -862,7 +888,8 @@ impl Engine {
     }
     fn state(&mut self, state: &str) {
         self.write_drafts.clear();
-        self.snapshot.state = if self.register_access_fault.is_some()
+        self.snapshot.state = if (self.register_access_fault.is_some()
+            || self.connection_loss.is_some())
             && matches!(state, state::STOPPED | state::RUNNING | state::READY)
         {
             state::FAULT.into()
@@ -898,8 +925,13 @@ impl Engine {
     }
     fn run(&mut self, requests: Receiver<Request>) {
         self.publish();
+        let mut service_watch = ServiceWatch::default();
         while !self.exiting {
             self.flush_logs();
+            if service_watch.exited(self.server.as_mut().map(|s| &mut s.child)) {
+                self.server.take();
+                self.connection_lost(connection::Loss::Service);
+            }
             if self.gdb.is_some() {
                 loop {
                     let incoming = self.gdb.as_ref().unwrap().records.try_recv();
@@ -923,13 +955,24 @@ impl Engine {
             }
             match requests.try_recv() {
                 Ok(request) => {
+                    if matches!(request.control, Some(WorkerControl::ServiceExited)) {
+                        if self.gdb.is_some() {
+                            self.connection_lost(connection::Loss::Service);
+                        }
+                        continue;
+                    }
                     self.read_cancel = if request.is_cancellable_read() {
                         request.read_cancel.clone()
                     } else {
                         Arc::new(AtomicBool::new(false))
                     };
                     self.write_peers = request.write_peers;
-                    let result = self.execute(&request.method, &request.params);
+                    let result = if matches!(request.control, Some(WorkerControl::ReconnectCleanup))
+                    {
+                        self.disconnect_session(true)
+                    } else {
+                        self.execute(&request.method, &request.params)
+                    };
                     self.write_peers.clear();
                     self.read_cancel = Arc::new(AtomicBool::new(false));
                     if let Err(error) = &result
@@ -961,7 +1004,7 @@ impl Engine {
                 // Requests, GDB records and log lines all ring the inbox; none
                 // arrived since the drain above, so sleep until one does.
                 Err(mpsc::TryRecvError::Empty) => {
-                    self.inbox.wait(None);
+                    self.inbox.wait(service_watch.deadline());
                 }
             }
         }
@@ -998,6 +1041,9 @@ impl Engine {
                     if let Some((sent, total)) = sent.zip(total).filter(|(_, total)| *total > 0) {
                         self.log("progress",json!({"percent": (sent as u128 * 100 / total as u128).min(100) as u64}).to_string());
                     }
+                }
+                if r.kind == '*' && self.connection_loss.is_some() {
+                    return;
                 }
                 if r.kind == '*' && r.class == "running" {
                     self.state(state::RUNNING);
@@ -1042,6 +1088,9 @@ impl Engine {
                     self.invalidate_register_samples();
                     self.publish();
                 } else if matches!(r.kind, '~' | '@' | '&') {
+                    if r.kind == '&' {
+                        self.remote_diagnostic(r.data.text());
+                    }
                     if matches!(r.kind, '~' | '&') {
                         self.execution_diagnostic(r.data.text());
                     }
@@ -1071,18 +1120,7 @@ impl Engine {
                     self.refresh_pending = true;
                 }
             }
-            Incoming::Closed => {
-                if !matches!(
-                    self.snapshot.state.as_str(),
-                    state::DISCONNECTING | state::DISCONNECTED
-                ) {
-                    self.state(state::FAULT);
-                    self.log(
-                        "error",
-                        "GDB closed the connection. Target state is unknown.",
-                    );
-                }
-            }
+            Incoming::Closed => self.connection_lost(connection::Loss::Gdb),
             Incoming::Invalid(s) => self.log("protocol", s),
         }
     }
@@ -1092,6 +1130,9 @@ impl Engine {
             command,
             "-gdb-exit" | "-target-disconnect" | "-target-detach"
         );
+        if !cleanup && self.connection_loss.is_some() {
+            return Err("Debug connection lost; reconnect to recover".into());
+        }
         let mut leases = services
             .iter()
             .map(|service| service.acquire(cleanup))
@@ -1156,7 +1197,12 @@ impl Engine {
                         ),
                     );
                     if r.class == "error" {
-                        return Err(r.data.string("msg"));
+                        let message = r.data.string("msg");
+                        self.remote_diagnostic(&message);
+                        return Err(message);
+                    }
+                    if !cleanup && self.connection_loss.is_some() {
+                        return Err("Debug connection lost; reconnect to recover".into());
                     }
                     return Ok(r);
                 }
@@ -1337,6 +1383,7 @@ impl Engine {
         crate::images::inspect_project(&self.project)?;
         crate::debug_access::recover(&self.project)?;
         self.register_session = registers::new_session();
+        self.connection_loss = None;
         self.watch_bindings.clear();
         self.register_access_fault = None;
         self.r52_reprobe_required = false;
@@ -1846,6 +1893,9 @@ impl Engine {
         Ok(())
     }
     fn disconnect(&mut self) -> Result<Json, String> {
+        self.disconnect_session(false)
+    }
+    fn disconnect_session(&mut self, reconnecting: bool) -> Result<Json, String> {
         self.guest_return = None;
         self.watch_bindings.clear();
         self.connected_gdb_endpoint = None;
@@ -1857,6 +1907,11 @@ impl Engine {
         let resume_remote =
             self.project.session.on_exit == "resume" && self.project.target.mode != "local";
         let mut failure = None;
+        // A dead GDB cannot acknowledge -gdb-exit. Preserve the warning for
+        // explicit disconnect/quit, but let a reconnect spawn a fresh process.
+        if reconnecting && self.connection_loss == Some(connection::Loss::Gdb) {
+            self.gdb.take();
+        }
         if self.gdb.is_some() {
             if self.snapshot.state == state::RUNNING
                 && let Err(e) = self.pause()
@@ -1896,7 +1951,10 @@ impl Engine {
             } else {
                 "-target-detach"
             };
-            if attached && let Err(e) = self.mi(command) {
+            if attached
+                && self.connection_loss.is_none()
+                && let Err(e) = self.mi(command)
+            {
                 failure = Some(e);
             }
             if let Err(e) = self.mi("-gdb-exit") {
@@ -1918,6 +1976,7 @@ impl Engine {
             }
         }
         self.server.take();
+        self.connection_loss = None;
         self.refresh_pending = false;
         self.flush_logs();
         if (self.watch_names != self.project.watch
@@ -2022,7 +2081,7 @@ impl Engine {
             }
             method::CONNECT => self.connect(),
             method::RECONNECT => {
-                self.disconnect()?;
+                self.disconnect_session(true)?;
                 self.connect()
             }
             method::DISCONNECT => self.disconnect(),

@@ -52,9 +52,23 @@ function Stop-Setup {
 function Inventory([string]$Name) {
     $commands=Join-Path $out ($Name+'.jsonl')
     [IO.File]::WriteAllText($commands,"{`"id`":1,`"method`":`"images`"}`n{`"id`":2,`"method`":`"quit`"}`n",[Text.UTF8Encoding]::new($false))
-    $lines=& $Binary --project $fixture --script $commands
-    if($LASTEXITCODE -ne 0) {throw 'Saved project failed to load'}
-    $lines | Set-Content -LiteralPath (Join-Path $out ($Name+'-responses.jsonl'))
+    # Decode the UTF-8 JSONL directly, independent of the Windows console code page.
+    $info=[Diagnostics.ProcessStartInfo]::new($Binary)
+    $info.UseShellExecute=$false
+    $info.CreateNoWindow=$true
+    $info.RedirectStandardOutput=$true
+    foreach ($arg in @('--project',$fixture,'--script',$commands)) { $info.ArgumentList.Add($arg) }
+    $responseFile=Join-Path $out ($Name+'-responses.jsonl')
+    $raw=[IO.File]::Create($responseFile)
+    try {
+        $child=[Diagnostics.Process]::Start($info)
+        try {
+            $child.StandardOutput.BaseStream.CopyTo($raw)
+            $child.WaitForExit()
+            if ($child.ExitCode -ne 0) {throw 'Saved project failed to load'}
+        } finally { $child.Dispose() }
+    } finally { $raw.Dispose() }
+    $lines=[IO.File]::ReadAllLines($responseFile,[Text.UTF8Encoding]::new($false,$true))
     $response=@($lines | ForEach-Object {$_ | ConvertFrom-Json} | Where-Object {$_.event -eq 'response' -and $_.id -eq 1})
     if($response.Count -ne 1 -or -not $response[0].ok -or $response[0].result.target_io) {throw 'Inventory failed or accessed a target'}
     return $response[0].result.configured

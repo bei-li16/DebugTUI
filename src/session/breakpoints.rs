@@ -7,6 +7,23 @@ impl Breakpoint {
         let location = b.string("original-location");
         let file = b.string("fullname");
         Self {
+            locations: b
+                .field("locations")
+                .map(Value::items)
+                .unwrap_or_default()
+                .iter()
+                .map(|site| {
+                    let frame = Frame::from_mi(site);
+                    BreakpointLocation {
+                        id: site.string("number"),
+                        enabled: site.string("enabled") == "y",
+                        address: frame.address,
+                        function: frame.function,
+                        file: frame.file,
+                        line: frame.line,
+                    }
+                })
+                .collect(),
             debug_file: b.string("file"),
             id: b.string("number"),
             location: if location.is_empty() {
@@ -31,6 +48,20 @@ impl Breakpoint {
             ..Default::default()
         }
     }
+    /// The enabled flag on a GDB site is independent of the parent's flag.
+    pub(crate) fn source_sites(&self) -> impl Iterator<Item = (&str, u32, bool)> {
+        self.locations
+            .is_empty()
+            .then_some((self.file.as_str(), self.line, self.enabled))
+            .into_iter()
+            .chain(
+                self.locations
+                    .iter()
+                    .map(|site| (site.file.as_str(), site.line, self.enabled && site.enabled)),
+            )
+            .filter(|(file, line, _)| !file.is_empty() && *line != 0)
+    }
+
     pub fn options(&self) -> Options {
         let kind = if self.kind.contains("watchpoint") {
             if self.kind.contains("acc") {
@@ -98,6 +129,19 @@ impl Engine {
             actual.image = Some(image.id);
         }
         let r = self.insert_breakpoint_raw(&actual, restoring)?;
+        if let Some(bkpt) = r.data.field("bkpt")
+            && let Some(sites) = bkpt.field("locations")
+            && sites.items().len() > 1
+        {
+            self.log(
+                "gdb",
+                format!(
+                    "Breakpoint {} resolves to {} locations. Use a single address or source line if the target runs out of hardware breakpoints.\n",
+                    bkpt.string("number"),
+                    sites.items().len()
+                ),
+            );
+        }
         if let Some(image) = &actual.image {
             let id = ["bkpt", "wpt", "hw-rwpt", "hw-awpt"]
                 .iter()
@@ -512,6 +556,34 @@ fn valid_id(id: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn locations_are_runtime_sites_of_one_persisted_breakpoint() {
+        let r = mi::parse(r#"9^done,bkpt={number="5",type="hw breakpoint",addr="<MULTIPLE>",enabled="n",original-location="wait",ignore="1"},{number="5.1",enabled="y",addr="0x20",func="wait",file="a.c",fullname="/src/a.c",line="12"},{number="5.2",enabled="n",addr="0x40",func="wait",file="b.c",line="35"}"#).unwrap().unwrap();
+        let b = Breakpoint::from_mi(r.data.field("bkpt").unwrap());
+        assert_eq!(b.locations.len(), 2);
+        assert_eq!(b.locations[0].file, "/src/a.c");
+        assert_eq!(b.locations[1].file, "b.c");
+        assert_eq!(b.locations[1].line, 35);
+        assert_eq!(b.locations[1].address, "0x40");
+        assert!(!b.locations[1].enabled);
+        assert_eq!(
+            b.source_sites().collect::<Vec<_>>(),
+            [("/src/a.c", 12, false), ("b.c", 35, false)]
+        );
+        assert!(!b.pending);
+        assert_eq!(b.id, "5");
+        let spec = b.options();
+        assert_eq!(spec.location, "wait");
+        assert_eq!(spec.kind, Kind::Hardware);
+        assert_eq!(spec.ignore_count, 1);
+        assert!(!spec.enabled);
+        assert!(
+            serde_json::to_value(spec)
+                .unwrap()
+                .get("locations")
+                .is_none()
+        );
+    }
     #[test]
     fn reads_watch_modes_and_retains_disabled_settings() {
         for (ty, kind) in [

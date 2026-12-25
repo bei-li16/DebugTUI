@@ -493,6 +493,7 @@ impl Coordinator {
         }
     }
     fn run(&mut self, requests: Receiver<Request>) {
+        let mut service_watch = session::ServiceWatch::default();
         loop {
             if self.cancellation.load(Ordering::Relaxed) {
                 for e in &self.engines {
@@ -502,6 +503,16 @@ impl Coordinator {
             // A source that filled its batch may have more queued: loop again
             // instead of sleeping.
             let mut backlog = self.flush_server_logs();
+            if service_watch.exited(self.server.as_mut()) {
+                self.stop_service();
+                // The service belongs to the coordinator, not an individual GDB.
+                // Enqueue on the same FIFO as disconnect/connect to fence sessions.
+                for engine in &self.engines {
+                    let mut notice = Request::new(0, "", Json::Null);
+                    notice.control = Some(session::WorkerControl::ServiceExited);
+                    let _ = engine.handle.send(notice);
+                }
+            }
             for i in 0..self.engines.len() {
                 let mut drained = 0;
                 loop {
@@ -590,7 +601,12 @@ impl Coordinator {
                         && !self.exiting
                         && !self.cancellation.load(Ordering::Relaxed)));
             if idle && !backlog {
-                self.inbox.wait(self.next_deadline());
+                self.inbox.wait(
+                    self.next_deadline()
+                        .into_iter()
+                        .chain(service_watch.deadline())
+                        .min(),
+                );
             }
         }
         self.stop_service();
@@ -897,6 +913,20 @@ impl Coordinator {
                         b.steps.clear();
                         continue;
                     }
+                    // A disconnected peer is neither running nor stopped. Do not
+                    // report a successful group stop or hold up a queued reconnect.
+                    if let Some(peer) = self
+                        .engines
+                        .iter()
+                        .find(|e| e.snapshot.state == state::FAULT)
+                    {
+                        b.errors.push(format!(
+                            "[{}] Group wait failed: core is in FAULT ({})",
+                            peer.name, peer.snapshot.stop_reason
+                        ));
+                        b.steps.clear();
+                        continue;
+                    }
                     if Instant::now() >= deadline {
                         b.errors.push(
                             "Timed out waiting for the group to stop; cores may still be running"
@@ -968,6 +998,12 @@ impl Coordinator {
                             .max(30_000)
                     };
                     let mut worker_request = Request::new(id, &method, params);
+                    if b.request.method == method::RECONNECT
+                        && method == method::DISCONNECT
+                        && !b.recovering
+                    {
+                        worker_request.control = Some(session::WorkerControl::ReconnectCleanup);
+                    }
                     if worker_request.is_cancellable_read() && method == b.request.method {
                         worker_request.read_cancel = b.request.read_cancel.clone();
                     }

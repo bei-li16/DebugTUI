@@ -23,6 +23,7 @@ mod choices;
 mod devices;
 mod help;
 mod images;
+mod preview;
 pub(crate) mod registers;
 mod remap;
 mod scroll;
@@ -303,6 +304,8 @@ impl Document {
             })
     }
     pub fn project(&self) -> Result<Project, String> {
+        #[cfg(test)]
+        preview::RESOLUTIONS.with(|count| count.set(count.get() + 1));
         Project::from_document(self.raw.clone(), Some(self.path.clone()), None)
     }
     pub(crate) fn enable_device_selection(&mut self) {
@@ -348,23 +351,35 @@ impl Document {
             self.set_path("tools", "profile", &path);
         }
     }
-    fn supports_probe(&self) -> bool {
+    fn profile_path(&self) -> Result<PathBuf, String> {
         let tools: crate::config::Tools = self
             .raw
             .get("tools")
             .cloned()
             .and_then(|v| v.try_into().ok())
             .unwrap_or_default();
-        if tools.profile == Path::new(crate::bundled_tools::PROFILE) {
+        if !tools.profile.as_os_str().is_empty() {
+            crate::bundled_tools::resolve_profile(&tools.profile, self.base())
+        } else {
+            Ok(absolute(self.base(), &tools.root).join("debug-env.toml"))
+        }
+    }
+    fn supports_probe(&self) -> bool {
+        if self
+            .raw
+            .get("tools")
+            .and_then(|tools| tools.get("profile"))
+            .and_then(toml::Value::as_str)
+            == Some(crate::bundled_tools::PROFILE)
+        {
             return true;
         }
-        let path = if !tools.profile.as_os_str().is_empty() {
-            absolute(self.base(), &tools.profile)
-        } else {
-            absolute(self.base(), &tools.root).join("debug-env.toml")
-        };
-        fs::read_to_string(path)
+        self.profile_path()
             .ok()
+            .and_then(|path| {
+                crate::config::inputs::observe(&path);
+                fs::read_to_string(path).ok()
+            })
             .and_then(|text| {
                 toml::from_str::<toml::Value>(text.trim_start_matches('\u{feff}')).ok()
             })
@@ -665,6 +680,8 @@ impl Browser {
 
 pub struct Setup {
     pub document: Document,
+    preview: Option<preview::CachedForm>,
+    cpu_hint: Option<preview::CpuHint>,
     pub message: String,
     pub pending: bool,
     pub workspace_requested: bool,
@@ -717,6 +734,8 @@ impl Setup {
         .into();
         Self {
             document,
+            preview: None,
+            cpu_hint: None,
             message,
             pending: false,
             selected: 0,
@@ -874,8 +893,11 @@ impl Setup {
         }
         Ok(())
     }
-    fn values(&self) -> Vec<String> {
-        let p = self.document.project().unwrap_or_else(|_| {
+    fn values(&mut self) -> Vec<String> {
+        self.form_preview().values.clone()
+    }
+    fn form_values(&self, project: Result<Project, String>, supports_probe: bool) -> Vec<String> {
+        let p = project.unwrap_or_else(|_| {
             // Keep project fields visible while the user changes chip and then
             // chooses a matching backend profile. Launch validation stays strict.
             let mut preview: Project = self.document.raw.clone().try_into().unwrap_or_default();
@@ -944,7 +966,7 @@ impl Setup {
                             "Chip default: {}",
                             file.file_name().unwrap_or_default().to_string_lossy()
                         )
-                    } else if self.document.supports_probe() {
+                    } else if supports_probe {
                         "Automatic (select Chip first)".into()
                     } else {
                         if generic {
@@ -1142,15 +1164,11 @@ impl Setup {
         }
         Ok(())
     }
-    fn field_enabled(&self, index: usize) -> bool {
+    fn field_enabled(&mut self, index: usize) -> bool {
         if index == CORES {
             return !self.selection().chip.is_empty();
         }
-        index != ELF_PREFIX
-            || self
-                .document
-                .project()
-                .is_ok_and(|p| p.source_mapping_enabled())
+        index != ELF_PREFIX || self.form_preview().prefix_enabled
     }
     fn focus(&mut self, selected: usize) {
         if self.selected != selected {
@@ -1443,7 +1461,10 @@ impl Setup {
                 )?);
             }
             KeyCode::Enter if self.selected == CORES => {}
-            KeyCode::Enter if self.selected == CPU => self.picker = Some(Picker::cpus()?),
+            KeyCode::Enter if self.selected == CPU => {
+                self.cpu_hint = None;
+                self.picker = Some(Picker::cpus()?);
+            }
             KeyCode::Enter if self.selected == CHANNELS => {
                 self.channels = Some(channels::Channels::new(
                     &self.document.project()?,
@@ -1652,6 +1673,7 @@ impl Setup {
     }
     fn start(&mut self) -> Result<Option<Launch>, String> {
         self.commit_editor()?;
+        self.invalidate_preview();
         let mut project = self.document.project()?;
         if project.source_mapping_enabled() && project.effective_source_maps().is_empty() {
             return Err(
@@ -1822,6 +1844,7 @@ impl Setup {
         None
     }
     fn save_document(&mut self) -> Result<(), String> {
+        self.invalidate_preview();
         self.document.save()?;
         self.message = format!("Saved {}", self.document.path.display());
         Ok(())
@@ -1854,8 +1877,8 @@ impl Setup {
         self.message = "Selected. Click Start or press Ctrl+R; Ctrl+S saves.".into();
         Ok(())
     }
-    fn core_summary(&self) -> String {
-        match self.document.project() {
+    fn core_summary(project: &Result<Project, String>) -> String {
+        match project {
             Ok(project) if project.cores.is_empty() => "Single core".into(),
             Ok(project) => format!(
                 "Cores: {}",
@@ -1883,25 +1906,28 @@ impl Setup {
         self.hover = None;
         self.pointer = None;
     }
-    fn help_text(&self) -> String {
+    fn help_text(&mut self) -> String {
         if let Some(devices) = &self.devices {
             return devices.help();
         }
         if let Some(mapping) = &self.mapping {
             return mapping.help();
         }
-        if !matches!(self.selected, CPU | CATALOGUE)
-            && let Some(picker) = &self.picker
-        {
-            return picker
-                .choices
-                .get(picker.selected)
-                .map(Choice::description)
-                .unwrap_or_default();
+        if let Some(picker) = &self.picker {
+            let choice = picker.choices.get(picker.selected);
+            if let Some(Choice::Cpu { id, .. }) = choice {
+                // The highlighted preset previews a different, uncommitted draft.
+                // F1 still reloads the full catalogue independently.
+                let id = id.clone();
+                return self.cpu_hint(id);
+            }
+            if !matches!(self.selected, CPU | CATALOGUE) {
+                return choice.map(Choice::description).unwrap_or_default();
+            }
         }
         self.field_help_text(self.selected)
     }
-    fn field_help_text(&self, field: usize) -> String {
+    fn field_help_text(&mut self, field: usize) -> String {
         if matches!(field, CPU | CATALOGUE) {
             let preview = self
                 .catalogue_preview()
@@ -1926,18 +1952,14 @@ impl Setup {
         }
         match field {
             CHIP_PROFILE => format!("Chip config: Enter edits a custom path; F2 chooses Automatic or browses a file.\nResolved file: {}\nAutomatic follows Chip; custom selections stay fixed. Clear the path to restore Automatic.",
-                self.document.project().map(|p| p.chip_profile_path.map(|path| portable_path(&path)).unwrap_or_else(|| "(none; uses legacy Tools profile)".into())).unwrap_or_else(|e| e)),
+                self.form_preview().chip_file),
             1 => {
-                let tools: crate::config::Tools = self.document.raw.get("tools").cloned()
-                    .and_then(|v| v.try_into().ok()).unwrap_or_default();
-                let path = if !tools.profile.as_os_str().is_empty() {
-                    crate::bundled_tools::resolve_profile(&tools.profile, self.document.base())
-                } else { Ok(absolute(self.document.base(), &tools.root).join("debug-env.toml")) };
+                let path = self.document.profile_path();
                 format!("Tools / profile: builtin:arm-openocd or external. Enter edits; F2 selects.\nResolved file: {}\nBundled references follow the installed executable; Ctrl+S saves the project.",
                     path.map(|p| portable_path(&p)).unwrap_or_else(|e| e))
             }
             SVD => format!("SVD: Enter edits; F2 chooses a bundled or external file, Automatic or Disabled.\nResolved file: {}\nAutomatic follows the selected chip; an explicit SVD selection stays fixed.",
-                self.document.project().map(|p| if p.program.svd.as_os_str().is_empty() { "(none)".into() } else { portable_path(&p.program.svd) }).unwrap_or_else(|e| e)),
+                self.form_preview().svd_file),
             WORKSPACE => "Return to the workspace without restarting. Draft edits apply on Start; use Save to keep them on disk.".into(),
             EXIT => "Exit DebugTUI without saving draft edits. Works even when configuration is incomplete or invalid.\nIf a session is active, normal disconnect and owned-process cleanup still run. Shortcut: Ctrl+Q.".into(),
             _ => format!("{}: {}", LABELS[field], HINTS[field]),
@@ -2042,6 +2064,7 @@ impl Setup {
                 Constraint::Length(if area.height < 20 { 1 } else { 2 }),
             ])
             .split_cached(area);
+        let form = self.form_preview();
         f.render_widget(
             Paragraph::new(vec![
                 Line::from(Span::styled(
@@ -2055,7 +2078,7 @@ impl Setup {
                 )),
                 Line::raw(format!(
                     " Configure project settings; select tools via profile. {}",
-                    self.core_summary()
+                    form.summary
                 )),
             ]),
             rows[0],
@@ -2248,10 +2271,10 @@ impl Setup {
             let inner = self.field_scroll.rect;
             let start = self.field_scroll.top;
             f.render_widget(block, rows[2]);
-            let values = self.values();
-            let prefix_enabled = self.field_enabled(ELF_PREFIX);
-            let cores_enabled = self.field_enabled(CORES);
-            let chip_required = cores_enabled || self.document.supports_probe();
+            let values = &form.values;
+            let prefix_enabled = form.prefix_enabled;
+            let cores_enabled = form.cores_enabled;
+            let chip_required = cores_enabled || form.supports_probe;
             let profile_required = !values[1].is_empty() || self.document.raw_tools_missing();
             let prefix_required = prefix_enabled
                 && self
