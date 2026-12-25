@@ -48,6 +48,8 @@ R52 原生配置需要 [固定修改后端](../third_party/openocd-adapter/READM
 
 实际读取方法为 `registers_probe`、`registers_read`、`registers_select` 和 `registers_mpu`；从当前返回结果获取 context，不手工复用旧 session/stop/frame。Scope All 的寄存器动作仍只读所选物理核。owner、线程/帧、运行/暂停、重连或路线变化撤销不适用缓存。
 
+在已适配的 Cortex-M 上，暂停并选中物理帧 0 后，也可在一次 `registers_read` 中显式请求 `["nvic.iser1","scs.ictr","scb.cpuid"]`。调试器先读取同批中无副作用、无额外条件的只读标识寄存器，根据当前内核身份和目录的 `present_if` 判断能否访问目标，按请求顺序返回样本。单独请求 NVIC 不会触发额外探测。若缺少匹配的 CPUID 或有效的 ICTR.INTLINESNUM，手动读取也会被阻止，可执行 **Probe caps** 再试。ICTR 指示 bank 容量上界，具体 IRQ 依芯片描述而定。
+
 Not implemented、Reader unsupported、Access restricted、Unknown、Read error 和 stale 分别展示；失败不是数值 0。保留旧值时，其时间、实际命令/target/endpoint、owner 和权限依据都仍属于原采样，新的失败不能替换旧来源。恢复不确定会隔离通道并进入 FAULT；完成显式环境检查与重连后再访问，不自动换后端重试。
 
 DHCSR/SysTick CTRL 等读副作用项不自动轮询，WO 不读，未知可选实现不自动猜测。MPU/cache 的临时选择器须恢复并回读；不完整或取消的批次不发布部分成功值。软件验证、延后硬件操作及恢复步骤见 [本版用例入口](../tests/cases/registers-readonly-release.md)。

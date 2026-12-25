@@ -2,6 +2,10 @@
 
 GitHub 仓库：<https://github.com/bei-li16/debugtui>。当前通过 GitHub Release 分发安装包，npm 从 Release URL 安装；源码 push 和 Release 附件发布是两个独立操作。
 
+## 1.4.3 发布与安装
+
+本版同时更新 Host 和 Windows 内置 OpenOCD。使用 `scripts/release-assets.ps1 -IncludeTools` 打包，核对 `corresponding-source.zip`、运行清单和 `source.lock.json`。用已发布的 1.4.2 TGZ 验证升级。发布后复查全局安装中的 OpenOCD、DLL 和启动时的 Jim 包搜索路径。详见 [1.4.3 更新说明](docs/release-1.4.3.md)。
+
 ## 1.4.2 发布与安装
 
 本版同时更新 DebugTUI 和内置 OpenOCD。制作附件时使用 `scripts/release-assets.ps1 -IncludeTools`，核对 `corresponding-source.zip` 与随包 OpenOCD 的来源清单，并用已发布的 1.4.1 TGZ 验证升级。将本版实测和升版前的工程测试分开记录，避免混用二进制摘要。用户操作和验证边界见 [1.4.2 说明](docs/release-1.4.2.md)。

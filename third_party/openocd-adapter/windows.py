@@ -134,6 +134,12 @@ def check_source_provenance(record, archive):
     check_source_archive(archive, lock)
 
 
+def check_jim_library(backend):
+    # Reject old binaries even with a warm Windows network error cache.
+    if b'//lib/jim' in backend.read_bytes().replace(b'\\', b'/').lower():
+        raise ValueError('Embedded Jim Tcl library points to a UNC share')
+
+
 def stage(args):
     root = args.root.resolve()
     source = root / 'source'
@@ -192,6 +198,7 @@ def stage(args):
     else:
         for binary in [backend] + list((install / 'bin').glob('*.dll')):
             subprocess.run([args.cross + 'strip', '--strip-unneeded', str(binary)], check=True)
+    check_jim_library(backend)
     dependencies = dll_closure(install / 'bin', args.cross + 'objdump', deps['system_dlls'])
     sources_zip = root / SOURCE_ARCHIVE
     # Include complete checkouts with their local object databases, so cached
@@ -260,6 +267,11 @@ def verify(args):
     out = root / 'windows-tests'
     out.mkdir(exist_ok=True)
     backend = install / 'bin/openocd.exe'
+    check_jim_library(backend)
+    startup = checked([str(backend), '-c', 'puts "Jim paths: [llength $auto_path]"; shutdown'], timeout=10)
+    if 'Jim paths: 0' not in startup.splitlines():
+        raise ValueError(f'Unexpected embedded Jim package search path: {startup}')
+    (out / 'jim-startup.log').write_text(startup, encoding='utf-8')
     subprocess.run([sys.executable, str(HERE / 'test.py'), '--source', str(root / 'source'),
                     '--out', str(out), '--cc', args.cc, '--openocd', str(backend)], check=True)
     # These commands finish during configuration, before implicit init. Do not

@@ -4,7 +4,7 @@
 
 DebugTUI 是基于 GDB/MI 的终端调试工作台，可在 PowerShell、Windows Terminal 或 VS Code 终端中使用。支持源码断点、单步、Watch、寄存器与 SVD 外设查看、单核/多核调试，以及调用工程的 Build / Download 命令。
 
-当前源码版本 **1.4.2**，支持 **Windows x64**。本版减少 Setup 重绘时重复解析配置的开销，修复多位置断点和异常断线后的重连，并更新内置 OpenOCD，保护 R52/R52+ 停机时的 R0、R1。请通过 [GitHub Latest](https://github.com/bei-li16/DebugTUI/releases/latest) 获取完整 ZIP 或 npm 包，成套升级程序与调试工具。详见 [1.4.2 更新与验证范围](docs/release-1.4.2.md)。
+当前源码版本 **1.4.3**，支持 **Windows x64**。本版修复内置 OpenOCD 启动和重连时偶发的网络路径等待，支持 Cortex-M 同批读取 CPUID、ICTR 和 NVIC。请通过 [GitHub Latest](https://github.com/bei-li16/DebugTUI/releases/latest) 获取完整 ZIP 或 npm 包，成套升级程序与调试工具。详见 [1.4.3 更新与验证范围](docs/release-1.4.3.md)。
 
 完整包内置 ARM GDB、OpenOCD、STM32F429 与 THA5102/6104/6206/6412 芯片配置及 STM32F429 SVD。THA SVD 按本地文件打包，THA5102 的 SVD 默认留空。调试时无需 Node、Python 或 VS Code 常驻。工程保存一份 `debug.toml`，通过 Probe、Chip 和 Debug cores 选择目标。多 ELF 用法见 [Bao＋VM 调试](docs/bao-multi-elf.md)。
 

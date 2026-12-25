@@ -6,8 +6,9 @@ use super::{
 };
 use std::collections::BTreeMap;
 
+const CPU_ID: &str = "scb.cpuid";
 pub const PROBE_IDS: &[&str] = &[
-    "scb.cpuid",
+    CPU_ID,
     "scs.ictr",
     "mpu.type",
     "dcb.demcr",
@@ -180,7 +181,80 @@ fn raw(
 }
 
 fn matched(catalogue: &Catalogue, samples: &BTreeMap<&str, &Sample>, context: &Context) -> bool {
-    raw(catalogue, samples, context, "scb.cpuid").and_then(model) == Some(catalogue.cpu.as_str())
+    raw(catalogue, samples, context, CPU_ID).and_then(model) == Some(catalogue.cpu.as_str())
+}
+
+/// ID fields validated by field_allowed also require a matching physical CPU.
+/// The catalogue specifies the capacity register and field, including aliases.
+fn presence_fields<'a>(
+    catalogue: &'a Catalogue,
+    register: &'a super::Register,
+) -> impl Iterator<Item = &'a super::policy::FieldCondition> {
+    catalogue
+        .read_dependencies(register)
+        .into_iter()
+        .flatten()
+        .filter_map(|r| r.present_if.as_ref())
+        .filter(|c| adapted_cpu(&catalogue.cpu) && PROBE_IDS.contains(&c.reg.as_str()))
+}
+
+pub(crate) fn presence_hint(
+    catalogue: &Catalogue,
+    register: &super::Register,
+    facts: &BTreeMap<String, u64>,
+) -> Option<String> {
+    let field = presence_fields(catalogue, register).find(|c| c.evaluate(facts).is_none())?;
+    let mut required = format!("{}.{}", field.reg, field.field);
+    if field.reg != CPU_ID {
+        required = format!("matching {CPU_ID} and {required}");
+    }
+    Some(format!(
+        "Register presence is unknown; need {required} at stopped frame 0. Read together or use Probe caps; no read sent"
+    ))
+}
+
+/// Only promote explicitly requested, unconditional ID reads. Their values must
+/// still pass all normal reader, provenance, owner and identity checks.
+pub(crate) fn order_batch_inputs(catalogue: &Catalogue, order: &mut [(usize, &str)]) -> usize {
+    if order.len() < 2
+        || !adapted_cpu(&catalogue.cpu)
+        || !order.iter().any(|(_, id)| PROBE_IDS.contains(id))
+    {
+        return 0;
+    }
+    let mut inputs: std::collections::BTreeSet<_> = order
+        .iter()
+        .filter_map(|(_, id)| catalogue.register(id))
+        .flat_map(|r| presence_fields(catalogue, r))
+        .map(|c| c.reg.as_str())
+        .collect();
+    if inputs.is_empty() {
+        return 0;
+    }
+    inputs.insert(CPU_ID);
+    inputs.retain(|id| {
+        catalogue.register(id).is_some_and(|r| {
+            matches!(r.reader, Reader::CorePrivate { .. })
+                && r.access == super::Access::Ro
+                && !r.read_side_effect
+                && r.present_if.is_none()
+                && r.conditions.is_empty()
+                && r.access_rule.deny.is_none()
+                && r.access_rule.requires.is_empty()
+                && r.access_rule.need_enable.is_none()
+                && r.access_rule.min_el.is_none()
+        })
+    });
+    // Count positions, not unique IDs. Duplicate reads still use ReadCache.
+    order.sort_by_key(|&(_, id)| match id {
+        _ if !inputs.contains(id) => 2,
+        CPU_ID => 0,
+        _ => 1,
+    });
+    order
+        .iter()
+        .take_while(|(_, id)| inputs.contains(id))
+        .count()
 }
 
 /// Keep raw samples for diagnostics, but only validated ID fields can authorize optional instances.
@@ -193,7 +267,7 @@ pub(super) fn field_allowed(
     if !adapted_cpu(&catalogue.cpu) || !PROBE_IDS.contains(&id) {
         return true;
     }
-    if id == "scb.cpuid" {
+    if id == CPU_ID {
         return raw(catalogue, samples, context, id).is_some();
     }
     if !matched(catalogue, samples, context) {

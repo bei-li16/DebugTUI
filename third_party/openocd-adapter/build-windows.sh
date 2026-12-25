@@ -103,8 +103,17 @@ sed -e "s|@prefix@|$prefix|g" -e 's|@exec_prefix@|${prefix}|g' \
 (cd "$output/build" && "$source_dir/configure" --build="$build_host" --host=x86_64-w64-mingw32 \
     --prefix=/ --enable-internal-jimtcl --enable-internal-libjaylink --enable-jlink \
     --enable-cmsis-dap --enable-cmsis-dap-v2 --enable-stlink --enable-ftdi \
-    --enable-dummy --enable-remote-bitbang --disable-doxygen-html && \
-    make -j"$jobs" && make DESTDIR="$output/install" install)
+    --enable-dummy --enable-remote-bitbang --disable-doxygen-html)
+# With --prefix=/ Jim appends /lib/jim, a UNC share on Windows. The JSON
+# extension searches it before OpenOCD processes even --version. This build
+# ships no external Jim packages. Use an empty Tcl list (undef defaults to
+# the working directory). OpenOCD's own script lookup is independent.
+jim_config="$output/build/jimtcl/jimautoconf.h"
+grep -Eq '^#define[[:space:]]+TCL_LIBRARY[[:space:]]+"//lib/jim"$' "$jim_config" || {
+    echo "Unexpected Jim Tcl library path; review embedded package lookup" >&2; exit 1;
+}
+sed -i 's|^#define[[:space:]]\+TCL_LIBRARY[[:space:]]\+"//lib/jim"$|#define TCL_LIBRARY ""|' "$jim_config"
+(cd "$output/build" && make -j"$jobs" && make DESTDIR="$output/install" install)
 cp "$prefix/bin/libusb-1.0.dll" "$prefix/bin/libhidapi-0.dll" "$output/install/bin/"
 python3 "$adapter_dir/windows.py" stage --root "$output" --cross "$cross"
 echo "Candidate and corresponding source retained in $output; native Windows verification is still required."

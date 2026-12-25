@@ -30,6 +30,14 @@ class WindowsPackageTests(unittest.TestCase):
     def closure(self):
         return windows.dll_closure(self.binaries, OBJDUMP, SYSTEM_DLLS)
 
+    def test_no_implicit_jim_network_lookup(self):
+        windows.check_jim_library(CANDIDATE / 'bin/openocd.exe')
+        for unc in (b'//lib/jim', rb'\\LIB\jim'):
+            old = self.root / 'stale.exe'
+            old.write_bytes(b'MZ\x00' + unc + b'\x00')
+            with self.assertRaisesRegex(ValueError, 'UNC share'):
+                windows.check_jim_library(old)
+
     def test_real_pe_dependencies_are_complete(self):
         self.copy_binaries()
         dependencies = self.closure()

@@ -16,6 +16,45 @@ pub(super) fn run_probe(p: Project) -> (EngineHandle, Value) {
 }
 
 #[test]
+fn batch_cannot_probe_unrequested_or_protected_capacity_registers() {
+    for manual in [false, true] {
+        let (mut p, out, mi, memory) = fixture("cortex-m4");
+        let mut c = Catalogue::builtin("cortex-m4").unwrap();
+        c.registers
+            .retain(|r| matches!(r.id.as_str(), "scb.cpuid" | "scs.ictr" | "nvic.iser0"));
+        let ictr = c.registers.iter_mut().find(|r| r.id == "scs.ictr").unwrap();
+        ictr.access_rule.deny = Some("fixture forbids capacity reads".into());
+        p.registers.catalogue = out.join("restricted.toml");
+        fs::write(&p.registers.catalogue, toml::to_string(&c).unwrap()).unwrap();
+        fs::write(
+            memory,
+            json!({"localhost:4900":values(0x410fc241,2,8,true)}).to_string(),
+        )
+        .unwrap();
+        let engine = coordinator::spawn(p);
+        call(&engine, 1, "connect", json!({}));
+        let first = call(
+            &engine,
+            2,
+            "registers_read",
+            json!({"ids":["nvic.iser0","scb.cpuid"],"manual":manual}),
+        );
+        assert_eq!(first["samples"][0]["state"], "unavailable");
+        let second = call(
+            &engine,
+            3,
+            "registers_read",
+            json!({"ids":["scs.ictr","nvic.iser0"],"manual":manual}),
+        );
+        assert_eq!(second["samples"][0]["reason"], "access_restricted");
+        assert_eq!(second["samples"][1]["state"], "unavailable");
+        assert_eq!(reads(&mi), ["-data-read-memory-bytes 0xe000ed00 4"]);
+        call(&engine, 4, "quit", json!({}));
+        no_mutations(&mi);
+    }
+}
+
+#[test]
 fn probe_honors_selected_permissions_effects_conditions_and_reader_overrides() {
     for mode in [
         "write_only",

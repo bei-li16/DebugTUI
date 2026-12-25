@@ -115,7 +115,9 @@ sh third_party/openocd-adapter/build-windows.sh /tmp/openocd-windows-new
 
 脚本不安装主机依赖，不覆盖已有输出路径。`OPENOCD_CROSS_PREFIX` 可指定工具前缀，编译器的目标必须是 `x86_64-w64-mingw32`。固定的 libusb 1.0.30 归档 SHA-256、HIDAPI 0.15.0 和 LibJaylink 提交及许可选择见 `windows-dependencies.lock.json`；Jim Tcl 和 OpenOCD 提交仍由 `source.lock.json` 管理。HIDAPI 的 Windows 单文件嵌入方式已包含描述符重建代码，不能再重复编译该 C 文件。构建隔离 pkg-config 主机库，明确指定 build/host，不借 WSL 的 Windows 程序互操作误判为原生编译。
 
-需要 MinGW 及 GCC runtime 的版权文本；默认从编译器安装前缀的 `share/doc/` 读取 Debian/Ubuntu 文件。其他工具链可在调用 `windows.py stage` 时提供 `--mingw-license` 和 `--gcc-license`。本批使用 Ubuntu 22.04 的 GCC 10 POSIX MinGW-w64 工具链。源码固定不意味着产物逐字节可复现：OpenOCD 构建时间、工具链与路径会影响文件哈希，实际编译器版本及哈希记入 `install/PROVENANCE.json`。
+需要 MinGW 及 GCC runtime 的版权文本，默认从编译器安装前缀的 `share/doc/` 读取 Debian/Ubuntu 文件。其他工具链可在调用 `windows.py stage` 时提供 `--mingw-license` 和 `--gcc-license`。OpenOCD 构建时间、工具链与路径会影响文件哈希，实际编译器版本及哈希记入 `install/PROVENANCE.json`。
+
+Windows 内置版本只使用静态 Jim 扩展。构建脚本在配置后将生成的 `TCL_LIBRARY` 设为空列表，避免 `--prefix=/` 派生的 `//lib/jim` 使 JSON 扩展在解析命令行前访问 UNC 共享。打包时检查二进制，原生验证时检查 `auto_path` 为空并加载各探针配置。OpenOCD 的 `-s`、`find` 和项目脚本目录不受影响。
 
 输出包含 OpenOCD、完整脚本、libusb／HIDAPI DLL、两份现有 F429 配置、许可、每个文件的字节数／SHA-256、依赖导入表、`corresponding-source.zip` 和候选运行包。源码包保留完整 OpenOCD／Jim Tcl／LibJaylink／HIDAPI checkout、Git 对象、libusb 原始归档和构建／测试配方。解压源码包后，把它作为脚本的第二个参数，可从这些缓存提交构建全新目录而不下载源代码；主机工具链仍需事先准备。
 

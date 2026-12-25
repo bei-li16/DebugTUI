@@ -55,7 +55,7 @@
   "timer_protocol": "debugtui-armv8-timer-1 external-identity current-el dspsr dlr scratch-readback no-mode-change stop-on-fault",
   "pmu_protocol": "debugtui-armv8-pmu-1 external-identity current-el fresh-count direct-index mrrc64 no-enable no-selector-write stop-on-fault",
   "gic_protocol": "debugtui-armv8-gic-1 external-identity current-el fresh-capacity physical-icc hyp-ich no-ack no-enable stop-on-fault",
-  "windows_candidate_sha256": "b5429f5495e37384b1965275e4957014f61a9c3ec719477527c71aeb7b2060bd",
+  "windows_candidate_sha256": "34951a78d8b591e8c19e59e6c17cd9fe168e580987eda86e0533062b58fb4e1b",
   "linux_candidate_sha256": "f18c427139b4935c720f502970b2cc5148f91539e2dc2a18522183fae0569e7a",
   "r52_core_protocol": "debugtui-r52-core-1 external-identity current-el2 dspsr dlr fresh-capacity scratch-readback stop-on-fault",
   "r52_selector_protocol": "debugtui-r52-selector-2 expected-midr external-identity current-el2 dspsr dlr fresh-capacity selector-readback isb scratch-readback stop-on-fault",

@@ -152,6 +152,83 @@ fn no_mutations(path: &Path) {
 }
 
 #[test]
+fn nvic_batch_uses_only_requested_physical_evidence_and_preserves_response_order() {
+    for (cpu, cpuid, reverse) in [
+        ("cortex-m3", 0x412fc231, false),
+        ("cortex-m4", 0x410fc241, true),
+        ("cortex-m7", 0x411fc271, true),
+    ] {
+        let (mut p, _out, mi, memory) = fixture(cpu);
+        if cpu == "cortex-m4" {
+            p.registers.catalogue =
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("profiles/registers/stm32f429.toml");
+        }
+        let mut bytes = values(cpuid, 2, 8, false);
+        bytes["0xe000e104"] = json!("2000001c");
+        let supply = |data: &Value| {
+            fs::write(&memory, json!({"localhost:4900":data}).to_string()).unwrap();
+        };
+        supply(&bytes);
+        let engine = coordinator::spawn(p);
+        call(&engine, 1, "connect", json!({}));
+        let batch = |id, ids: Value, manual| {
+            call(
+                &engine,
+                id,
+                "registers_read",
+                json!({"ids":ids,"manual":manual}),
+            )["samples"]
+                .clone()
+        };
+        let denied = batch(2, json!(["nvic.iser1"]), true);
+        assert_eq!(denied[0]["state"], "unavailable");
+        for hint in ["scb.cpuid", "scs.ictr.INTLINESNUM", "Probe caps"] {
+            assert!(
+                denied[0]["detail"].as_str().unwrap().contains(hint),
+                "{denied}"
+            );
+        }
+        assert!(reads(&mi).is_empty());
+        let mut ids = ["scb.cpuid", "scs.ictr", "nvic.iser1", "nvic.iser3"];
+        if reverse {
+            ids.reverse();
+        }
+        let result = batch(3, json!(ids), false);
+        for (s, id) in result.as_array().unwrap().iter().zip(ids) {
+            assert_eq!(s["id"], id);
+            match id {
+                "nvic.iser1" => assert_eq!(s["value"]["hex"], "0x1c000020", "{s}"),
+                "nvic.iser3" => assert_eq!(s["state"], "unsupported", "{s}"),
+                _ => assert_eq!(s["state"], "valid"),
+            }
+        }
+        assert_eq!(result.as_array().unwrap().len(), ids.len());
+        assert_eq!(
+            reads(&mi),
+            [
+                "-data-read-memory-bytes 0xe000ed00 4",
+                "-data-read-memory-bytes 0xe000e004 4",
+                "-data-read-memory-bytes 0xe000e104 4",
+            ]
+        );
+        // A newly failed or contradictory observation must supersede the old proof
+        // even when the dependent came first and the user explicitly requested it.
+        bytes.as_object_mut().unwrap().remove("0xe000e004");
+        supply(&bytes);
+        let failed = batch(4, json!(["nvic.iser1", "scs.ictr"]), true);
+        assert_eq!(failed[0]["state"], "unavailable");
+        assert_eq!(failed[1]["state"], "error");
+        assert_eq!(reads(&mi).len(), 4);
+        supply(&values(0, 2, 8, false));
+        let mismatch = batch(5, json!(["nvic.iser1", "scs.ictr", "scb.cpuid"]), true);
+        assert_eq!(mismatch[0]["state"], "unavailable");
+        assert_eq!(reads(&mi).len(), 6);
+        call(&engine, 6, "quit", json!({}));
+        no_mutations(&mi);
+    }
+}
+
+#[test]
 fn shipped_m_models_probe_actual_ids_and_bound_nvic_reads_without_writes() {
     for (cpu, cpuid, ictr, regions, trace) in [
         ("cortex-m3", 0x412fc231, 0, 0, false),

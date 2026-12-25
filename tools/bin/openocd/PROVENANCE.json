@@ -1,11 +1,11 @@
 {
   "banked_protocol": "debugtui-armv8-banked-2 external-identity current-el dspsr dlr mrs physical-readback no-mode-change stop-on-fault",
   "board_tests_executed": false,
-  "compiler_sha256": "260b0d734871a82030aaaa446338cd1dd1a48efeec119a110c0379b73a7ce972",
-  "compiler_version": "x86_64-w64-mingw32-gcc-win32 (GCC) 13-win32\nCopyright (C) 2023 Free Software Foundation, Inc.\nThis is free software; see the source for copying conditions.  There is NO\nwarranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.",
+  "compiler_sha256": "80b5f276b29b03fdb62f896625c568d0ada3bc730a37024a9f6a0d491e1a28fd",
+  "compiler_version": "x86_64-w64-mingw32-gcc-win32 (GCC) 10-win32 20220113\nCopyright (C) 2020 Free Software Foundation, Inc.\nThis is free software; see the source for copying conditions.  There is NO\nwarranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.",
   "corresponding_source": {
     "name": "corresponding-source.zip",
-    "sha256": "0ed20c70d1d450f400327c183dc225801a9f9962631a6335b3b82d5267fa26f2"
+    "sha256": "6734b2c23b434470b299a4f02c7d4d1e853f0c8c62eda8d95e83f7210d3e944e"
   },
   "dependency_sources": {
     "format": 1,
@@ -58,20 +58,20 @@
       "sha256": "edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6"
     },
     "PROVENANCE.txt": {
-      "bytes": 1292,
-      "sha256": "9443ba76fe9fd7cbbca55992fc800a52b61f03a66bbe1f280ee68a86e2e8c4a0"
+      "bytes": 1371,
+      "sha256": "81c1c48bf914629c67bf92955d1b50b461298a4df8451bd0b51e2673e8424214"
     },
     "bin/libhidapi-0.dll": {
-      "bytes": 64203,
-      "sha256": "b31903e7a6e3a0d28561e734b5df89bd038babcdc6e1a163f4227ce937dc573f"
+      "bytes": 62665,
+      "sha256": "46c27ae6504f0c154953f8cd58630f0d97314af104570564278bb80c2e4592c9"
     },
     "bin/libusb-1.0.dll": {
-      "bytes": 227005,
-      "sha256": "87980bc54152d10147cc6175d9a96e760a5eb2382d5f9ea1c135d0c65d39b1b2"
+      "bytes": 226971,
+      "sha256": "a02665d2efee5448b8c96b97a160e43a9f5aa19f7eff9b3594c8bc8f63560fb2"
     },
     "bin/openocd.exe": {
-      "bytes": 4142052,
-      "sha256": "b5429f5495e37384b1965275e4957014f61a9c3ec719477527c71aeb7b2060bd"
+      "bytes": 4237797,
+      "sha256": "34951a78d8b591e8c19e59e6c17cd9fe168e580987eda86e0533062b58fb4e1b"
     },
     "licenses/COPYING.LibJaylink": {
       "bytes": 18092,
@@ -90,8 +90,8 @@
       "sha256": "a481f772f7a53335f13b32c6c54eb1c8577ce97704edd3757ab7ed4287a8e96a"
     },
     "licenses/COPYRIGHT.MinGW": {
-      "bytes": 37808,
-      "sha256": "af23297b7d17e8e31817a5d58088de6fdafe34705bb5a7d1d330f08711b31314"
+      "bytes": 35569,
+      "sha256": "a88b3bc93337100ff09d32850afcc18d367cc6f069380029e40d4cf3fa6c40e2"
     },
     "licenses/LICENSE.HIDAPI": {
       "bytes": 530,
@@ -316,43 +316,43 @@
   "native_backend_test": {
     "backend_commands_passed": true,
     "backend_path": "bin/openocd.exe",
-    "backend_sha256": "b5429f5495e37384b1965275e4957014f61a9c3ec719477527c71aeb7b2060bd",
-    "backend_version": "Open On-Chip Debugger 0.12.0+dev-gd3ebb8d-dirty (2026-12-25-11:02)\nLicensed under GNU GPL v2\nFor bug reports, read\n\thttp://openocd.org/doc/doxygen/bugs.html",
+    "backend_sha256": "34951a78d8b591e8c19e59e6c17cd9fe168e580987eda86e0533062b58fb4e1b",
+    "backend_version": "Open On-Chip Debugger 0.12.0+dev-gd3ebb8d-dirty (2026-12-25-16:16)\nLicensed under GNU GPL v2\nFor bug reports, read\n\thttp://openocd.org/doc/doxygen/bugs.html",
     "banked_protocol": "debugtui-armv8-banked-2 external-identity current-el dspsr dlr mrs physical-readback no-mode-change stop-on-fault",
-    "banked_transaction_binary_sha256": "b8b2a52b99da515f3fdcb253261a17f65f7f41f59257c56392e42da98ef6c6d1",
+    "banked_transaction_binary_sha256": "52eb7ad09ae7629b9b4347b4c9b8008915068e7c87bcf0bd031b7ea29e6b4be1",
     "banked_transaction_passed": true,
     "board_tests_executed": false,
     "gic_protocol": "debugtui-armv8-gic-1 external-identity current-el fresh-capacity physical-icc hyp-ich no-ack no-enable stop-on-fault",
-    "gic_transaction_binary_sha256": "7976750dc208aa3a132f65cd5d7f11f291906d8ed74e279c4ad1f3a4897cf14b",
+    "gic_transaction_binary_sha256": "5f4cb70be208c27881210f1cff7de067c306c24dce6e9e9c60d7a8d056ec9f33",
     "gic_transaction_passed": true,
     "limitations": [
       "Transport/exception execution requires the deferred physical-core cases."
     ],
     "patch_sha256": "44f99f774d64773d2c077f4e9188a50c672a0203764a399210c069653d92cb91",
     "pmu_protocol": "debugtui-armv8-pmu-1 external-identity current-el fresh-count direct-index mrrc64 no-enable no-selector-write stop-on-fault",
-    "pmu_transaction_binary_sha256": "2e51b3c964bbddbde178d4b340055000b887a3d09f5639787a13dc30949d66d6",
+    "pmu_transaction_binary_sha256": "bbde1030d49e1bbe6a432b4c419fda7f21548a4b4453271818e44fbbbac49394",
     "pmu_transaction_passed": true,
     "r52_core_protocol": "debugtui-r52-core-1 external-identity current-el2 dspsr dlr fresh-capacity scratch-readback stop-on-fault",
-    "r52_core_transaction_binary_sha256": "896442d7cd8f341ba359d45c2fa8406f4dca1b748665743852422642e6b55387",
+    "r52_core_transaction_binary_sha256": "1c885732584b32d86e53302c6744292ecf9dd5580416b6d32caed9ee4b0a39a6",
     "r52_core_transaction_passed": true,
     "r52_selector_protocol": "debugtui-r52-selector-2 expected-midr external-identity current-el2 dspsr dlr fresh-capacity selector-readback isb scratch-readback stop-on-fault",
-    "r52_selector_transaction_binary_sha256": "1902af5e0f0a6870016825443f85015f3283c580b1200147558b1543e3a94c16",
+    "r52_selector_transaction_binary_sha256": "1acaa24248b97cd7feca7b55a512a5478ae0706dba035901e04f28f3f7575e39",
     "r52_selector_transaction_passed": true,
     "revision": "d3ebb8d2b9adbfd9a13072e8e446f424b5ff3c0e",
     "timer_protocol": "debugtui-armv8-timer-1 external-identity current-el dspsr dlr scratch-readback no-mode-change stop-on-fault",
-    "timer_transaction_binary_sha256": "50e4339e0a63645fec70de9e2ce7ad6e612b8cc0d618e2dc7298efb6c14c643c",
+    "timer_transaction_binary_sha256": "b871a6798bd138c13a50a2fd3755ea51d3fc2053442dd6e53fca80f36c4c6acd",
     "timer_transaction_passed": true,
-    "transaction_binary_sha256": "2b5b9000426922ccd82198754838cc32707b85dcc4e91879173fbd0bd26e1486",
+    "transaction_binary_sha256": "3d1c27256af3b6bbdf43671349adbdf85ac85f0727021f2d5cca90a9b94e2351",
     "transaction_passed": true,
     "vfp_control_write_protocol": "debugtui-armv8-vfp-control-write-1 fpscr raw32 vmsr vmrs fresh-merge external-identity current-el scratch-readback no-enable stop-on-fault expected-proof",
-    "vfp_control_write_transaction_binary_sha256": "c034b951267bbe593b94b6cd724c1eda982ba4bf28a3fab2878df6c050dda256",
+    "vfp_control_write_transaction_binary_sha256": "7d62c96d711541087cfb74c583a67a8d14e7d8127ac61b5539c5345d26906804",
     "vfp_control_write_transaction_passed": true,
     "vfp_protocol": "debugtui-armv8-vfp-2 external-identity current-el dspsr dlr vmrs pair-readback no-enable stop-on-fault",
-    "vfp_transaction_binary_sha256": "cc4e8954fba08d1f452265bf97418f83df1e299aed48205338ebbe80b48c72bb",
+    "vfp_transaction_binary_sha256": "4242e1dcd91d3eb792778e8570e0f5d95ab3bfdc69f27d5ad58c551d4e08610d",
     "vfp_transaction_passed": true,
     "vfp_write_deferred_driver_passed": true,
     "vfp_write_protocol": "debugtui-armv8-vfp-write-3 expected-d13-midr external-identity current-el dspsr dlr vmov raw-pair fresh-merge scratch-readback no-enable stop-on-fault",
-    "vfp_write_transaction_binary_sha256": "c034b951267bbe593b94b6cd724c1eda982ba4bf28a3fab2878df6c050dda256",
+    "vfp_write_transaction_binary_sha256": "7d62c96d711541087cfb74c583a67a8d14e7d8127ac61b5539c5345d26906804",
     "vfp_write_transaction_passed": true
   },
   "native_profiles_verified": [
@@ -387,11 +387,11 @@
   "r52_selector_protocol": "debugtui-r52-selector-2 expected-midr external-identity current-el2 dspsr dlr fresh-capacity selector-readback isb scratch-readback stop-on-fault",
   "recipe_sha256": {
     "0001-debugtui-armv8-register-adapter.patch": "44f99f774d64773d2c077f4e9188a50c672a0203764a399210c069653d92cb91",
-    "build-windows.sh": "457ef342bd2b69837010060406730f06a8aed0320ac4ac66fe6c38649cf1ed9b",
-    "source.lock.json": "472ab50a26b927aa35ac25c08ac096a2693caa15afbc2bb5c5e655658fc76a94",
+    "build-windows.sh": "0ad0277aa24e0a289ce8424cfbf88f67cedeb7840f11649108dcb0850cf836a9",
+    "source.lock.json": "b598539a7f4561ed1b54c6a7c838338adee9c0ebbe328fa812558fec6d1050b9",
     "test.py": "8f92c6c4b7908a880b7664affbba0f7fc305cb924cb31adcaa5297054c325f34",
     "windows-dependencies.lock.json": "f5ddb6ef226bce85981dfec853a10c9bebd721857341b55ecc07caaacd84c2c1",
-    "windows.py": "8b13f69c42ac574faa4f32efa379f570abab5834b660146767cdb1521b8e563b"
+    "windows.py": "6f012ed9e5b70441f383823797619fe99f070ec626dfe2b2f5eca31251642fe7"
   },
   "source_revision": "d3ebb8d2b9adbfd9a13072e8e446f424b5ff3c0e",
   "target": "x86_64-w64-mingw32",

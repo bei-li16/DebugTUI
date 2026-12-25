@@ -3,7 +3,7 @@ use super::*;
 use crate::registers::provenance::{Access, Derivation, Phase, Provenance, Route};
 use crate::registers::{
     Catalogue, Context, Implementation, RawValue, Reader, Reason, Register, Sample, SampleView,
-    State,
+    State, m_profile,
 };
 use std::collections::BTreeMap;
 use std::sync::atomic::AtomicU64;
@@ -13,7 +13,7 @@ pub(super) struct ReadCache {
     values: BTreeMap<String, RawValue>,
     pub(super) provenance: BTreeMap<String, Provenance>,
     manual: bool,
-    /// A bounded in-progress probe's evidence, not published as a snapshot.
+    /// Evidence local to this probe or read batch, unpublished until it completes.
     pub(super) facts: Option<BTreeMap<String, u64>>,
 }
 
@@ -446,9 +446,19 @@ impl Engine {
         if self.r52_reprobe_required {
             return Err("Physical MIDR changed; probe the current context before reading".into());
         }
-        let mut samples = Vec::new();
+        // Read only requested, safe identity inputs ahead of their consumers.
+        // Do not publish partial samples or change the response order.
+        let mut order: Vec<_> = ids.into_iter().enumerate().collect();
+        let input_count = if read_state == state::STOPPED && context.frame == 0 {
+            m_profile::order_batch_inputs(&catalogue, &mut order)
+        } else {
+            0
+        };
+        let mut results: Vec<(usize, Sample)> = Vec::with_capacity(order.len());
+        let mut observations = None;
+        let topology = self.register_topology();
         let mut frame_proof = None;
-        for id in ids {
+        for (index, id) in order {
             self.check_register_read_cancelled()?;
             self.drain_memory_notices();
             if self.register_context() != context
@@ -458,26 +468,42 @@ impl Engine {
                 break;
             }
             let register = catalogue.register(id).unwrap();
+            if input_count > 0 && results.len() == input_count {
+                // Include failed attempts: a newer failure revokes an older
+                // observation, even when both timestamps fall in the same ms.
+                let mut current = self.snapshot.register_samples.clone();
+                current.extend(results.iter().map(|(_, sample)| sample.clone()));
+                values.facts = Some(catalogue.observation_facts_for_owners(
+                    &self.project.registers.facts,
+                    self.snapshot.register_probe.as_ref(),
+                    &current,
+                    &context,
+                    &topology,
+                ));
+                observations = Some(current);
+            }
             let evidence = catalogue
                 .eligibility_with_owners(
                     register,
                     &self.project.registers.facts,
                     self.snapshot.register_probe.as_ref(),
-                    &self.snapshot.register_samples,
+                    observations
+                        .as_deref()
+                        .unwrap_or(&self.snapshot.register_samples),
                     &context,
-                    &self.register_topology(),
+                    &topology,
                 )
                 .with_catalogue_source(&catalogue_source);
             let implementation = evidence.implementation;
             let (readable, side_effect) = catalogue.read_policy(register);
-            let mut topology = self.project.registers.topology.clone();
-            if topology.chip.is_empty() {
-                topology.chip = self.project.debug.chip.clone();
-            }
             let owner = topology.owner(register.scope, &context.core);
             let (view, source, gdb_name) = self.register_sample_origin(register, &catalogue);
+            let facts = values
+                .facts
+                .clone()
+                .unwrap_or_else(|| self.effective_register_facts());
             let access_denial = self
-                .register_access_denial(&catalogue, register, &self.effective_register_facts())
+                .register_access_denial(&catalogue, register, &facts)
                 .or_else(|| {
                     if read_state == state::RUNNING {
                         crate::registers::running::denial(
@@ -535,7 +561,8 @@ impl Engine {
                 && catalogue.has_presence_rule(register)
             {
                 sample.state = State::Unavailable;
-                sample.detail = "Register presence is unknown; read the defining field or probe capabilities first".into();
+                sample.detail = m_profile::presence_hint(&catalogue, register, &facts)
+                    .unwrap_or_else(|| "Register presence is unknown; read the defining field or probe capabilities first".into());
             } else if side_effect && !manual {
                 sample.detail = "Reading has side effects; explicit manual read required".into();
             } else if implementation == Implementation::Unknown
@@ -623,7 +650,7 @@ impl Engine {
             if manual && let Some(provenance) = &mut sample.provenance {
                 provenance.acquisition = crate::registers::provenance::Acquisition::ManualRead;
             }
-            samples.push(sample);
+            results.push((index, sample));
             if self.register_context() != context
                 || self.snapshot.state != read_state
                 || (read_state == state::RUNNING && self.memory_context_epoch != read_epoch)
@@ -633,6 +660,8 @@ impl Engine {
         }
         self.check_register_read_cancelled()?;
         self.drain_memory_notices();
+        results.sort_by_key(|(index, _)| *index);
+        let mut samples: Vec<_> = results.into_iter().map(|(_, sample)| sample).collect();
         for sample in &mut samples {
             if !matches!(
                 self.snapshot.state.as_str(),

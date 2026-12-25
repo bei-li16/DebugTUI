@@ -1,9 +1,10 @@
 DebugTUI-patched Open On-Chip Debugger (win32-x64)
-Version string: Open On-Chip Debugger 0.12.0+dev-gd3ebb8d-dirty (2026-12-25-11:02)
+Version string: Open On-Chip Debugger 0.12.0+dev-gd3ebb8d-dirty (2026-12-25-16:16)
 Source: https://github.com/openocd-org/openocd d3ebb8d2b9adbfd9a13072e8e446f424b5ff3c0e
         Jim Tcl d5243a25c488dfe751ef218828f13516e04ea2ba
         + third_party/openocd-adapter/0001-debugtui-armv8-register-adapter.patch
-Build: x86_64-w64-mingw32-gcc 13-win32 using the pinned dependencies and build recipe.
+Build: x86_64-w64-mingw32-gcc 10-win32 using the pinned dependencies and build recipe.
+       Embedded Jim Tcl has an empty package search path to avoid UNC lookups.
 Corresponding source: corresponding-source.zip for this development build. Its SHA-256,
         the patch, compiler and dependency identifiers, and the hashes and sizes of the
         distributed files are recorded in PROVENANCE.json.

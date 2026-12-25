@@ -21,9 +21,9 @@
 \definecolor{accent}{HTML}{A65028}
 \definecolor{pale}{HTML}{F2F5F7}
 \definecolor{line}{HTML}{B7C8D2}
-\newcommand{\ManualVersion}{1.4.2}
-\newcommand{\ManualRevisionDate}{2026-12-25}
-\hypersetup{pdftitle={DebugTUI 用户手册：实现、架构与嵌入式调试},pdfauthor={DebugTUI 工程文档},pdfsubject={v\ManualVersion{} · 多位置断点、断线恢复和 R52 停机现场}}
+\newcommand{\ManualVersion}{1.4.3}
+\newcommand{\ManualRevisionDate}{2026-12-26}
+\hypersetup{pdftitle={DebugTUI 用户手册：实现、架构与嵌入式调试},pdfauthor={DebugTUI 工程文档},pdfsubject={v\ManualVersion{} · OpenOCD 启动、重连与 NVIC 同批读取}}
 \ctexset{section={format=\Large\bfseries\color{ink}},subsection={format=\large\bfseries\color{ink}}}
 \pagestyle{fancy}\fancyhf{}
 \fancyhead[L]{\small\sffamily DebugTUI / User Manual}
@@ -73,8 +73,8 @@
 \vfill
 \begin{tabular}{@{}ll}
 工程版本 & \ManualVersion{} / 工程配置 version = 3\\
-源码基线 & \code{v1.4.1}（\code{93076cc}）\\
-修订范围 & 工程预览、多位置断点、断线恢复与 R52 停机现场\\
+源码基线 & \code{v1.4.2}（\code{a7318f6}）\\
+修订范围 & 内置 OpenOCD 启动与重连、NVIC 同批读取\\
 修订日期 & \ManualRevisionDate{}（Asia/Singapore）\\
 适用平台 & Windows x64\\
 文档附件 & \texttt{debugtui-usermanual-\ManualVersion}（PDF / TeX）
@@ -86,7 +86,7 @@
 \addcontentsline{toc}{section}{阅读说明与证据范围}
 本手册面向使用者、芯片适配人员和维护者，以本地 Rust 实现、TOML、板级脚本和测试证据说明调试链路。第三方 OpenOCD/GDB 按实际版本及接口分析，不属于 DebugTUI 自研代码。
 
-1.4.2 减少 Setup 重绘时重复解析工程配置的开销，修复多位置断点和异常断线恢复，并更新内置 OpenOCD。使用 R52/R52+ 时请完整升级工具包。发布附件及测试范围见 \path{validation-1.4.2.json} 和 \path{SHA256SUMS.txt}。历史测试只对应原版本、固件和硬件组合。
+1.4.3 修复内置 OpenOCD 启动和重连时偶发的网络路径等待，并改进 Cortex-M 的 NVIC 同批读取。请完整升级工具包。验证范围和附件摘要见 \path{validation-1.4.3.json} 和 \path{SHA256SUMS.txt}。历史测试只对应原版本、固件和硬件组合。
 
 F-16R 的既有 Windows release 配对软件回放中，500 步进程 CPU 时间中位数从 \code{60fab55} 基线到目录共享候选降低 58.89\%；在共享目录基线 \code{007282f} 上预编码内置声明，峰值工作集中位数再降低 60.67\%。两项指标和基线不同；不保证其他工程、实板或工作负载获得同一降幅。
 
@@ -186,28 +186,28 @@ Symbol images 中的 Save config/Ctrl+S 直接保存工程，包含尚未按 Ent
 \newsection{安装、首次启动与日常工作流}
 
 \subsection{准备材料、安装与升级}
-准备匹配的 ELF、探针驱动和板级连接。没有专用芯片描述时也可使用 Generic GDB。以下示例针对 1.4.2，安装包、EXE 与校验和应来自同一版本。
+准备匹配的 ELF、探针驱动和板级连接。没有专用芯片描述时也可使用 Generic GDB。以下示例针对 1.4.3，安装包、EXE 与校验和应来自同一版本。
 \par\noindent\begin{minipage}{\linewidth}
 \begin{lstlisting}
 # PowerShell: fixed version, after it is published.
 $base = "https://github.com/bei-li16/DebugTUI/releases/"
-$asset = $base + "download/v1.4.2/debugtui-cli.tgz"
+$asset = $base + "download/v1.4.3/debugtui-cli.tgz"
 $installArgs = @("install", "-g", "--prefer-online",
   "--ignore-scripts=false", "--foreground-scripts", $asset)
 npm.cmd @installArgs
 debugtui --version
-# debugtui 1.4.2
+# debugtui 1.4.3
 
 # Alternative: track the current public release.
 $installArgs[-1] = $base + "latest/download/debugtui-cli.tgz"
 npm.cmd @installArgs
 
 # Local archive / removal:
-npm.cmd install -g ./debugtui-cli-1.4.2.tgz
+npm.cmd install -g ./debugtui-cli-1.4.3.tgz
 npm.cmd uninstall -g @debugtui/cli
 \end{lstlisting}
 \end{minipage}\par
-便携用户完整解压 \path{debugtui-1.4.2-win-x64.zip} 后运行 EXE。升级前正常退出旧程序；用 \code{Get-Command debugtui -All} 排查 PATH 中多份安装，并核对附件 \path{SHA256SUMS.txt}。工程 TOML 和包外用户扩展保留；内置文件随包更新，自定义内容应放入工程或用户扩展目录。独立 EXE 需配套工具资源或引用已有工具环境。
+便携用户完整解压 \path{debugtui-1.4.3-win-x64.zip} 后运行 EXE。升级前正常退出旧程序；用 \code{Get-Command debugtui -All} 排查 PATH 中多份安装，并核对附件 \path{SHA256SUMS.txt}。工程 TOML 和包外用户扩展保留；内置文件随包更新，自定义内容应放入工程或用户扩展目录。独立 EXE 需配套工具资源或引用已有工具环境。
 
 用户目录默认是 \path{%LOCALAPPDATA%/debugtui/profiles}，也可用 \code{DEBUGTUI_CONFIG_DIR} 指定根目录。npm 的 postinstall 调用 \code{debugtui --init-profiles} 初始化/校验扩展；已有客户文件保留，不连接板卡。缺少 SVD 时可继续基础调试，外设视图需另行提供匹配文件；可选 THA6 SVD 是否随包以具体 Release 清单为准。本手册 PDF/TeX 与运行包里的 Markdown 文档分别交付。
 
@@ -678,6 +678,8 @@ Total 为全部定义；Shown 为筛选、展开后的寄存器行数，含视�
 Probe 先核对实际 CPUID/MIDR 和物理上下文，再读取已适配的身份/容量。M 核 MPU、DWT、FPB、FPU 由当前物理观测决定；NVIC 优先级位数/IRQ 名称分别记录 SVD 或显式配置来源，配置不能冒充物理存在证据。DEMCR.TRCENA 未使能、FPU 能力未知或身份冲突时保留原因，不自动修改使能位。
 
 1.2.4 起 Probe 全程使用已经继承和芯片覆盖的最终 catalogue；缺项、RO/WO、读副作用、owner、权限及访问条件均在 I/O 前检查。不得拿通用 M4 模板绕过 F429 对 MVFR2 等项的限制。通用 \code{discovery} 可声明最多 128 个有界附加读取、64 条规则，每条最多 64 个同上下文字段条件；其内容不包含命令或 writer。配置声明、旧样本和读失败都不能生成新物理证明。
+
+1.4.3 起，暂停并选择物理帧 0 后，可用 \code{registers_read} 同批请求 \code{scb.cpuid}、\code{scs.ictr} 和 \code{nvic.iser1}，顺序不限。缺少可信证据时，单独读取 NVIC 不会触发额外探测。可执行 Probe caps 后重试。
 
 F429 的 discovery 通过 CPUID、ROM 表项、CID/PID/DEVTYPE，再到 TPIU/ETM 的已适配身份和能力字段逐级核实；地址和判据在芯片 TOML。能力读成功不等于 Trace 已采集，Host 没有 SWO/ETM 解码面板，不自动解锁、开启 Trace 或进入集成测试模式。DHCSR、SysTick CTRL、DWT FUNCTION 等有副作用或专用条件的项遵守手动读取策略。
 
@@ -1780,10 +1782,10 @@ core1-only 在 Setup 直接选 [1]，无需再复制配置并手改端口。前�
 
 真实停止后，DebugTUI 用 PC、ELF 可执行 section 和停止前程序 CPSR 识别执行镜像；选中调用者帧时另识别帧的归属。Bao 与 VM 的符号持续保留，跨 HVC/虚拟中断时无需先移除一个 ELF 再加载另一个。\textbf{浏览另一个镜像只改变显示，不使 CPU 跳转，也不隐式暂停、复位、下载或重连。}运行中显示最后已知身份，不提供逐指令 Trace。
 
-以下为 1.4.2 的日常入口，在实际的 B 根目录执行。历史验收表保留原版本。
+以下为 1.4.3 的日常入口，在实际的 B 根目录执行。历史验收表保留原版本。
 \begin{lstlisting}
 debugtui --version
-# debugtui 1.4.2
+# debugtui 1.4.3
 debugtui --project .\debug-multi-images.toml
 \end{lstlisting}
 直接运行 \code{debugtui} 仍读取当前目录默认项目 \code{debug.toml} 并进入 Setup；默认文件若是旧单 ELF 配置，不会自动变成多 ELF 工程。可在 Setup 的 Project 行选择 \code{debug-multi-images.toml}，也可使用上面的显式命令。PowerShell 独立终端即可使用，无需 VS Code、外部 Python 服务或另外安装辅助 GDB。
