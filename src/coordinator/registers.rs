@@ -205,9 +205,8 @@ impl Coordinator {
         );
         result["probe"] = json!(probe);
         if let Some(catalogue) = &self.engines[core].register_catalogue {
-            result["statistics"] = json!(crate::registers::statistics::summarize(
-                catalogue,
-                &probe.samples
+            result["statistics"] = json!(crate::registers::statistics::summarize_probe(
+                catalogue, &probe
             ));
         }
         self.engines[core].snapshot.register_probe = Some(probe);

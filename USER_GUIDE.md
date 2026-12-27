@@ -1,6 +1,6 @@
 # DebugTUI 使用指南
 
-本版更新见 [1.4.3 说明](docs/release-1.4.3.md)。升级时请使用完整安装包，以便同时更新内置 OpenOCD。Cortex-M 调试时，如果 NVIC 显示缺少存在性证据，请在暂停后选择物理帧 0 并执行 **Probe caps**。使用 JSONL 时也可在同一批中请求 `scb.cpuid`、`scs.ictr` 和目标 NVIC 寄存器。详见[寄存器只读指南](docs/registers-readonly-guide.md)和[用户手册](docs/usermanual.pdf)。
+本版更新见 [1.4.4 说明](docs/release-1.4.4.md)。在寄存器视图用 **Find** 输入后按 Enter 确认，Esc 取消编辑。连续确认多次时会合并待发的自动读取，并保存最后确认的搜索词。Cortex-M 调试时，如果 NVIC 显示缺少存在性证据，请在暂停后选择物理帧 0 并执行 **Probe caps**。使用 JSONL 时也可在同一批中请求 `scb.cpuid`、`scs.ictr` 和目标 NVIC 寄存器。详见[寄存器只读指南](docs/registers-readonly-guide.md)和[用户手册](docs/usermanual.pdf)。
 
 本文按 **v1.1.4** 更新，核对日期为 **2026-10-11**。快速开始见 [README](README.md)，新增能力、旧配置迁移与支持边界见 [1.1.4 发布说明](docs/release-1.1.4.md)。后文保留特定工程示例及可选后端说明，只有具备相应配置和后端证明的对象才启用读取/编辑；软件验证不表示全部硬件已经验证。
 

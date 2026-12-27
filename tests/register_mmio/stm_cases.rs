@@ -495,34 +495,23 @@ fn deferred_stm_driver_runs_actual_binary_and_rejects_unready_identity_or_baseli
 
 #[test]
 fn stm_changed_post_identity_stops_later_addresses_and_failed_refresh_keeps_old_origin() {
-    let (mut p, out, mut memory) = stm_fixture("STM changed post identity", false);
-    p.gdb
-        .env
-        .insert("DEBUGTUI_TEST_OWNER_MEMORY_DELAY_MS".into(), "30".into());
+    let (p, out, mut memory) = stm_fixture("STM changed post identity", false);
+    let identity = &mut memory["localhost:6730"]["0x51000ff0"];
+    *identity = json!([identity.clone(), "00000000"]);
+    fs::write(out.join("memory.json"), memory.to_string()).unwrap();
     let e = coordinator::spawn(p);
     call(&e, 1, "connect", json!({}));
-    let commands = out.join("commands.txt");
-    let file = out.join("memory.json");
-    let watcher = thread::spawn(move || {
-        let end = Instant::now() + Duration::from_secs(15);
-        loop {
-            let text = fs::read_to_string(&commands).unwrap_or_default();
-            if text
-                .lines()
-                .filter(|s| *s == "-data-read-memory-bytes 0x51000cfc 4")
-                .count()
-                == 2
-            {
-                memory["localhost:6730"]["0x51000ff0"] = json!("00000000");
-                fs::write(file, memory.to_string()).unwrap();
-                break;
-            }
-            assert!(Instant::now() < end);
-            thread::sleep(Duration::from_millis(5));
-        }
-    });
     let proof = stm_probe(&e, 2);
-    watcher.join().unwrap();
+    let log = fs::read_to_string(out.join("commands.txt")).unwrap();
+    let reads: Vec<_> = log
+        .lines()
+        .filter(|s| s.starts_with("-data-read-memory-bytes "))
+        .collect();
+    assert!(reads.ends_with(&[
+        "-data-read-memory-bytes 0x51000cfc 4",
+        "-data-read-memory-bytes 0x51000cfc 4",
+        "-data-read-memory-bytes 0x51000ff0 4",
+    ]));
     assert!(proof["probe"]["facts"]["stm.present"].is_null());
     assert!(
         proof["probe"]["notes"]

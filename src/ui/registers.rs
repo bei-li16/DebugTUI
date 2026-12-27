@@ -60,6 +60,49 @@ fn column(text: &str, width: usize) -> String {
     result
 }
 
+// Only coalesce automatic work that has not yet reached the worker. In-flight
+// samples still pass through the normal context, provenance and access checks.
+const SEARCH_SETTLE: Duration = Duration::from_millis(30);
+const SAVE_SETTLE: Duration = Duration::from_millis(300);
+
+enum Save {
+    Due(Instant),
+    Sent(u64),
+}
+
+#[derive(Default)]
+pub(super) struct RegisterUpdates {
+    read_after: Option<Instant>,
+    // Kept across core/catalogue switches. The authoritative, committed value
+    // is project.ui.register_views[scope], never the in-progress Find buffer.
+    saves: BTreeMap<String, Save>,
+}
+impl RegisterUpdates {
+    pub(super) fn settling(&self) -> bool {
+        self.read_after.is_some()
+    }
+    pub(super) fn deadline(&self) -> Option<Instant> {
+        self.read_after
+            .into_iter()
+            .chain(self.saves.values().filter_map(|s| match s {
+                Save::Due(at) => Some(*at),
+                Save::Sent(_) => None,
+            }))
+            .min()
+    }
+    pub(super) fn release_read(&mut self, now: Instant) {
+        if self.read_after.is_some_and(|at| now >= at) {
+            self.read_after = None;
+        }
+    }
+    pub(super) fn saved(&mut self, id: u64, ok: bool) {
+        if ok {
+            self.saves
+                .retain(|_, save| !matches!(save, Save::Sent(n) if *n == id));
+        }
+    }
+}
+
 pub(super) struct RegisterView {
     configuration: (String, PathBuf),
     catalogue: Option<Catalogue>,
@@ -80,6 +123,9 @@ pub(super) struct RegisterView {
     pub(super) read_request: Option<Request>,
     status_popup: Option<status::Popup>,
     query: String,
+    // Immutable for the lifetime of the loaded catalogue. Never cache eligibility:
+    // runtime facts and observed absences still apply on every rebuild.
+    search_text: Vec<String>,
     search_original: String,
     pub(super) searching: bool,
     filter: usize,
@@ -206,6 +252,7 @@ impl RegisterView {
             read_request: None,
             status_popup: None,
             query: String::new(),
+            search_text: Vec::new(),
             search_original: String::new(),
             searching: false,
             filter: 0,
@@ -218,15 +265,27 @@ impl RegisterView {
             vfp_write_targets: config.vfp_storage_targets(),
             vfp_control_targets: config.vfp_control_targets(),
         };
+        view.index_search_text();
         view.rebuild();
         view
+    }
+    fn index_search_text(&mut self) {
+        self.search_text = self
+            .catalogue
+            .iter()
+            .flat_map(|catalogue| &catalogue.registers)
+            .map(|r| format!("{} {} {}", r.name, r.description, r.id).to_lowercase())
+            .collect();
     }
     pub(super) fn enabled(&self) -> bool {
         self.catalogue.is_some() || self.error.is_some()
     }
-    fn matches(&self, index: usize) -> bool {
+    fn matches(&self, index: usize, query: &str) -> bool {
+        if !query.is_empty() && !self.search_text[index].contains(query) {
+            return false;
+        }
         let register = &self.catalogue.as_ref().unwrap().registers[index];
-        (self.all_definitions
+        self.all_definitions
             || (self
                 .catalogue
                 .as_ref()
@@ -234,13 +293,9 @@ impl RegisterView {
                 .implementation(register, &self.facts)
                 .0
                 != Implementation::No
-                && !self.runtime_absent.contains(&register.id)))
-            && (self.query.is_empty()
-                || format!("{} {} {}", register.name, register.description, register.id)
-                    .to_lowercase()
-                    .contains(&self.query.to_lowercase()))
+                && !self.runtime_absent.contains(&register.id))
     }
-    fn group_matches(&self, index: usize) -> bool {
+    fn group_matches(&self, index: usize, query: &str) -> bool {
         let Some(catalogue) = &self.catalogue else {
             return false;
         };
@@ -249,15 +304,13 @@ impl RegisterView {
             .registers
             .iter()
             .enumerate()
-            .any(|(i, r)| r.group == group.id && self.matches(i))
-            || catalogue
-                .groups
-                .iter()
-                .enumerate()
-                .any(|(i, g)| g.parent.as_deref() == Some(&group.id) && self.group_matches(i))
+            .any(|(i, r)| r.group == group.id && self.matches(i, query))
+            || catalogue.groups.iter().enumerate().any(|(i, g)| {
+                g.parent.as_deref() == Some(&group.id) && self.group_matches(i, query)
+            })
     }
-    fn append_group(&mut self, index: usize, depth: usize) {
-        if !self.group_matches(index) {
+    fn append_group(&mut self, index: usize, depth: usize, query: &str) {
+        if !self.group_matches(index, query) {
             return;
         }
         self.rows.push(Row::Group(index, depth));
@@ -270,7 +323,7 @@ impl RegisterView {
             .registers
             .iter()
             .enumerate()
-            .filter(|(i, r)| r.group == group && self.matches(*i))
+            .filter(|(i, r)| r.group == group && self.matches(*i, query))
             .map(|(i, _)| i)
             .collect();
         let children: Vec<_> = catalogue
@@ -290,7 +343,7 @@ impl RegisterView {
             }
         }
         for child in children {
-            self.append_group(child, depth + 1);
+            self.append_group(child, depth + 1, query);
         }
     }
     fn rebuild(&mut self) {
@@ -306,8 +359,9 @@ impl RegisterView {
             .filter(|(_, g)| g.parent.is_none() && (filter.is_empty() || g.id == filter))
             .map(|(i, _)| i)
             .collect();
+        let query = self.query.to_lowercase();
         for root in roots {
-            self.append_group(root, 0);
+            self.append_group(root, 0, &query);
         }
     }
     fn toggle(&mut self, row: usize, expand: Option<bool>) -> bool {
@@ -692,12 +746,20 @@ impl App {
         }
     }
     pub(super) fn save_register_preferences(&mut self, engine: Option<&EngineHandle>) {
+        self.stage_register_preferences(engine, false);
+    }
+    fn stage_register_preferences(&mut self, engine: Option<&EngineHandle>, search: bool) {
         let preferences = crate::registers::display::Preferences {
             open: self.register_view.open.clone(),
             fields: self.register_view.fields.clone(),
             filter: self.register_view.filter as u8,
             all_definitions: self.register_view.all_definitions,
-            query: self.register_view.query.clone(),
+            // A mouse click can persist the tree while Find still contains a draft.
+            query: if self.register_view.searching {
+                self.register_view.search_original.clone()
+            } else {
+                self.register_view.query.clone()
+            },
             formats: self.register_view.display_formats.clone(),
         };
         if let Err(error) = preferences.validate() {
@@ -708,26 +770,63 @@ impl App {
         if scope.is_empty() {
             return;
         }
+        if search && self.project.ui.register_views.get(&scope) == Some(&preferences) {
+            return;
+        }
         self.project
             .ui
             .register_views
-            .insert(scope.clone(), preferences.clone());
+            .insert(scope.clone(), preferences);
         if let Some(engine) = engine {
-            let id = self.next_id;
-            self.next_id += 1;
-            match engine.send(Request::new(
-                id,
-                method::REGISTER_PREFERENCES,
-                json!({"scope":scope,"preferences":preferences}),
-            )) {
-                Ok(()) => {
-                    self.formats.pending_save.insert(id);
-                }
-                Err(error) => {
-                    self.notice = format!("Cannot save register display preferences: {error}")
-                }
+            if search {
+                self.register_updates
+                    .saves
+                    .insert(scope, Save::Due(Instant::now() + SAVE_SETTLE));
+            } else {
+                self.send_register_save(engine, scope);
             }
         }
+    }
+    fn send_register_save(&mut self, engine: &EngineHandle, scope: String) {
+        let id = self.next_id;
+        self.next_id += 1;
+        let preferences = &self.project.ui.register_views[&scope];
+        self.register_updates
+            .saves
+            .insert(scope.clone(), Save::Sent(id));
+        match engine.send(Request::new(
+            id,
+            method::REGISTER_PREFERENCES,
+            json!({"scope":scope,"preferences":preferences}),
+        )) {
+            Ok(()) => {
+                self.formats.pending_save.insert(id);
+            }
+            Err(error) => {
+                self.notice = format!("Cannot save register display preferences: {error}")
+            }
+        }
+    }
+    pub(super) fn flush_register_saves(&mut self, engine: Option<&EngineHandle>, now: Instant) {
+        let Some(engine) = engine else { return };
+        let due: Vec<_> = self
+            .register_updates
+            .saves
+            .iter()
+            .filter(|(_, s)| matches!(s, Save::Due(at) if now >= *at))
+            .map(|(scope, _)| scope.clone())
+            .collect();
+        for scope in due {
+            self.send_register_save(engine, scope);
+        }
+    }
+    pub(super) fn finish_register_saves(&mut self) -> Result<(), String> {
+        for scope in self.register_updates.saves.keys() {
+            self.project
+                .save_register_view(scope, &self.project.ui.register_views[scope])?;
+        }
+        self.register_updates.saves.clear();
+        Ok(())
     }
     pub(super) fn register_display_format(
         &self,
@@ -973,8 +1072,9 @@ impl App {
             && probe.context == context
         {
             self.notice = format!(
-                "Capability probe: {} facts; {} · unknown/failed {}. Raw evidence in Log.",
+                "Capability probe: {} facts · {} · {}. Raw evidence in Log.",
                 probe.facts.len(),
+                probe.outcomes(),
                 probe
                     .identity
                     .as_ref()
@@ -983,12 +1083,7 @@ impl App {
                         i.model.as_deref().unwrap_or("Unknown CPU"),
                         i.revision_name
                     ))
-                    .unwrap_or_else(|| "Unknown CPU".into()),
-                probe
-                    .samples
-                    .iter()
-                    .filter(|s| s.state != State::Valid)
-                    .count()
+                    .unwrap_or_else(|| "Unknown CPU".into())
             );
             self.snapshot.register_probe = Some(probe);
             self.sync_register_capabilities();
@@ -1021,7 +1116,9 @@ impl App {
             return;
         }
         self.select_pane(pane::REGS);
-        self.register_view.search_original = self.register_view.query.clone();
+        if !self.register_view.searching {
+            self.register_view.search_original = self.register_view.query.clone();
+        }
         self.register_view.searching = true;
     }
     pub(super) fn filter_registers(&mut self, engine: Option<&EngineHandle>) {
@@ -1050,7 +1147,8 @@ impl App {
                 }
                 KeyCode::Enter => {
                     self.register_view.searching = false;
-                    self.save_register_preferences(engine);
+                    self.register_updates.read_after = Some(Instant::now() + SEARCH_SETTLE);
+                    self.stage_register_preferences(engine, true);
                 }
                 KeyCode::Backspace => {
                     self.register_view.query.pop();
@@ -1192,6 +1290,7 @@ impl App {
             // Editing a filter changes visible definitions several times. Wait
             // for Enter/Escape before reading that final set of registers.
             || self.register_view.searching
+            || self.register_updates.read_after.is_some()
             || self.register_view.mpu_popup.is_some()
             || self.register_view.status_popup.is_some()
             || !self.register_view.enabled()
@@ -1558,12 +1657,13 @@ impl App {
                 Row::Register(index, depth) | Row::Field(index, _, depth) => {
                     let register = &catalogue.registers[*index];
                     let sample = self.register_view.sample(&self.project, &context, *index);
-                    let current = self.register_view.category(
+                    let category = self.register_view.category(
                         &self.project,
                         &context,
                         *index,
                         self.snapshot.state == state::STOPPED,
-                    ) == status::Category::Valid;
+                    );
+                    let current = category == status::Category::Valid;
                     let field = if let Row::Field(_, field, _) = row {
                         Some(&register.fields[*field])
                     } else {
@@ -1587,20 +1687,9 @@ impl App {
                             .map(|name| format!("{value} ({name})"))
                             .unwrap_or(value)
                     });
-                    let state = self
-                        .register_view
-                        .category(
-                            &self.project,
-                            &context,
-                            *index,
-                            self.snapshot.state == state::STOPPED,
-                        )
-                        .label()
-                        .to_string();
                     let name = field
                         .map(|field| field.name.as_str())
                         .unwrap_or(&register.name);
-                    let value = value.unwrap_or(state.clone());
                     let marker = if field.is_none() && !register.fields.is_empty() {
                         if self.register_view.fields.contains(&register.id) {
                             "▾"
@@ -1644,27 +1733,28 @@ impl App {
                             self.formats.hits.push(item);
                         }
                     }
-                    let value = if current {
-                        value
-                    } else {
-                        format!("{value} [{state}]")
-                    };
+                    let value =
+                        self.register_view
+                            .row_value(*index, category, value, shown_value_width);
                     let bits = field
                         .map(|field| field.segments.iter().map(|s| s.width).sum())
                         .unwrap_or(register.bits);
-                    let access = field
-                        .and_then(|field| field.access)
-                        .unwrap_or(register.access);
+                    let access = if category == status::Category::AccessRestricted
+                        && catalogue.declared_read_denial(register).is_some()
+                    {
+                        "Denied"
+                    } else {
+                        field
+                            .and_then(|field| field.access)
+                            .unwrap_or(register.access)
+                            .label()
+                    };
                     let text = format!(
                         "{} = {}{}",
                         column(&name, shown_name_width),
                         column(&value, shown_value_width),
                         if wide {
-                            format!(
-                                " {} {}",
-                                column(&bits.to_string(), 5),
-                                column(access.label(), 6)
-                            )
+                            format!(" {} {}", column(&bits.to_string(), 5), column(access, 6))
                         } else {
                             String::new()
                         }
@@ -1745,8 +1835,13 @@ impl App {
                 } else {
                     (register.bits, register.access)
                 };
+                let declared = if catalogue.declared_read_denial(register).is_some() {
+                    "declared "
+                } else {
+                    ""
+                };
                 format!(
-                    "{} · {} bits {} · {:?} / {}\n{} {}",
+                    "{} · {} bits {declared}{} · {:?} / {}\n{} {}",
                     catalogue.cpu,
                     bits,
                     access.label(),
@@ -2289,6 +2384,8 @@ mod tests {
             KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
             Some(&engine),
         );
+        assert!(requests.try_recv().is_err());
+        app.flush_register_saves(Some(&engine), Instant::now() + SAVE_SETTLE);
         let request = requests.try_recv().unwrap();
         assert_eq!(request.method, method::REGISTER_PREFERENCES);
         assert_eq!(request.params["preferences"]["query"], "p");
@@ -2601,7 +2698,13 @@ mod tests {
                 Some(&engine),
             );
             terminal.draw(|f| super::super::draw(f, &mut app)).unwrap();
+            if accept {
+                assert!(!app.ensure_registers(Some(&engine)));
+                let at = app.register_updates.deadline().unwrap();
+                app.register_updates.release_read(at);
+            }
             assert!(app.ensure_registers(Some(&engine)));
+            app.flush_register_saves(Some(&engine), Instant::now() + SAVE_SETTLE);
             let sent: Vec<_> = requests.try_iter().collect();
             let read = sent
                 .iter()
@@ -2619,6 +2722,104 @@ mod tests {
             );
             assert!(!app.ensure_registers(Some(&engine)));
         }
+    }
+    #[test]
+    fn burst_search_reads_only_the_last_filter_before_saving_its_preferences() {
+        let mut app = scb_app();
+        let (engine, requests) = engine();
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        terminal.draw(|f| super::super::draw(f, &mut app)).unwrap();
+        for query in ["SCB.VTOR", "SCB.ICSR", "SCB.CPUID"] {
+            app.start_register_search();
+            app.register_view.query = query.into();
+            app.register_key(
+                KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+                Some(&engine),
+            );
+            assert!(!app.ensure_registers(Some(&engine)));
+            assert!(requests.try_recv().is_err());
+        }
+        let at = app.register_updates.deadline().unwrap();
+        app.register_updates.release_read(at);
+        assert!(app.ensure_registers(Some(&engine)));
+        let read = requests.try_recv().unwrap();
+        assert_eq!(read.method, method::REGISTERS_READ);
+        assert_eq!(read.params["ids"], json!(["scb.cpuid"]));
+        let save_at = app.register_updates.deadline().unwrap();
+        assert!(save_at > at);
+        // A new, uncommitted edit must not be captured by the old timer.
+        app.start_register_search();
+        app.register_view.query = "unsaved".into();
+        app.flush_register_saves(Some(&engine), save_at);
+        let save = requests.try_recv().unwrap();
+        assert_eq!(save.method, method::REGISTER_PREFERENCES);
+        assert_eq!(save.params["preferences"]["query"], "SCB.CPUID");
+        assert_eq!(app.register_updates.deadline(), None);
+        app.register_key(
+            KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
+            Some(&engine),
+        );
+        assert_eq!(app.register_view.query, "SCB.CPUID");
+        assert!(requests.try_recv().is_err());
+    }
+    #[test]
+    fn saving_tree_during_find_keeps_the_last_confirmed_query() {
+        let mut app = scb_app();
+        let (engine, requests) = engine();
+        app.start_register_search();
+        app.register_view.query = "SCB".into();
+        app.register_key(
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+            Some(&engine),
+        );
+        app.start_register_search();
+        app.register_view.query = "SCB.VTOR".into();
+        app.start_register_search();
+        app.save_register_preferences(Some(&engine));
+        let saved = requests.try_recv().unwrap();
+        assert_eq!(saved.method, method::REGISTER_PREFERENCES);
+        assert_eq!(saved.params["preferences"]["query"], "SCB");
+        app.register_key(
+            KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
+            Some(&engine),
+        );
+        assert_eq!(app.register_view.query, "SCB");
+        let scope = &app.register_view.preference_scope;
+        assert_eq!(app.project.ui.register_views[scope].query, "SCB");
+        app.flush_register_saves(Some(&engine), Instant::now() + SAVE_SETTLE);
+        assert!(requests.try_recv().is_err());
+    }
+    #[test]
+    fn register_save_survives_old_ack_and_exit_before_the_next_deadline() {
+        let mut app = scb_app();
+        let (engine, requests) = engine();
+        let root = std::env::temp_dir().join(format!("debugtui-reg-save-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        let file = root.join("debug.toml");
+        std::fs::write(&file, "version = 3\n").unwrap();
+        app.project.path = Some(file.clone());
+        app.save_register_preferences(Some(&engine));
+        let sent = requests.try_recv().unwrap();
+        let scope = app.register_view.preference_scope.clone();
+        app.start_register_search();
+        app.register_view.query = "SCB.VTOR".into();
+        app.register_key(
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+            Some(&engine),
+        );
+        app.register_updates.saved(sent.id, true);
+        app.finish_register_saves().unwrap();
+        assert!(app.register_updates.saves.is_empty());
+        let doc = std::fs::read_to_string(&file)
+            .unwrap()
+            .parse::<toml::Table>()
+            .unwrap();
+        assert_eq!(
+            doc["ui"]["register_views"][&scope]["query"].as_str(),
+            Some("SCB.VTOR")
+        );
+        std::fs::remove_file(file).unwrap();
+        std::fs::remove_dir(root).unwrap();
     }
     #[test]
     fn only_visible_expanded_registers_are_read_and_pending_does_not_accumulate() {

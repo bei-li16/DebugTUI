@@ -10,6 +10,90 @@ pub struct Summary {
     pub no_io: usize,
     pub unique_requests: usize,
     pub responded_requests: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub probe_outcomes: Option<ProbeOutcomes>,
+}
+
+/// Mutually exclusive sample outcomes, separate from decoded facts and IO counts.
+#[derive(Debug, Default, Serialize)]
+pub struct ProbeOutcomes {
+    pub valid: usize,
+    pub unknown: usize,
+    pub restricted: usize,
+    pub failed: usize,
+    pub unsupported: usize,
+    pub disabled: usize,
+    pub write_only: usize,
+    pub stale: usize,
+}
+
+// A rejected GDB/Tcl value request can carry Reason::Unknown. A missing
+// capability is also Unknown, but was gated before the request started.
+fn failed_read(sample: &Sample) -> bool {
+    sample.state == State::Error
+        || sample.reason == Reason::TransportError
+        || (sample.reason == Reason::Unknown
+            && sample.state == State::Unavailable
+            && sample
+                .provenance
+                .as_ref()
+                .and_then(|p| p.access.as_ref())
+                .is_some_and(|a| a.phase != provenance::Phase::Planned))
+}
+
+impl capabilities::Probe {
+    pub fn outcomes(&self) -> ProbeOutcomes {
+        let mut counts = ProbeOutcomes::default();
+        for sample in &self.samples {
+            match (sample.state, sample.reason) {
+                (State::Valid, _) => counts.valid += 1,
+                (State::Stale, _) => counts.stale += 1,
+                (_, Reason::AccessRestricted) => counts.restricted += 1,
+                (_, Reason::WriteOnly) => counts.write_only += 1,
+                (_, Reason::FeatureDisabled) => counts.disabled += 1,
+                (_, Reason::HardwareNotImplemented | Reason::ReaderUnsupported) => {
+                    counts.unsupported += 1
+                }
+                _ if failed_read(sample) => counts.failed += 1,
+                (State::Unsupported, _) => counts.unsupported += 1,
+                _ => counts.unknown += 1,
+            }
+        }
+        counts
+    }
+
+    pub fn outcome_line(&self) -> String {
+        let counts = self.outcomes();
+        format!("Probe samples: Valid {} · {counts}", counts.valid)
+    }
+}
+
+impl std::fmt::Display for ProbeOutcomes {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "Unknown {} · Restricted {} · Failed {}",
+            self.unknown, self.restricted, self.failed
+        )?;
+        for (label, count) in [
+            ("Unsupported", self.unsupported),
+            ("Disabled", self.disabled),
+            ("Write only", self.write_only),
+            ("Stale", self.stale),
+        ] {
+            if count > 0 {
+                write!(f, " · {label} {count}")?;
+            }
+        }
+        Ok(())
+    }
+}
+
+pub fn summarize_probe(catalogue: &Catalogue, probe: &capabilities::Probe) -> Summary {
+    Summary {
+        probe_outcomes: Some(probe.outcomes()),
+        ..summarize(catalogue, &probe.samples)
+    }
 }
 
 pub fn summarize(catalogue: &Catalogue, samples: &[Sample]) -> Summary {
@@ -42,7 +126,7 @@ pub fn summarize(catalogue: &Catalogue, samples: &[Sample]) -> Summary {
             "reader_unsupported"
         } else if sample.reason == Reason::FeatureDisabled {
             "feature_disabled"
-        } else if sample.state == State::Error {
+        } else if failed_read(sample) {
             "read_error"
         } else if policy.is_some_and(|p| p.1) {
             "manual_side_effect"

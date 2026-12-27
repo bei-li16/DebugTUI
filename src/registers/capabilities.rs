@@ -425,6 +425,7 @@ impl Probe {
                 }
             ));
         }
+        lines.push(self.outcome_line());
         lines.extend(self.samples.iter().map(|s| {
             format!(
                 "{}: {:?} raw={} source={} reason={:?} {}",

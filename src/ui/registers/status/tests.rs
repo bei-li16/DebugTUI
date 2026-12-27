@@ -22,6 +22,38 @@ fn counts(app: &App) -> Counts {
 }
 
 #[test]
+fn probe_notice_and_status_count_policy_denials_separately_from_errors() {
+    let mut app = app();
+    let (engine, requests) = engine();
+    app.probe_registers(Some(&engine));
+    let request = requests.try_recv().unwrap();
+    let mut missing = sample(&app, "pmcr", "0");
+    missing.value = None;
+    missing.state = State::Unavailable;
+    let mut restricted = missing.clone();
+    restricted.id = "hmpuir".into();
+    restricted.reason = Reason::AccessRestricted;
+    let probe = crate::registers::capabilities::Probe {
+        context: app.register_context(),
+        thread: "1".into(),
+        identity: None,
+        facts: Default::default(),
+        samples: vec![sample(&app, "midr", "0x411fd134"), missing, restricted],
+        nvic: None,
+        gdb_names: vec![],
+        notes: vec![],
+    };
+    assert!(app.register_probe_response(request.id, &json!({"probe":probe}), None));
+    let expected = "Unknown 1 · Restricted 1 · Failed 0";
+    assert!(app.notice.contains(expected), "{}", app.notice);
+    app.open_register_status();
+    let mut terminal = Terminal::new(TestBackend::new(120, 40)).unwrap();
+    terminal.draw(|f| draw(f, &mut app)).unwrap();
+    assert!(text(&terminal).contains(&format!("Probe samples: Valid 1 · {expected}")));
+    assert!(requests.try_recv().is_err());
+}
+
+#[test]
 fn declared_access_restriction_has_its_own_row_count_and_never_schedules_io() {
     let mut app = app();
     let position = index(&app, "r0");
@@ -998,7 +1030,7 @@ fn register_help_preserves_the_full_128_bit_raw_value_when_the_main_row_is_clipp
         .filter(|c| !c.is_whitespace() && *c != '│')
         .collect::<String>();
     assert!(compact.contains(raw));
-    assert!(compact.contains("128bitsRW"));
+    assert!(compact.contains("128bits·declaredRW"));
     assert!(compact.contains("Owner:core:default"));
     assert!(requests.try_recv().is_err());
 }

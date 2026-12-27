@@ -6,6 +6,7 @@ const rawValues = JSON.parse(process.env.DEBUGTUI_TEST_REGISTER_VALUES || '{}');
 const frameRawValues = JSON.parse(process.env.DEBUGTUI_TEST_REGISTER_FRAME_VALUES || '{}');
 const endpointRawValues = JSON.parse(process.env.DEBUGTUI_TEST_REGISTER_ENDPOINT_VALUES || '{}');
 let activeEndpoint = '';
+const ownerReadCounts = new Map();
 const unreadableRegisters = JSON.parse(process.env.DEBUGTUI_TEST_REGISTER_ERRORS || '[]');
 const transcript = process.env.DEBUGTUI_TEST_TRANSCRIPT;
 let state = 'ready';
@@ -73,7 +74,15 @@ readline.createInterface({ input: process.stdin }).on('line', input => {
   if (cmd.startsWith('-data-read-memory-bytes ') && process.env.DEBUGTUI_TEST_OWNER_MEMORY_FILE) {
     const read = /^-data-read-memory-bytes ("?)(0x[0-9a-f]+)\1 (\d+)$/.exec(cmd);
     if (!read) return send(`${token}^error,msg="Invalid owner fixture read"`);
-    const contents = JSON.parse(fs.readFileSync(process.env.DEBUGTUI_TEST_OWNER_MEMORY_FILE, 'utf8'))[activeEndpoint]?.[read[2]];
+    let contents = JSON.parse(fs.readFileSync(process.env.DEBUGTUI_TEST_OWNER_MEMORY_FILE, 'utf8'))[activeEndpoint]?.[read[2]];
+    // A sequence models a target whose value changes between verification
+    // passes, without racing an external file edit against the next MI read.
+    if (Array.isArray(contents)) {
+      const key = JSON.stringify([activeEndpoint, read[2]]);
+      const index = ownerReadCounts.get(key) || 0;
+      ownerReadCounts.set(key, index + 1);
+      contents = contents[index];
+    }
     if (!contents || contents.length !== Number(read[3]) * 2) return send(`${token}^error,msg="Missing owner fixture bytes"`);
     const response = `memory=[{begin="${read[2]}",contents="${contents}"}]`;
     const delay = Number(process.env.DEBUGTUI_TEST_OWNER_MEMORY_DELAY_MS || 0);

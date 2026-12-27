@@ -1378,10 +1378,12 @@ impl Project {
         if table.len() >= 256 && !table.contains_key(scope) {
             return Err("Too many register preference scopes".into());
         }
-        table.insert(
-            scope.into(),
-            toml::Value::try_from(preferences).map_err(|e| e.to_string())?,
-        );
+        let value = toml::Value::try_from(preferences).map_err(|e| e.to_string())?;
+        if table.get(scope) == Some(&value) {
+            // Already persisted, including a save whose acknowledgement raced quit.
+            return Ok(true);
+        }
+        table.insert(scope.into(), value);
         publish_preferences(path, &raw)?;
         Ok(true)
     }

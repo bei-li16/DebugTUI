@@ -475,6 +475,7 @@ pub struct App {
     snapshot: Snapshot,
     peripherals: peripherals::Peripherals,
     register_view: registers::RegisterView,
+    register_updates: registers::RegisterUpdates,
     pane: usize,
     main_pane: usize,
     side_pane: usize,
@@ -564,6 +565,7 @@ impl App {
             launch: None,
             peripherals: peripherals::Peripherals::load_in_background(&project.program.svd),
             register_view: registers::RegisterView::load(&project),
+            register_updates: Default::default(),
             project,
             snapshot: Snapshot::default(),
             pane: pane::SOURCE,
@@ -947,6 +949,7 @@ impl App {
                     return false;
                 }
                 if self.formats.pending_save.remove(&id) {
+                    self.register_updates.saved(id, ok);
                     if !ok {
                         self.notice = format!(
                             "Error: display settings were not saved: {}",
@@ -2492,6 +2495,11 @@ pub fn run(
                         {
                             switch_error = error.clone();
                         }
+                        if matches!(event, Event::Exit) {
+                            // Quit can cancel queued worker commands. The old project's
+                            // writer is now stopped, including during a workspace switch.
+                            app.finish_register_saves()?;
+                        }
                         if matches!(event, Event::Exit) && pending_launch.is_some() && !app.quitting
                         {
                             worker_exited = true;
@@ -2573,9 +2581,11 @@ pub fn run(
         if app.ensure_completion(engine.as_ref()) {
             dirty = true;
         }
+        app.register_updates.release_read(Instant::now());
         if app.ensure_visible_data(engine.as_ref()) {
             dirty = true;
         }
+        app.flush_register_saves(engine.as_ref(), Instant::now());
         if app.ensure_memory_dump(engine.as_ref()) {
             dirty = true;
         }
@@ -2610,23 +2620,30 @@ pub fn run(
             settle_at = None;
             last_draw = Instant::now();
         }
-        // One input per pass, as before; after handling one, loop (and draw)
-        // before sleeping.
-        let input = match inputs.try_recv() {
-            Ok(input) => Some(input?),
-            Err(std::sync::mpsc::TryRecvError::Empty) => None,
-            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                return Err("Terminal input reader stopped".into());
-            }
-        };
-        backlog |= input.is_some();
-        if let Some(input) = input {
+        // Consume queued Find edits together instead of repainting partial
+        // filters. Bound the batch so worker events and timers still run.
+        for _ in 0..128 {
+            let input = match inputs.try_recv() {
+                Ok(input) => input?,
+                Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    return Err("Terminal input reader stopped".into());
+                }
+            };
+            backlog = true;
             match input {
                 Input::Key(key) => {
                     if app.key(key, engine.as_ref()) {
                         return Ok(());
                     }
                     dirty = true;
+                    if !app.quitting
+                        && (app.register_view.searching
+                            || (app.register_updates.settling()
+                                && matches!(key.code, KeyCode::Enter | KeyCode::Home)))
+                    {
+                        continue;
+                    }
                 }
                 Input::Resize(_, _) => {
                     if let Some(setup) = &mut app.setup {
@@ -2691,10 +2708,14 @@ pub fn run(
                     }
                 }
             }
+            break;
         }
         if !backlog {
             let mut deadline = app.next_deadline();
             let mut sooner = |at: Instant| deadline = Some(deadline.map_or(at, |d| d.min(at)));
+            if let Some(at) = app.register_updates.deadline() {
+                sooner(at);
+            }
             if dirty {
                 sooner(last_draw + Duration::from_millis(25));
             }

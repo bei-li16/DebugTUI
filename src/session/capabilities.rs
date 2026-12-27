@@ -401,7 +401,7 @@ impl Engine {
         }
         self.publish();
         Ok(
-            json!({"context":context,"statistics":crate::registers::statistics::summarize(&catalogue, &probe.samples),"probe":probe,"facts":self.effective_register_facts(),"configured_facts":self.project.registers.facts,"fact_source":"configuration_and_current_target_observation",
+            json!({"context":context,"statistics":crate::registers::statistics::summarize_probe(&catalogue, &probe),"probe":probe,"facts":self.effective_register_facts(),"configured_facts":self.project.registers.facts,"fact_source":"configuration_and_current_target_observation",
                 "configured_tools":{"gdb":self.project.gdb.executable,"service":self.project.service.as_ref().map(|s| &s.command),"source":"effective worker configuration; executable versions and hashes require host verification"}}),
         )
     }

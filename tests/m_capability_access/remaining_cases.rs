@@ -100,6 +100,21 @@ fn controlled_optional_reads_require_current_identity_rom_and_enable_without_pre
         }
         assert!(probe["probe"]["facts"]["stm32f429.dwt.pcsr.present"].is_null());
         assert!(probe["probe"]["facts"]["stm32f429.itm.software_lock"].is_null());
+        let outcomes = &probe["statistics"]["probe_outcomes"];
+        assert!(outcomes["restricted"].as_u64().unwrap() >= 2);
+        assert_eq!(
+            outcomes["restricted"],
+            probe["statistics"]["causes"]["access_restricted"]
+        );
+        assert_eq!(
+            outcomes
+                .as_object()
+                .unwrap()
+                .values()
+                .map(|v| v.as_u64().unwrap())
+                .sum::<u64>(),
+            probe["probe"]["samples"].as_array().unwrap().len() as u64
+        );
         for id in ["etm.lar", "fixture.lock_alias"] {
             let s = probe["probe"]["samples"]
                 .as_array()

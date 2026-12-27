@@ -430,6 +430,69 @@ pub(super) fn key(app: &mut App, code: KeyCode, engine: &EngineHandle) {
 }
 
 #[test]
+fn register_rows_show_one_status_and_distinguish_denied_access_from_declared_rw() {
+    use crate::registers::{Access, Condition, Reader};
+    let mut app = app();
+    let indices = ["r0", "r1", "r2", "r3", "r4", "r5", "r6"].map(|id| index(&app, id));
+    let [plain, side_effect, absent, unknown, wo, denied, alias] = indices;
+    let c = app.register_view.catalogue.as_mut().unwrap();
+    c.registers[side_effect].read_side_effect = true;
+    for (i, fact) in [(absent, "banks"), (unknown, "unit")] {
+        c.registers[i].conditions.push(Condition {
+            fact: fact.into(),
+            min: 1,
+            max: None,
+        });
+    }
+    c.registers[wo].access = Access::Wo;
+    c.registers[denied].access_rule.deny = Some("No debugger access".into());
+    c.registers[alias].reader = Reader::Alias {
+        source: "r5".into(),
+        offset: 0,
+    };
+    app.register_view.facts.insert("banks".into(), 0);
+    app.register_view.rows = indices.iter().map(|i| Row::Register(*i, 1)).collect();
+    app.selection = 5;
+
+    let mut terminal = Terminal::new(TestBackend::new(110, 16)).unwrap();
+    terminal.draw(|f| app.draw_registers(f, f.area())).unwrap();
+    for (offset, (expected, access)) in [
+        ("Not read", "RW"),
+        ("Not read [Read side effects]", "RW"),
+        ("Not implemented", "RW"),
+        ("Not read [Unknown capability]", "RW"),
+        ("Write only", "WO"),
+        ("Access restricted", "Denied"),
+        ("Access restricted", "Denied"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let row = row_text(&terminal, app.view_rects[pane::REGS].y + offset as u16);
+        let value = row.split_once(" = ").unwrap().1.split_once("  ").unwrap().0;
+        assert_eq!(value, expected, "{row}");
+        assert!(row.trim_end().ends_with(access), "{row}");
+    }
+    assert!(text(&terminal).contains("declared RW"));
+
+    // A retained value must remain distinguishable from a fresh read, even
+    // when the value column is too narrow to fit the entire string.
+    let mut old = sample(&app, "r0", "0x12345678");
+    old.state = State::Stale;
+    app.register_view
+        .values
+        .insert(("core:default".into(), "r0".into(), "default".into()), old);
+    app.register_view.rows = vec![Row::Register(plain, 1)];
+    app.selection = 0;
+    for (width, expected) in [(110, "0x12345678 [Stale]"), (22, "Stale")] {
+        let mut terminal = Terminal::new(TestBackend::new(width, 12)).unwrap();
+        terminal.draw(|f| app.draw_registers(f, f.area())).unwrap();
+        let row = row_text(&terminal, app.view_rects[pane::REGS].y);
+        assert!(row.contains(&format!(" = {expected}")), "{row}");
+    }
+}
+
+#[test]
 fn register_columns_keep_size_access_and_value_hits_visible_for_long_names_and_128_bits() {
     for (id, bits, raw) in [
         ("r0", 32, "0x12345678"),
@@ -725,6 +788,7 @@ fn register_tree_keyboard_mouse_scroll_and_description_filters_only_save_prefere
     let r0 = index(&app, "r0");
     app.register_view.catalogue.as_mut().unwrap().registers[r0].description =
         "芯片定制的测量样本".into();
+    app.register_view.index_search_text();
     key(&mut app, KeyCode::Char('s'), &engine);
     for ch in "测量样本".chars() {
         key(&mut app, KeyCode::Char(ch), &engine);

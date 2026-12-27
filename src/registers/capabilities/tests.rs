@@ -46,6 +46,55 @@ fn probe(values: &[(&str, u64)]) -> Probe {
 }
 
 #[test]
+fn probe_outcomes_distinguish_policy_unknowns_from_unsuccessful_io() {
+    let mut p = probe(&[]);
+    let mut s = p.samples[0].clone();
+    s.value = None;
+    s.state = State::Unavailable;
+    // Identical reason, but only one observation reached the backend.
+    for phase in [provenance::Phase::Planned, provenance::Phase::Responded] {
+        s.provenance
+            .as_mut()
+            .unwrap()
+            .access
+            .as_mut()
+            .unwrap()
+            .phase = phase;
+        p.samples.push(s.clone());
+    }
+    s.provenance = None;
+    for (state, reason) in [
+        (State::Unavailable, Reason::AccessRestricted),
+        (State::Unavailable, Reason::FeatureDisabled),
+        (State::Unsupported, Reason::HardwareNotImplemented),
+        (State::Unsupported, Reason::ReaderUnsupported),
+        (State::NotRead, Reason::WriteOnly),
+        (State::Stale, Reason::TransportError),
+        (State::Error, Reason::TransportError),
+    ] {
+        s.state = state;
+        s.reason = reason;
+        p.samples.push(s.clone());
+    }
+    let c = Catalogue::builtin("cortex-r52").unwrap();
+    let stats = statistics::summarize_probe(&c, &p);
+    assert_eq!(stats.definitions, 10);
+    assert_eq!(stats.causes["read_error"], 2);
+    assert_eq!(
+        serde_json::to_value(&stats).unwrap()["probe_outcomes"],
+        serde_json::json!({
+            "valid": 1, "unknown": 1, "restricted": 1, "failed": 2,
+            "unsupported": 2, "disabled": 1, "write_only": 1, "stale": 1
+        })
+    );
+    let report = p.report_lines().join("\n");
+    assert!(report.contains("Probe samples: Valid 1 · Unknown 1 · Restricted 1 · Failed 2"));
+    assert!(report.contains("Unsupported 2 · Disabled 1 · Write only 1 · Stale 1"));
+    let ordinary = serde_json::to_value(statistics::summarize(&c, &p.samples)).unwrap();
+    assert!(ordinary.get("probe_outcomes").is_none());
+}
+
+#[test]
 fn identity_decodes_actual_midr_and_keeps_other_parts_unknown() {
     let p = probe(&[("midr", 0x411fd134)]);
     let identity = p.identity.unwrap();

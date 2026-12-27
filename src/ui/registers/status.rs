@@ -60,6 +60,47 @@ impl Counts {
     }
 }
 impl RegisterView {
+    pub(super) fn row_value(
+        &self,
+        index: usize,
+        category: Category,
+        value: Option<String>,
+        width: usize,
+    ) -> String {
+        let label = category.label();
+        if let Some(value) = value {
+            if category == Category::Valid {
+                return value;
+            }
+            // Never truncate a retained value in a way that hides its warning.
+            let marked = format!("{value} [{label}]");
+            if unicode_width::UnicodeWidthStr::width(marked.as_str()) <= width {
+                return marked;
+            }
+        } else if category == Category::NotRead {
+            let catalogue = self.catalogue.as_ref().unwrap();
+            let register = &catalogue.registers[index];
+            if let Ok(dependencies) = catalogue.read_dependencies(register) {
+                let hint = if dependencies.iter().any(|r| r.read_side_effect) {
+                    Some("Read side effects")
+                } else if dependencies.iter().any(|r| {
+                    (!r.conditions.is_empty() || r.present_if.is_some())
+                        && r.implementation(&self.facts).0 == Implementation::Unknown
+                }) {
+                    Some("Unknown capability")
+                } else {
+                    None
+                };
+                if let Some(hint) = hint {
+                    let message = format!("{label} [{hint}]");
+                    if message.len() <= width {
+                        return message;
+                    }
+                }
+            }
+        }
+        label.into()
+    }
     pub(super) fn category(
         &self,
         project: &Project,
@@ -228,19 +269,20 @@ pub(in crate::ui) fn draw(f: &mut UiFrame, app: &mut App) {
     );
     text.push("Shown excludes collapsed groups and fields. Valid requires the current owner and stop context.".into());
     if let Some(catalogue) = &app.register_view.catalogue {
-        text.push(catalogue.confidence_summary());
         if let Some(probe) = app
             .snapshot
             .register_probe
             .as_ref()
             .filter(|p| p.context == context)
         {
+            text.push(probe.outcome_line());
             let stats = crate::registers::statistics::summarize(catalogue, &probe.samples);
             text.push(format!(
                 "Current capability probe: {} definitions / {} requests / {} responded / {} no IO",
                 stats.definitions, stats.unique_requests, stats.responded_requests, stats.no_io
             ));
         }
+        text.push(catalogue.confidence_summary());
         let current: Vec<_> = app
             .snapshot
             .register_samples
@@ -272,7 +314,7 @@ pub(in crate::ui) fn draw(f: &mut UiFrame, app: &mut App) {
             app.snapshot.state == state::STOPPED,
         );
         text.push(format!(
-            "Selected: {} · {} bits {} · {}",
+            "Selected: {} · {} bits · declared {} · {}",
             register.name,
             register.bits,
             register.access.label(),

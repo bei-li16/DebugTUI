@@ -932,7 +932,7 @@ fn target_scoped_tcl_probe_uses_exact_mrcs_and_quarantines_failed_restoration() 
             "0x400",
             "0xd4180003",
         ];
-        let server = std::thread::spawn(move || {
+        let serve = move || {
             for index in 0..if restore_failure { 1 } else { 9 } {
                 let deadline = Instant::now() + Duration::from_secs(5);
                 let mut stream = loop {
@@ -994,7 +994,7 @@ fn target_scoped_tcl_probe_uses_exact_mrcs_and_quarantines_failed_restoration() 
                 stream.write_all(response.as_bytes()).unwrap();
                 stream.write_all(&[0x1a]).unwrap();
             }
-        });
+        };
         let (mut project, transcript) = fixture(&[]);
         project.gdb.env.insert(
             "DEBUGTUI_TEST_REGISTERS".into(),
@@ -1009,6 +1009,9 @@ fn target_scoped_tcl_probe_uses_exact_mrcs_and_quarantines_failed_restoration() 
         let engine = session::spawn(project);
         ok(&engine, 1, "connect", json!({}));
         let listed = ok(&engine, 2, "registers_list", json!({}));
+        // Start the Tcl accept deadline at the probe. Fixture creation,
+        // debugger startup and loading the catalogue can take several seconds.
+        let server = std::thread::spawn(serve);
         let result = request(
             &engine,
             3,
