@@ -38,10 +38,12 @@ function powershell(script,args=[],directory=config) {
   if(['release-assets.ps1','package.ps1'].includes(path.basename(script))) options.timeout=300000;
   return execute('pwsh',['-NoProfile','-File',script,...args],options);
 }
+let scriptPermission;
 function npm(args,directory=config) {
-  // npm 11.17+ requires an explicit policy for global lifecycle scripts.
-  // Permit only this package for this invocation; never change user npm config.
-  if(args[0]==='install' && args.includes('--global')) args=[...args,`--allow-scripts=${metadata.name}`];
+  if(args[0]==='install' && args.includes('--global')) {
+    scriptPermission ??= success('pwsh',['-NoProfile','-File',path.join(__dirname,'test-support/npm-install-options.ps1'),'-PackageName',metadata.name]).trim();
+    if(scriptPermission) args=[...args,scriptPermission];
+  }
   // Pass paths as single-quoted PowerShell array elements, not shell commands.
   const encoded=Buffer.from(`$ErrorActionPreference='Continue'; & npm.cmd @(${args.map(arg=>"'"+arg.replaceAll("'","''")+"'").join(',')}); exit $LASTEXITCODE`,'utf16le').toString('base64');
   // The first offline install also unpacks the bundled toolchain into a cold cache.

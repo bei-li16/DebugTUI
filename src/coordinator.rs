@@ -254,6 +254,7 @@ impl Coordinator {
         s
     }
     fn publish(&self) {
+        crate::search_timing::mark("publish");
         self.emit(Event::Snapshot {
             snapshot: Box::new(self.snapshot()),
         });
@@ -735,11 +736,14 @@ impl Coordinator {
                 }
                 let mut b = self.batch.take().unwrap();
                 b.waiting = None;
-                if b.current_method == method::REGISTERS_READ {
-                    self.accept_shared_response(i, &b.shared_epochs, &mut result);
+                // The worker's snapshot precedes its reply in the same FIFO.
+                // Only coordinator-side changes need a second publication.
+                if b.current_method == method::REGISTERS_READ
+                    && self.accept_shared_response(i, &b.shared_epochs, &mut result)
+                {
                     self.publish();
                 }
-                if b.current_method == method::REGISTERS_PROBE && ok {
+                if b.current_method == method::REGISTERS_PROBE && ok && self.multi() {
                     self.accept_probe_response(i, &b.shared_epochs, &mut result);
                     self.publish();
                 }
@@ -787,7 +791,9 @@ impl Coordinator {
                 ) {
                     self.engines[i].launched = false;
                 }
-                b.results.push(json!({"index":i,"name":self.engines[i].name,"ok":ok,"result":result,"error":error}));
+                if b.aggregate {
+                    b.results.push(json!({"index":i,"name":self.engines[i].name,"ok":ok,"result":result,"error":error}));
+                }
                 b.last = result;
                 if !ok {
                     self.fail(

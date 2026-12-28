@@ -4,9 +4,52 @@
 using System;
 using System.IO;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Runtime.InteropServices;
 using System.Threading;
 using Microsoft.Win32.SafeHandles;
+
+// Optional, test-only stopwatch for a terminal transition. The reader records
+// output arrival, independent of when PowerShell next polls the screen.
+public sealed class DebugTuiFrameWatch {
+    readonly Regex editing, ready;
+    public long OpenedAt { get; private set; }
+    public long ReceivedAt { get; private set; }
+    public long DecodedAt { get; private set; }
+    public long ReadyAt { get; private set; }
+    public string Value { get; private set; }
+    public string Screen { get; private set; }
+
+    public DebugTuiFrameWatch(Regex editing, Regex ready) {
+        this.editing = editing;
+        this.ready = ready;
+    }
+
+    public void Observe(string screen, long ticks) { Observe(screen, ticks, 0, 0); }
+
+    public void Observe(string screen, long ticks, long received, long decoded) {
+        bool edit = editing.IsMatch(screen);
+        if(edit && OpenedAt == 0) OpenedAt = ticks;
+        Match match = edit ? Match.Empty : ready.Match(screen);
+        if(!match.Success) {
+            ReceivedAt = DecodedAt = ReadyAt = 0;
+            Screen = Value = null;
+            return;
+        }
+        // ConPTY can split a redraw across reads. If a later chunk corrects a
+        // value or invalidates a partial screen, discard the earlier timestamp.
+        string value = match.Groups["value"].Value;
+        if(ReadyAt == 0 || Value != value) {
+            ReceivedAt = received;
+            DecodedAt = decoded;
+            ReadyAt = ticks;
+        }
+        Value = value;
+        Screen = screen;
+    }
+
+    internal DebugTuiFrameWatch Snapshot() { return (DebugTuiFrameWatch)MemberwiseClone(); }
+}
 
 public sealed class DebugTuiTerminal : IDisposable {
     [StructLayout(LayoutKind.Sequential)] struct Coord { public short X, Y; public Coord(short x, short y) { X=x; Y=y; } }
@@ -29,16 +72,28 @@ public sealed class DebugTuiTerminal : IDisposable {
     [DllImport("kernel32.dll")] static extern bool TerminateProcess(IntPtr handle, uint code);
     [DllImport("kernel32.dll")] static extern IntPtr GetStdHandle(int handle);
     [DllImport("kernel32.dll")] static extern bool SetStdHandle(int handle, IntPtr value);
+    [DllImport("kernel32.dll")] static extern IntPtr GetCurrentThread();
+    [DllImport("kernel32.dll", SetLastError=true)] static extern IntPtr SetThreadAffinityMask(IntPtr thread, IntPtr mask);
+    public static IntPtr SetCurrentThreadAffinity(IntPtr mask) {
+        IntPtr previous = SetThreadAffinityMask(GetCurrentThread(), mask);
+        if(previous == IntPtr.Zero) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+        return previous;
+    }
     readonly object gate = new object(), inputGate = new object();
+    readonly bool traceStages;
     FileStream input, output;
     IntPtr console, process, attributes;
     Thread reader;
+    DebugTuiFrameWatch watch;
     char[,] cells;
     int columns, rows, x, y, savedX, savedY, escape;
     bool wrap, disposed;
     readonly StringBuilder sequence = new StringBuilder(), transcript = new StringBuilder();
     public int ProcessId { get; private set; }
-    public DebugTuiTerminal(string binary, string arguments, string directory, short width, short height) {
+    public DebugTuiTerminal(string binary, string arguments, string directory, short width, short height)
+        : this(binary, arguments, directory, width, height, 0, false) {}
+    public DebugTuiTerminal(string binary, string arguments, string directory, short width, short height, long readerMask, bool traceStages) {
+        this.traceStages = traceStages;
         IntPtr inputRead=IntPtr.Zero,inputWrite=IntPtr.Zero,outputRead=IntPtr.Zero,outputWrite=IntPtr.Zero;
         try {
             if (!CreatePipe(out inputRead,out inputWrite,IntPtr.Zero,0) || !CreatePipe(out outputRead,out outputWrite,IntPtr.Zero,0)) throw new Exception("CreatePipe: " + Marshal.GetLastWin32Error());
@@ -54,7 +109,7 @@ public sealed class DebugTuiTerminal : IDisposable {
             StartupInfoEx info=new StartupInfoEx(); info.Startup.cb=Marshal.SizeOf(typeof(StartupInfoEx)); info.Attributes=attributes;
             ProcessInfo pi;
             ResizeScreen(width,height);
-            reader=new Thread(ReadOutput); reader.IsBackground=true; reader.Start();
+            StartReader(readerMask);
             // A CLI test host may have redirected standard handles. Prevent those
             // from being copied into the client instead of its ConPTY handles.
             IntPtr stdin=GetStdHandle(-10),stdout=GetStdHandle(-11),stderr=GetStdHandle(-12);
@@ -66,6 +121,23 @@ public sealed class DebugTuiTerminal : IDisposable {
         } catch { Dispose(); throw; }
         finally { foreach (IntPtr handle in new []{inputRead,inputWrite,outputRead,outputWrite}) if(handle!=IntPtr.Zero) CloseHandle(handle); }
     }
+    void StartReader(long mask) {
+        ThreadStart start = ReadOutput;
+        System.Threading.Tasks.TaskCompletionSource<bool> pinned = null;
+        if(mask != 0) {
+            pinned = new System.Threading.Tasks.TaskCompletionSource<bool>();
+            start = () => {
+                try { SetCurrentThreadAffinity(new IntPtr(mask)); pinned.SetResult(true); }
+                catch(Exception ex) { pinned.SetException(ex); }
+                // Keep draining during disposal even if pinning failed.
+                ReadOutput();
+            };
+        }
+        reader = new Thread(start) { IsBackground=true };
+        reader.Start();
+        // Fail before creating a debugger with an invalid test configuration.
+        if(pinned != null) pinned.Task.GetAwaiter().GetResult();
+    }
     void ReadOutput() {
         try {
             // StreamReader.Read may wait to fill its requested character count,
@@ -73,10 +145,16 @@ public sealed class DebugTuiTerminal : IDisposable {
             Decoder decoder=new UTF8Encoding(false).GetDecoder();
             byte[] bytes=new byte[4096]; char[] buffer=new char[4096]; int count;
             while ((count=output.Read(bytes,0,bytes.Length))>0) {
+                long received = traceStages ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                 int chars=decoder.GetChars(bytes,0,count,buffer,0,false);
+                long decoded = traceStages ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                 lock(gate) {
                     transcript.Append(buffer,0,chars);
                     for(int i=0;i<chars;i++) Feed(buffer[i]);
+                    if(watch != null) {
+                        long ticks = System.Diagnostics.Stopwatch.GetTimestamp();
+                        watch.Observe(Screen(), ticks, received, decoded);
+                    }
                 }
             }
         } catch (IOException) { } catch (ObjectDisposedException) { }
@@ -124,6 +202,14 @@ public sealed class DebugTuiTerminal : IDisposable {
     }
     public void Send(string text) { lock(inputGate) { byte[] bytes=Encoding.UTF8.GetBytes(text); input.Write(bytes,0,bytes.Length); input.Flush(); } }
     public string Screen() { lock(gate) { StringBuilder text=new StringBuilder(); for(int row=0;row<rows;row++) { for(int col=0;col<columns;col++) text.Append(cells[row,col]); text.Append('\n'); } return text.ToString(); } }
+    public void Watch(Regex editing, Regex ready) {
+        lock(gate) {
+            if(ready.IsMatch(Screen())) throw new InvalidOperationException("Target already visible before input");
+            watch = new DebugTuiFrameWatch(editing, ready);
+        }
+    }
+    public DebugTuiFrameWatch ReadWatch() { lock(gate) return watch.Snapshot(); }
+    public void EndWatch() { lock(gate) watch = null; }
     public string Transcript() { lock(gate) return transcript.ToString(); }
     public bool WaitForExit(int milliseconds) { return process!=IntPtr.Zero&&WaitForSingleObject(process,(uint)milliseconds)==0; }
     public uint ExitCode() { uint code; GetExitCodeProcess(process,out code); return code; }

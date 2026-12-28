@@ -69,7 +69,14 @@ fn classify(record: &INPUT_RECORD) -> TextRecord {
     TextRecord::Key(KeyEvent::new(code, modifiers))
 }
 
-pub(super) fn drain_text(mut emit: impl FnMut(KeyEvent)) {
+fn has_followup(records: &[INPUT_RECORD]) -> bool {
+    // Ctrl+U is a decoder boundary, but it is still input following Find.
+    records
+        .iter()
+        .any(|r| !matches!(classify(r), TextRecord::Ignore))
+}
+
+pub(super) fn drain_text(mut emit: impl FnMut(KeyEvent)) -> bool {
     // SAFETY: the terminal-input thread is the only reader. Peek without
     // waiting, then consume at most the supported prefix. Both calls write
     // into the same fixed array of plain Windows INPUT_RECORDs. The standard
@@ -86,8 +93,9 @@ pub(super) fn drain_text(mut emit: impl FnMut(KeyEvent)) {
         )
     } == 0
     {
-        return;
+        return false;
     }
+    let queued = has_followup(&records[..count as usize]);
     let prefix = records[..count as usize]
         .iter()
         .take_while(|record| !matches!(classify(record), TextRecord::Boundary))
@@ -96,13 +104,14 @@ pub(super) fn drain_text(mut emit: impl FnMut(KeyEvent)) {
         || unsafe { ReadConsoleInputW(handle, records.as_mut_ptr(), prefix as u32, &mut count) }
             == 0
     {
-        return;
+        return queued;
     }
     for record in &records[..count as usize] {
         if let TextRecord::Key(key) = classify(record) {
             emit(key);
         }
     }
+    queued
 }
 
 #[cfg(test)]
@@ -123,6 +132,19 @@ mod tests {
             *k.uChar.UnicodeChar_mut() = code;
             input
         }
+    }
+
+    #[test]
+    fn shortcut_after_find_counts_as_input_but_key_releases_do_not() {
+        let mut records = vec![
+            key(0x53, 115, 0, false),
+            key(VK_SHIFT, 0, SHIFT_PRESSED, false),
+            key(VK_CONTROL, 0, LEFT_CTRL_PRESSED, true),
+        ];
+        assert!(!has_followup(&records));
+        records.push(key(0x55, 21, LEFT_CTRL_PRESSED, true));
+        assert!(has_followup(&records));
+        assert!(has_followup(&[key(VK_RETURN, 13, 0, true)]));
     }
 
     #[test]

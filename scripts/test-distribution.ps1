@@ -8,12 +8,16 @@ $prefix = Join-Path $out 'prefix'
 $fixture = Join-Path $out 'old-version-fixture'
 New-Item -ItemType Directory -Path "$stage/bin", "$fixture/bin", $prefix -Force | Out-Null
 $metadata = Get-Content -LiteralPath (Join-Path $root 'package.json') -Raw | ConvertFrom-Json
+$installOptions = @(& "$PSScriptRoot\test-support\npm-install-options.ps1" -PackageName $metadata.name)
 $cases = [System.Collections.Generic.List[object]]::new()
 $oldDevicesConfig=$env:DEBUGTUI_CONFIG_DIR
 $env:DEBUGTUI_CONFIG_DIR=Join-Path $out 'user-profile'
 $deviceCatalogue=Join-Path $env:DEBUGTUI_CONFIG_DIR 'profiles/devices.toml'
 $expectedHash = (Get-FileHash -LiteralPath $Binary).Hash
 function Invoke-Npm([string[]]$NpmArguments) {
+    if ($NpmArguments[0] -eq 'install' -and $NpmArguments -contains '--global') {
+        $NpmArguments += $installOptions
+    }
     # Windows PowerShell treats native stderr warnings as terminating errors
     # under Stop. Preserve npm diagnostics and decide success by its exit code.
     $previousPreference = $ErrorActionPreference

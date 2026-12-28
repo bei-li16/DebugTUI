@@ -3,6 +3,56 @@ use super::*;
 use ratatui::{Terminal, backend::TestBackend};
 
 #[test]
+fn policy_inputs_track_field_guards_and_derived_capabilities_through_aliases() {
+    use crate::registers::{
+        Condition, Reader,
+        policy::{Compare, FieldCondition},
+    };
+    let mut app = app();
+    let [parent, alias, nested] = ["r0", "r1", "r2"].map(|id| index(&app, id));
+    let c = app.register_view.catalogue.as_mut().unwrap();
+    let guard = |field: &str| FieldCondition {
+        reg: "r3".into(),
+        field: field.into(),
+        op: Compare::Eq,
+        value: 1,
+    };
+    c.registers[parent].conditions = vec![Condition {
+        fact: "derived.capacity".into(),
+        min: 1,
+        max: None,
+    }];
+    c.registers[parent].present_if = Some(guard("PRESENT"));
+    c.registers[parent].access_rule.need_enable = Some(guard("ENABLE"));
+    c.registers[alias].access_rule.requires = vec![guard("POWER")];
+    for (i, source) in [(alias, "r0"), (nested, "r1")] {
+        c.registers[i].reader = Reader::Alias {
+            source: source.into(),
+            offset: 0,
+        };
+    }
+    let inputs = PolicyInputs::new(c);
+    let all = BTreeSet::from([parent, alias, nested]);
+    let mut facts = BTreeMap::new();
+    for (key, affected) in [
+        ("derived.capacity".into(), &all),
+        (guard("PRESENT").key(), &all),
+        (guard("ENABLE").key(), &all),
+        (guard("POWER").key(), &BTreeSet::from([alias, nested])),
+        (guard("RAW").key(), &BTreeSet::new()),
+    ] {
+        let old = facts.clone();
+        facts.insert(key.clone(), 1);
+        assert_eq!(&inputs.affected(&old, &facts), affected);
+        assert_eq!(&inputs.affected(&facts, &old), affected);
+        let mut disabled = facts.clone();
+        disabled.insert(key, 0);
+        assert_eq!(&inputs.affected(&facts, &disabled), affected);
+    }
+    assert!(inputs.affected(&facts, &facts).is_empty());
+}
+
+#[test]
 fn structured_conditions_and_unknown_owner_do_not_queue_automatic_ui_reads() {
     use crate::registers::{
         Field, SampleView, Scope, Segment,

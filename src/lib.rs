@@ -13,6 +13,7 @@ pub mod mi;
 pub mod process;
 pub mod registers;
 pub(crate) mod search;
+pub(crate) mod search_timing;
 pub mod session;
 pub(crate) mod source;
 pub mod svd;

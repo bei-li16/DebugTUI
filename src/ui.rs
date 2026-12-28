@@ -18,7 +18,7 @@ use crossterm::{
 };
 use ratatui::{
     Frame as UiFrame, Terminal,
-    backend::{CrosstermBackend, TestBackend},
+    backend::TestBackend,
     layout::{Constraint, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
@@ -80,6 +80,9 @@ mod memory_access;
 mod monitor;
 mod peripherals;
 mod registers;
+mod screen;
+
+const FRAME_INTERVAL: Duration = Duration::from_millis(25);
 mod render;
 mod search;
 mod source_tabs;
@@ -791,6 +794,7 @@ impl App {
         match event {
             Event::LiveWatch { sample } => self.apply_live_watch(sample),
             Event::Snapshot { snapshot } => {
+                crate::search_timing::mark("snapshot");
                 let mut snapshot = snapshot;
                 if let Some(image) = snapshot
                     .image_state
@@ -887,7 +891,9 @@ impl App {
                 self.sync_register_configuration();
                 self.sync_register_sample_validity();
                 self.sync_register_preferences();
+                crate::search_timing::mark("caps");
                 self.sync_register_capabilities();
+                crate::search_timing::mark("caps_done");
             }
             Event::Log {
                 channel,
@@ -1719,7 +1725,9 @@ impl App {
                 .then_some((app.view_tops[pane::REGS], height))
         };
         let before = viewport(self);
+        crate::search_timing::mark("compose");
         draw(frame, self);
+        crate::search_timing::mark("composed");
         let after = viewport(self);
         after.is_some() && after != before
     }
@@ -2413,6 +2421,8 @@ pub fn run(
     }
     enable_raw_mode().map_err(|e| e.to_string())?;
     let _guard = TerminalGuard;
+    #[cfg(windows)]
+    let _trace = crate::search_timing::start();
     execute!(
         io::stdout(),
         EnterAlternateScreen,
@@ -2421,14 +2431,8 @@ pub fn run(
         EnableBracketedPaste
     )
     .map_err(|e| e.to_string())?;
-    // A full redraw is tens of kilobytes of escape sequences; std's 1 KiB line
-    // buffer split it into many console writes. Ratatui flushes every frame, and
-    // the terminal (and its buffer) is dropped before the guard restores modes.
-    let mut terminal = Terminal::new(CrosstermBackend::new(io::BufWriter::with_capacity(
-        64 * 1024,
-        io::stdout(),
-    )))
-    .map_err(|e| e.to_string())?;
+    let mut terminal =
+        Terminal::new(screen::Screen::new(io::stdout())).map_err(|e| e.to_string())?;
     let (mut project, error) = match document.project() {
         Ok(project) => (project, initial_error),
         Err(_) if document.incomplete_builtin() => (Project::default(), initial_error),
@@ -2450,13 +2454,15 @@ pub fn run(
     }
     // Input, worker events and timers all wake one bell, so the loop sleeps
     // until something is due instead of polling every 20 ms.
-    let bell = crate::wake::Doorbell::default();
+    let bell = crate::wake::Doorbell::for_ui();
     let (input_tx, inputs) = std::sync::mpsc::channel();
     {
         let bell = bell.clone();
         std::thread::Builder::new()
             .name("terminal-input".into())
             .spawn(move || {
+                #[cfg(windows)]
+                let mut batch = Vec::new();
                 loop {
                     let input = event::read().map_err(|e| e.to_string());
                     // Key releases have no action in App::key. In particular,
@@ -2464,18 +2470,25 @@ pub fn run(
                     if matches!(&input, Ok(Input::Key(key)) if key.kind == KeyEventKind::Release) {
                         continue;
                     }
+                    // The next shortcut can still be in the Windows console when
+                    // the UI empties its channel. Carry the peek result with the key.
                     #[cfg(windows)]
-                    let text = matches!(&input, Ok(Input::Key(key)) if matches!(key.code, KeyCode::Char(_)));
+                    let queued = matches!(&input, Ok(Input::Key(key)) if matches!(key.code, KeyCode::Char(_)))
+                        && console_input::drain_text(|key| batch.push(key));
+                    #[cfg(not(windows))]
+                    let queued = false;
                     let failed = input.is_err();
-                    if input_tx.send(input).is_err() {
+                    crate::search_timing::mark("input");
+                    if input_tx.send((input, queued)).is_err() {
                         break;
                     }
                     #[cfg(windows)]
-                    if text {
-                        console_input::drain_text(|key| {
-                            let _ = input_tx.send(Ok(Input::Key(key)));
-                        });
+                    for key in batch.drain(..) {
+                        if input_tx.send((Ok(Input::Key(key)), true)).is_err() {
+                            return;
+                        }
                     }
+                    crate::search_timing::mark("ring");
                     bell.ring();
                     if failed {
                         break;
@@ -2501,6 +2514,7 @@ pub fn run(
     let mut switch_error = None;
     let mut dirty = true;
     let mut last_draw = Instant::now() - Duration::from_secs(1);
+    let mut deferred = false;
     let mut last_task_clock = Instant::now();
     let mut settle_at: Option<Instant> = None;
     loop {
@@ -2644,10 +2658,27 @@ pub fn run(
         if settle_at.is_some_and(|at| Instant::now() >= at) {
             dirty = true;
         }
-        if dirty && last_draw.elapsed() >= Duration::from_millis(25) {
+        // Do not spend an early frame on a search that already has more input.
+        // Peek one event without reordering or extending the bounded batch below.
+        let mut next_input = inputs.try_recv().ok();
+        let now = Instant::now();
+        let draw_at = app.register_draw_at(last_draw + FRAME_INTERVAL, now, next_input.is_some());
+        // An overdue frame can belong to the previous filter even when
+        // the next Find is already waiting. Drain at most one input batch
+        // before it. Consuming the peeked key guarantees an immediate loop.
+        let due = dirty && now >= draw_at;
+        deferred = due
+            && !deferred
+            && matches!(&next_input, Some((Ok(Input::Key(key)), _)) if app.queued_search_key(key));
+        if deferred {
+            crate::search_timing::mark("defer");
+        } else if due {
+            crate::search_timing::mark("paint");
             terminal
                 .draw(|f| backlog |= app.draw_frame(f))
                 .map_err(|e| e.to_string())?;
+            crate::search_timing::mark("paint_done");
+            app.register_view.finish_search_frame();
             dirty = false;
             settle_at = None;
             last_draw = Instant::now();
@@ -2655,19 +2686,27 @@ pub fn run(
         // Consume queued Find edits together instead of repainting partial
         // filters. Bound the batch so worker events and timers still run.
         for _ in 0..128 {
-            let input = match inputs.try_recv() {
-                Ok(input) => input?,
+            let (input, queued) = match next_input
+                .take()
+                .map(Ok)
+                .unwrap_or_else(|| inputs.try_recv())
+            {
+                Ok(input) => input,
                 Err(std::sync::mpsc::TryRecvError::Empty) => break,
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                     return Err("Terminal input reader stopped".into());
                 }
             };
             backlog = true;
-            match input {
+            crate::search_timing::mark("dequeue");
+            app.register_view.clear_search_paint();
+            match input? {
                 Input::Key(key) => {
+                    let editing = app.register_view.searching;
                     if app.key(key, engine.as_ref()) {
                         return Ok(());
                     }
+                    app.register_view.after_search_key(editing, queued);
                     dirty = true;
                     if !app.quitting
                         && (app.register_view.searching
@@ -2749,7 +2788,7 @@ pub fn run(
                 sooner(at);
             }
             if dirty {
-                sooner(last_draw + Duration::from_millis(25));
+                sooner(draw_at);
             }
             // A passed settle time has already marked the frame dirty above.
             if let Some(at) = settle_at.filter(|&at| at > Instant::now()) {
@@ -2761,7 +2800,9 @@ pub fn run(
             if let Some(at) = app.fx.next_tick(app.project.ui.animations, active) {
                 sooner(at);
             }
-            bell.wait(deadline);
+            crate::search_timing::mark("wait");
+            let signalled = bell.wait(deadline);
+            crate::search_timing::mark(if signalled { "wake" } else { "timeout" });
         }
     }
 }

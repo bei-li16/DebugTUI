@@ -392,6 +392,7 @@ impl Engine {
         Ok(listing)
     }
     pub(super) fn read_registers(&mut self, params: &Json) -> Result<Json, String> {
+        crate::search_timing::mark("worker");
         self.drain_memory_notices();
         if !matches!(
             self.snapshot.state.as_str(),
@@ -676,6 +677,7 @@ impl Engine {
         // A mismatch has already invalidated and published the old generation.
         // Return the failing attempt to the caller without overwriting that evidence.
         if !self.r52_reprobe_required {
+            crate::search_timing::mark("store");
             self.store_register_samples(&samples, &catalogue);
             self.publish();
         }

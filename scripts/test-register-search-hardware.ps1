@@ -7,10 +7,16 @@ param(
     [string]$Binary = (Join-Path (Split-Path $PSScriptRoot) 'target/debug/debugtui.exe'),
     [string]$WorkingDirectory,
     [string]$ArtifactRoot = (Join-Path (Split-Path $PSScriptRoot) 'artifacts'),
-    [ValidateRange(1,20)][int]$Rounds = 5
+    [ValidateRange(1,20)][int]$Rounds = 5,
+    [ValidateRange(1,1000)][int]$PollMilliseconds = 10,
+    [ValidateRange(0,[long]::MaxValue)][long]$ProcessorAffinity = 0,
+    [ValidateRange(0,[long]::MaxValue)][long]$DriverProcessorAffinity = 0,
+    [switch]$DirectFirstRead,
+    [switch]$TraceStages
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot
+. (Join-Path $PSScriptRoot 'test-support/register-search.ps1')
 $Binary = (Resolve-Path -LiteralPath $Binary).Path
 $ProjectFixture = (Resolve-Path -LiteralPath $ProjectFixture).Path
 $ArtifactRoot = [IO.Path]::GetFullPath($ArtifactRoot)
@@ -31,7 +37,7 @@ function Wait-Screen([string]$Pattern, [int]$Seconds = 10) {
     do {
         $screen = $terminal.Screen()
         if ($screen -match $Pattern) { return $screen }
-        Start-Sleep -Milliseconds 50
+        Start-Sleep -Milliseconds $PollMilliseconds
     } while ([DateTime]::UtcNow -lt $deadline)
     $screen | Set-Content -LiteralPath (Join-Path $roundDirectory 'failure-screen.txt') -Encoding utf8
     throw "Timed out waiting for '$Pattern'"
@@ -41,15 +47,51 @@ function Search-Keys([string]$Name) {
     # register_preferences + registers_read and strand the latter indefinitely.
     return 's' + [char]21 + $Name + "`r${esc}[H"
 }
-function Check-Value([string]$Name, [string]$Id, [Diagnostics.Stopwatch]$Timer) {
-    $pattern = [regex]::Escape($Name) + '\s*=\s*(0x[0-9a-fA-F]+)\s+'
-    $screen = Wait-Screen $pattern
-    if ($screen -notmatch 'Shown 1\s+Valid 1') { $screen = Wait-Screen 'Shown 1\s+Valid 1' }
-    if ($screen -notmatch $pattern) { throw "Value row disappeared for $Name" }
-    $value = $Matches[1]
-    if ($Name -eq 'SCB.CPUID' -and $value -ne '0x410fc241') { throw "Unexpected F429 CPUID: $value" }
-    $screen | Set-Content -LiteralPath (Join-Path $roundDirectory "$Id.txt") -Encoding utf8
-    $cases.Add([ordered]@{round=$round;id=$Id;register=$Name;value=$value;elapsed_ms=$Timer.ElapsedMilliseconds;status='passed'})
+function Invoke-RegisterSearch([string]$Name, [string]$Id, [string]$Kind, [string]$Keys) {
+    $separate = !$Keys
+    $terminal.Watch([regex]'Find:', (Get-RegisterResultPattern $Name))
+    try {
+        $start = [Diagnostics.Stopwatch]::GetTimestamp()
+        if ($separate) {
+            $terminal.Send('s')
+            $null = Wait-Screen 'Find:'
+            $sent = [Diagnostics.Stopwatch]::GetTimestamp()
+            $terminal.Send([string][char]21)
+            $terminal.Send($Name)
+            $terminal.Send("`r")
+            $terminal.Send("${esc}[H")
+        } else {
+            $sent = $start
+            $terminal.Send($Keys)
+        }
+        $sentEnd = [Diagnostics.Stopwatch]::GetTimestamp()
+        $deadline = $sentEnd + 10 * [Diagnostics.Stopwatch]::Frequency
+        do {
+            $frame = $terminal.ReadWatch()
+            $seen = [Diagnostics.Stopwatch]::GetTimestamp()
+            if ($frame.ReadyAt) { break }
+            Start-Sleep -Milliseconds $PollMilliseconds
+        } while ($seen -lt $deadline)
+        if (!$frame.ReadyAt) {
+            $terminal.Screen() | Set-Content -LiteralPath (Join-Path $roundDirectory 'failure-screen.txt') -Encoding utf8
+            throw "No committed register value for $Name"
+        }
+    } finally {
+        $terminal.EndWatch()
+    }
+    if ($Name -eq 'SCB.CPUID' -and $frame.Value -ne '0x410fc241') { throw "Unexpected F429 CPUID: $($frame.Value)" }
+    $frame.Screen | Set-Content -LiteralPath (Join-Path $roundDirectory "$Id.txt") -Encoding utf8
+    $saved = [Diagnostics.Stopwatch]::GetTimestamp()
+    $sample = [ordered]@{
+        round=$round;id=$Id;kind=$Kind;register=$Name;value=$frame.Value;status='passed'
+        start=$start;find=$frame.OpenedAt;sent=$sent;sent_end=$sentEnd;finish=$frame.ReadyAt;seen=$seen;saved=$saved
+        frequency=[Diagnostics.Stopwatch]::Frequency;pid=$terminal.ProcessId;separate=$separate
+    }
+    if ($TraceStages) {
+        $sample.received = $frame.ReceivedAt
+        $sample.decoded = $frame.DecodedAt
+    }
+    $cases.Add((Get-RegisterTiming $sample))
 }
 try {
     for ($round=1; $round -le $Rounds; $round++) {
@@ -59,7 +101,11 @@ try {
         Copy-Item -LiteralPath $ProjectFixture -Destination $project
         try {
             $logDir = Join-Path $roundDirectory 'debug-logs'
-            $terminal = [DebugTuiTerminal]::new($Binary, "--project `"$project`" --log-dir `"$logDir`"", $WorkingDirectory, 120, 36)
+            $traceDirectory = if ($TraceStages) { $roundDirectory }
+            $terminal = Invoke-RegisterLaunch $traceDirectory {
+                [DebugTuiTerminal]::new($Binary, "--project `"$project`" --log-dir `"$logDir`"", $WorkingDirectory, 120, 36,
+                    $DriverProcessorAffinity, $TraceStages.IsPresent)
+            }
             $null = Wait-Screen 'STOPPED' 30
             # Startup settling is identical in baseline and fixed runs. Filter
             # input below has no delay; each round uses a new sample cache.
@@ -72,39 +118,49 @@ try {
             # still describe the frame before visible-register loading starts.
             # Probe is deliberately disabled while that initial read is pending.
             $terminal.Send((Search-Keys 'SCB.CPUID'))
-            $null = Wait-Screen 'SCB.CPUID\s*=\s*0x410fc241'
+            $warm = Wait-Screen (Get-RegisterResultPattern 'SCB.CPUID')
+            if ($warm -notmatch 'SCB\.CPUID += +0x410fc241\b') { throw 'Unexpected warm-up CPUID' }
             $null = Wait-Screen '● STOPPED' 15
             $terminal.Send(":register-probe`r")
             $probe = Wait-Screen 'Capability probe:.*facts' 15
             $probe | Set-Content -LiteralPath (Join-Path $roundDirectory 'probe.txt') -Encoding utf8
             $terminal.Send("${esc}5")
             Start-Sleep -Milliseconds 150
-            $index = 0
-            foreach ($name in @('SCB.CPUID','NVIC.ISER0','SysTick.LOAD','SCB.ICSR','NVIC.ISPR0','SysTick.VAL','SCB.CPACR','NVIC.IPR90','SysTick.CALIB')) {
-                $timer = [Diagnostics.Stopwatch]::StartNew()
-                $terminal.Send('s')
-                $null = Wait-Screen 'Find:'
-                $terminal.Send([string][char]21)
-                $terminal.Send($name)
-                $terminal.Send("`r")
-                $terminal.Send("${esc}[H")
-                Check-Value $name ('search-' + (++$index)) $timer
+            # Pin only this debugger after its services are running.
+            if ($ProcessorAffinity) {
+                $client = Get-Process -Id $terminal.ProcessId
+                if ($client.Path -ne $Binary) { throw 'Unexpected ConPTY process' }
+                $client.ProcessorAffinity = [IntPtr]$ProcessorAffinity
+                if ($client.ProcessorAffinity.ToInt64() -ne $ProcessorAffinity) { throw 'Affinity was not applied' }
             }
-            foreach ($burst in @(
-                @('SCB.VTOR','NVIC.ISER1','SCB.CFSR'),
-                @('SCB.HFSR','NVIC.ISER2','SysTick.LOAD'),
-                @('SysTick.VAL','SCB.ICSR','NVIC.ICPR2')
-            )) {
-                $keys = ($burst | ForEach-Object { Search-Keys $_ }) -join ''
-                $timer = [Diagnostics.Stopwatch]::StartNew()
-                $terminal.Send($keys)
-                Check-Value $burst[-1] ('burst-' + (++$index)) $timer
+            Invoke-RegisterDriver $DriverProcessorAffinity {
+                # CPUID is already on screen after warm-up. Put it last and keep it
+                # out of cold-read percentiles. Never search the previous row twice.
+                $names = 'NVIC.ISER0','SysTick.LOAD','SCB.ICSR','NVIC.ISPR0','SysTick.VAL','SCB.CPACR','NVIC.IPR90','SysTick.CALIB','SCB.CPUID'
+                foreach ($group in 'search','repeat','packet') {
+                    $index = 0
+                    foreach ($name in $names) {
+                        $kind = $group
+                        if ($group -eq 'search') { $kind = if ($name -eq 'SCB.CPUID') { 'preheated' } else { 'cold' } }
+                        $keys = if ($group -eq 'packet' -or ($group -eq 'search' -and $DirectFirstRead)) { Search-Keys $name }
+                        Invoke-RegisterSearch $name ($group + '-' + (++$index)) $kind $keys
+                    }
+                }
+                $index = 0
+                foreach ($burst in @(
+                    @('SCB.VTOR','NVIC.ISER1','SCB.CFSR'),
+                    @('SCB.HFSR','NVIC.ISER2','SysTick.LOAD'),
+                    @('SysTick.VAL','SCB.ICSR','NVIC.ICPR2')
+                )) {
+                    $keys = ($burst | ForEach-Object { Search-Keys $_ }) -join ''
+                    Invoke-RegisterSearch $burst[-1] ('burst-' + (++$index)) 'burst' $keys
+                }
             }
             $terminal.Send([string][char]17)
             if (-not $terminal.WaitForExit(15000)) { throw 'Normal detach timed out' }
             if ($terminal.ExitCode() -ne 0) { throw "Debugger exit code $($terminal.ExitCode())" }
             $exits.Add(@{round=$round;exit_code=0})
-            Write-Output "PASS round ${round}: nine rapid searches, three filter bursts, normal detach"
+            Write-Output "PASS round ${round}: 27 searches, three filter bursts, normal detach"
         } finally {
             if ($terminal) {
                 if (-not $terminal.WaitForExit(0)) { $terminal.Send([string][char]17); $null=$terminal.WaitForExit(15000) }
@@ -115,6 +171,19 @@ try {
         }
     }
     if ((Get-FileHash -LiteralPath $ProjectFixture).Hash -ne $fixtureHash) { throw 'Input fixture changed' }
+    if ($TraceStages) {
+        # Process only after all measured sessions have exited and flushed.
+        $stages = @(
+            foreach ($batch in ($cases | Group-Object -Property { $_.round })) {
+                $sample = $batch.Group[0]
+                $tracePath = Join-Path $out "round-$($sample.round)/stages-$($sample.pid).csv"
+                $events = @(if (Test-Path -LiteralPath $tracePath -PathType Leaf) { Import-Csv -LiteralPath $tracePath })
+                Get-RegisterStageSummary $batch.Group $events
+            }
+        )
+        ConvertTo-Json -InputObject $stages -Depth 5 | Set-Content -LiteralPath (Join-Path $out 'stages-summary.json') -Encoding utf8
+        if ($stages.available -contains $false) { Write-Warning 'Some searches have no trace. Check binary support and trace limits.' }
+    }
 } catch {
     $failure = $_.ToString()
 } finally {
@@ -124,6 +193,11 @@ try {
         binary_sha256=(Get-FileHash -LiteralPath $Binary).Hash.ToLowerInvariant()
         project_fixture=$ProjectFixture;fixture_sha256=$fixtureHash;working_directory=$WorkingDirectory
         rounds_requested=$Rounds;rounds_completed=$exits.Count;filter_input_delay_ms=0
+        poll_ms=$PollMilliseconds;processor_affinity=$ProcessorAffinity;driver_processor_affinity=$DriverProcessorAffinity
+        direct_first_read=$DirectFirstRead.IsPresent
+        trace_stages=$TraceStages.IsPresent
+        timing='Stopwatch ticks. elapsed_ms ends at the committed ConPTY result, before final polling and screenshot save.'
+        summary=(Get-RegisterSearchSummary $cases)
         cases=$cases;exits=$exits;error=$failure
         limits=@('Read verification only; no reset, flash or system-register writes','Repeated sessions provide fresh register caches; captures are real hardware evidence')
     } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $out 'report.json') -Encoding utf8

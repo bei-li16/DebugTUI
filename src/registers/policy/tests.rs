@@ -222,6 +222,43 @@ fn sample(catalogue: &Catalogue, raw: u32) -> Sample {
 }
 
 #[test]
+fn pruning_rechecks_all_fields_when_a_parent_loses_its_own_enable() {
+    let mut c = catalogue();
+    c.registers[1].fields = c.registers[0].fields.clone();
+    let mut child = c.registers[1].clone();
+    child.id = "child".into();
+    child.name = "Child".into();
+    child.reader = Reader::CorePrivate {
+        address: 0xe000ed94,
+    };
+    child.present_if = None;
+    child.access_rule.need_enable.as_mut().unwrap().reg = "optional".into();
+    c.registers.push(child);
+    c.validate().unwrap();
+    let observed = |id: &str, address: &str| {
+        let mut row = serde_json::to_value(sample(&c, 0x410)).unwrap();
+        row["id"] = json!(id);
+        row["provenance"]["catalogue_reader"] = json!(c.register(id).unwrap().reader);
+        row["provenance"]["access"]["route"]["address"] = json!(address);
+        serde_json::from_value::<Sample>(row).unwrap()
+    };
+    let mut samples = [
+        sample(&c, 0x410),
+        observed("optional", "0xe000ed90"),
+        observed("child", "0xe000ed94"),
+    ];
+    for (raw, enabled) in [(0x410, true), (0x400, false), (0x410, true)] {
+        samples[0] = sample(&c, raw);
+        let facts = c.observation_facts(&BTreeMap::new(), None, &samples, &context());
+        for id in ["optional", "child"] {
+            for field in ["COUNT", "ENABLE"] {
+                assert_eq!(facts.contains_key(&field_key(id, field)), enabled);
+            }
+        }
+    }
+}
+
+#[test]
 fn finite_comparisons_and_widths_preserve_zero_boundaries() {
     for (op, expected) in [
         (Compare::Eq, false),

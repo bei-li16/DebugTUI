@@ -37,7 +37,8 @@ $env:npm_config_cache = Join-Path $payload 'npm-cache'
 try {
     $expectedExe = Join-Path $projectRoot 'bin/debugtui.exe'
     $installOptions = @('--global', '--prefix', $prefix, '--ignore-scripts=false', '--foreground-scripts',
-        "--allow-scripts=$($metadata.name)", '--no-audit', '--no-fund')
+        '--no-audit', '--no-fund')
+    $installOptions += @(& "$PSScriptRoot\test-support\npm-install-options.ps1" -PackageName $metadata.name)
     $tagName = "v$version"
     $prerelease = $null
     if ($LocalAssetsDirectory) {

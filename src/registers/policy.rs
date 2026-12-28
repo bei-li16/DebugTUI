@@ -352,18 +352,24 @@ impl Catalogue {
         loop {
             let values = fields.iter().map(|(k, (v, _))| (k.clone(), *v)).collect();
             let before = fields.len();
+            // All fields of the same physical observation have the same guards.
+            // Never carry this decision across pruning rounds or snapshots.
+            let mut allowed = BTreeMap::new();
             fields.retain(|_, (_, sample)| {
-                self.read_dependencies(self.register(&sample.id).unwrap())
-                    .is_ok_and(|deps| {
-                        deps.iter().all(|r| {
-                            r.access_rule
-                                .need_enable
-                                .iter()
-                                .chain(r.present_if.iter())
-                                .chain(r.access_rule.requires.iter())
-                                .all(|c| c.evaluate(&values) == Some(true))
+                let id: &'a str = sample.id.as_str();
+                *allowed.entry(id).or_insert_with(|| {
+                    self.read_dependencies(self.register(id).unwrap())
+                        .is_ok_and(|deps| {
+                            deps.iter().all(|r| {
+                                r.access_rule
+                                    .need_enable
+                                    .iter()
+                                    .chain(r.present_if.iter())
+                                    .chain(r.access_rule.requires.iter())
+                                    .all(|c| c.evaluate(&values) == Some(true))
+                            })
                         })
-                    })
+                })
             });
             if fields.len() == before {
                 break;

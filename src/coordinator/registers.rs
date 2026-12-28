@@ -171,9 +171,6 @@ impl Coordinator {
         started: &BTreeMap<String, u64>,
         result: &mut Json,
     ) {
-        if !self.multi() {
-            return;
-        }
         let Ok(mut probe) = serde_json::from_value::<crate::registers::capabilities::Probe>(
             result["probe"].clone(),
         ) else {
@@ -211,18 +208,21 @@ impl Coordinator {
         }
         self.engines[core].snapshot.register_probe = Some(probe);
     }
+    /// Return whether owner validation updated the worker snapshot. Even an
+    /// unchanged raw value can carry a new owner epoch or retained provenance.
     pub(super) fn accept_shared_response(
         &mut self,
         core: usize,
         started: &BTreeMap<String, u64>,
         result: &mut Json,
-    ) {
+    ) -> bool {
         if !self.multi() {
-            return;
+            return false;
         }
         let Some(values) = result["samples"].as_array_mut() else {
-            return;
+            return false;
         };
+        let mut updated = false;
         for value in values {
             let Ok(mut sample) = serde_json::from_value::<Sample>(value.clone()) else {
                 continue;
@@ -272,9 +272,12 @@ impl Coordinator {
             } else {
                 snapshot.register_samples.push(sample.clone());
             }
+            updated = true;
             *value = json!(sample);
         }
-        Self::shared_legacy_projection(&mut self.engines[core].snapshot);
+        if updated {
+            Self::shared_legacy_projection(&mut self.engines[core].snapshot);
+        }
         if result.get("statistics").is_some()
             && let Some(catalogue) = &self.engines[core].register_catalogue
             && let Ok(samples) = serde_json::from_value::<Vec<Sample>>(result["samples"].clone())
@@ -282,6 +285,7 @@ impl Coordinator {
             result["statistics"] =
                 json!(crate::registers::statistics::summarize(catalogue, &samples));
         }
+        updated
     }
     fn shared_legacy_projection(snapshot: &mut Snapshot) {
         for variable in &mut snapshot.registers {
@@ -304,6 +308,127 @@ impl Coordinator {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn worker_reply(coordinator: &mut Coordinator, method: &str, snapshot: Snapshot, result: Json) {
+        // Drive the two events in worker FIFO order without starting a session.
+        coordinator.begin(Request::new(1, method, json!({})));
+        let batch = coordinator.batch.as_mut().unwrap();
+        batch.steps.clear();
+        batch.current_method = method.into();
+        batch.waiting = Some((0, 42, Instant::now()));
+        coordinator.event(
+            0,
+            Event::Snapshot {
+                snapshot: Box::new(snapshot),
+            },
+        );
+        coordinator.event(
+            0,
+            Event::Response {
+                id: 42,
+                ok: true,
+                result,
+                error: None,
+            },
+        );
+        coordinator.advance();
+    }
+
+    #[test]
+    fn register_worker_snapshot_is_not_repeated_for_private_reads_or_standalone_probes() {
+        for multi in [false, true] {
+            let mut project = Project::default();
+            if multi {
+                project.cores.push(Core {
+                    name: "core0".into(),
+                    ..Default::default()
+                });
+            }
+            let (tx, rx) = mpsc::sync_channel(8);
+            let mut c = Coordinator::new(project, tx, Arc::new(AtomicBool::new(false)));
+            for command in [method::REGISTERS_READ, method::REGISTERS_PROBE] {
+                let mut snapshot = Snapshot::default();
+                snapshot.register_samples.push(sample("core:core0"));
+                let result = if command == method::REGISTERS_READ {
+                    json!({"samples":snapshot.register_samples})
+                } else {
+                    let probe = json!({"context":{},"thread":"1","facts":{},"samples":[],
+                                       "gdb_names":[],"notes":[]});
+                    snapshot.register_probe = Some(serde_json::from_value(probe.clone()).unwrap());
+                    json!({"probe":probe})
+                };
+                worker_reply(&mut c, command, snapshot, result);
+                assert!(matches!(rx.try_recv().unwrap(), Event::Snapshot { .. }));
+                if multi && command == method::REGISTERS_PROBE {
+                    // The coordinator still projects validated probe facts.
+                    assert!(matches!(rx.try_recv().unwrap(), Event::Snapshot { .. }));
+                }
+                let Event::Response {
+                    id: 1,
+                    ok: true,
+                    result,
+                    ..
+                } = rx.try_recv().unwrap()
+                else {
+                    panic!("expected response without another snapshot");
+                };
+                if command == method::REGISTERS_READ {
+                    assert_eq!(result["samples"][0]["value"]["hex"], "0x01020304");
+                }
+                assert!(rx.try_recv().is_err());
+            }
+        }
+    }
+
+    fn sample(owner: &str) -> Sample {
+        serde_json::from_value(json!({
+            "id":"test","state":"valid","implementation":"unknown","reason":"unknown","detail":"",
+            "value":{"bits":32,"hex":"0x01020304"},"owner":owner,
+            "context":{"core":"core0"},"timestamp_ms":23,"source":"mmio:board",
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn shared_read_still_publishes_owner_validation_before_reply() {
+        let mut project = Project::default();
+        project.cores.push(Core {
+            name: "core0".into(),
+            ..Default::default()
+        });
+        project.registers.topology.chip = "board".into();
+        for epoch in [0, 1] {
+            let (tx, rx) = mpsc::sync_channel(8);
+            let mut c = Coordinator::new(project.clone(), tx, Arc::new(AtomicBool::new(false)));
+            c.shared_epochs.insert("chip:board".into(), epoch);
+            let mut snapshot = Snapshot::default();
+            snapshot.register_samples.push(sample("chip:board"));
+            let result = json!({"samples":snapshot.register_samples});
+            // Batch started at default owner epoch zero.
+            worker_reply(&mut c, method::REGISTERS_READ, snapshot, result);
+            let Event::Snapshot { snapshot } = rx.try_recv().unwrap() else {
+                panic!()
+            };
+            assert_eq!(snapshot.register_samples[0].state, State::Stale);
+            let Event::Snapshot { snapshot } = rx.try_recv().unwrap() else {
+                panic!()
+            };
+            let expected = if epoch == 0 {
+                State::Valid
+            } else {
+                State::Stale
+            };
+            assert_eq!(snapshot.register_samples[0].state, expected);
+            assert_eq!(snapshot.register_samples[0].owner_generation, Some(0));
+            assert_eq!(snapshot.register_owner_generations["chip:board"], epoch);
+            let Event::Response { result, .. } = rx.try_recv().unwrap() else {
+                panic!()
+            };
+            assert_eq!(result["samples"][0]["state"], json!(expected));
+            assert_eq!(result["owner_generations"]["chip:board"], epoch);
+            assert!(rx.try_recv().is_err());
+        }
+    }
 
     #[test]
     fn worker_timeout_expires_only_affected_shared_owners_and_publishes_the_boundary() {

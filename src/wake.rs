@@ -8,22 +8,78 @@ use std::{
     time::Instant,
 };
 
+#[cfg(windows)]
+mod ui_timer;
+
+#[derive(Default)]
+struct State {
+    rung: bool,
+    #[cfg(windows)]
+    timed_wait: bool,
+}
+
+#[derive(Default)]
+struct Shared {
+    state: Mutex<State>,
+    wake: Condvar,
+    #[cfg(windows)]
+    timer: Option<ui_timer::Timer>,
+}
+
 #[derive(Clone, Default)]
-pub struct Doorbell(Arc<(Mutex<bool>, Condvar)>);
+pub struct Doorbell(Arc<Shared>);
 
 impl Doorbell {
+    /// Only the terminal's single consumer needs short, precise frame and
+    /// debounce deadlines. Worker bells and untimed waits keep using the CV.
+    pub(crate) fn for_ui() -> Self {
+        Self(Arc::new(Shared {
+            #[cfg(windows)]
+            timer: ui_timer::Timer::new(),
+            ..Shared::default()
+        }))
+    }
+
     pub fn ring(&self) {
-        let (rung, wake) = &*self.0;
-        *rung.lock().unwrap_or_else(PoisonError::into_inner) = true;
-        wake.notify_all();
+        // A batch may enqueue many events before the consumer next waits.
+        // The first transition already guarantees a drain of every channel.
+        let mut pending = self.0.state.lock().unwrap_or_else(PoisonError::into_inner);
+        if pending.rung {
+            return;
+        }
+        pending.rung = true;
+        #[cfg(windows)]
+        if pending.timed_wait
+            && let Some(timer) = &self.0.timer
+        {
+            timer.interrupt();
+            return;
+        }
+        drop(pending);
+        self.0.wake.notify_all();
     }
 
     /// Sleeps until rung or until `deadline` (forever without one), then
     /// clears the bell. Returns false when the deadline passed unrung.
     pub fn wait(&self, deadline: Option<Instant>) -> bool {
-        let (rung, wake) = &*self.0;
-        let mut guard = rung.lock().unwrap_or_else(PoisonError::into_inner);
-        while !*guard {
+        let Shared { state, wake, .. } = &*self.0;
+        let mut guard = state.lock().unwrap_or_else(PoisonError::into_inner);
+        // Arm and change the wake destination under the same lock as ring().
+        // The event stays signalled even if a producer beats the native wait.
+        #[cfg(windows)]
+        if !guard.rung
+            && let (Some(timer), Some(at)) = (&self.0.timer, deadline)
+            && let Some(timeout) = timer.arm(at)
+        {
+            guard.timed_wait = true;
+            drop(guard);
+            timer.wait(timeout);
+            guard = state.lock().unwrap_or_else(PoisonError::into_inner);
+            guard.timed_wait = false;
+        }
+        // A native timeout is a hint. Recheck the monotonic deadline and fall
+        // back to the CV for any remainder on early wake or API failure.
+        while !guard.rung {
             guard = match deadline {
                 None => wake.wait(guard).unwrap_or_else(PoisonError::into_inner),
                 Some(deadline) => {
@@ -37,7 +93,7 @@ impl Doorbell {
                 }
             };
         }
-        *guard = false;
+        guard.rung = false;
         true
     }
 }
@@ -57,6 +113,38 @@ impl Drop for RingOnDrop {
 mod tests {
     use super::*;
     use std::{thread, time::Duration};
+
+    #[test]
+    fn ui_wait_keeps_pre_rings_and_rechecks_each_deadline() {
+        let bell = Doorbell::for_ui();
+        bell.ring();
+        bell.ring();
+        let now = Instant::now();
+        assert!(bell.wait(Some(now)));
+        assert!(!bell.wait(Some(now)));
+        for ms in [1, 30] {
+            let deadline = Instant::now() + Duration::from_millis(ms);
+            assert!(!bell.wait(Some(deadline)));
+            assert!(Instant::now() >= deadline);
+        }
+    }
+
+    #[test]
+    fn ui_timer_is_interruptible_and_an_old_timeout_cannot_release_the_next_wait() {
+        let bell = Doorbell::for_ui();
+        let ringer = bell.clone();
+        let worker = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(10));
+            ringer.ring();
+        });
+        assert!(bell.wait(Some(Instant::now() + Duration::from_secs(1))));
+        worker.join().unwrap();
+        let deadline = Instant::now() + Duration::from_millis(10);
+        assert!(!bell.wait(Some(deadline)));
+        assert!(Instant::now() >= deadline);
+        bell.ring();
+        assert!(bell.wait(None));
+    }
 
     #[test]
     fn rings_are_kept_until_waited_and_deadlines_end_quiet_waits() {

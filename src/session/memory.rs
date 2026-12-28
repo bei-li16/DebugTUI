@@ -184,7 +184,10 @@ impl Engine {
                 },
                 command.clone(),
             );
-            let text = self.memory_transaction(channel, &access.tcl_endpoint, &command)?;
+            crate::search_timing::mark("tcl");
+            let reply = self.memory_transaction(channel, &access.tcl_endpoint, &command);
+            crate::search_timing::mark("tcl_done");
+            let text = reply?;
             let bytes = text
                 .split_whitespace()
                 .map(|token| {
@@ -291,7 +294,10 @@ impl Engine {
             },
             command.clone(),
         );
-        let text = self.memory_transaction(channel, &access.tcl_endpoint, &command)?;
+        crate::search_timing::mark("tcl");
+        let reply = self.memory_transaction(channel, &access.tcl_endpoint, &command);
+        crate::search_timing::mark("tcl_done");
+        let text = reply?;
         let values = text
             .split_whitespace()
             .map(integer)

@@ -73,6 +73,9 @@ enum Save {
 #[derive(Default)]
 pub(super) struct RegisterUpdates {
     read_after: Option<Instant>,
+    // One chance to show a committed, already valid result before the
+    // regular frame. The following Home can arrive in the same batch.
+    cache_frame: bool,
     // Kept across core/catalogue switches. The authoritative, committed value
     // is project.ui.register_views[scope], never the in-progress Find buffer.
     saves: BTreeMap<String, Save>,
@@ -92,7 +95,9 @@ impl RegisterUpdates {
     }
     pub(super) fn release_read(&mut self, now: Instant) {
         if self.read_after.is_some_and(|at| now >= at) {
+            crate::search_timing::mark("due");
             self.read_after = None;
+            self.cache_frame = false;
         }
     }
     pub(super) fn saved(&mut self, id: u64, ok: bool) {
@@ -103,7 +108,79 @@ impl RegisterUpdates {
     }
 }
 
+// Drawing hints only. Never postpone dispatch, validation or preference saves.
+#[derive(Default, Clone, Copy)]
+enum SearchPaint {
+    #[default]
+    Normal,
+    Opening,
+    Settling,
+    Reading {
+        request: u64,
+        until: Instant,
+    },
+    Ready(usize),
+}
+
+// Most individual reads finish in one or two frames. Bound how long the
+// transient busy frame can wait, even if the worker or probe stalls.
+const SEARCH_BUSY_DELAY: Duration = Duration::from_millis(40);
+
+// Index only the inputs, never the permission decision. The catalogue and its
+// index are replaced together on a configuration change. Discovery and other
+// derived facts are compared *after* resolving the current physical evidence.
+#[derive(Default)]
+struct PolicyInputs {
+    by_fact: BTreeMap<String, Vec<usize>>,
+    unindexed: BTreeSet<usize>,
+}
+
+impl PolicyInputs {
+    fn new(catalogue: &Catalogue) -> Self {
+        let mut index = Self::default();
+        for (i, register) in catalogue.registers.iter().enumerate() {
+            let Ok(chain) = catalogue.read_dependencies(register) else {
+                index.unindexed.insert(i);
+                continue;
+            };
+            for dependency in chain {
+                for condition in &dependency.conditions {
+                    index
+                        .by_fact
+                        .entry(condition.fact.clone())
+                        .or_default()
+                        .push(i);
+                }
+                for condition in dependency
+                    .present_if
+                    .iter()
+                    .chain(&dependency.access_rule.need_enable)
+                    .chain(&dependency.access_rule.requires)
+                {
+                    index.by_fact.entry(condition.key()).or_default().push(i);
+                }
+            }
+        }
+        index
+    }
+
+    fn affected(
+        &self,
+        before: &BTreeMap<String, u64>,
+        after: &BTreeMap<String, u64>,
+    ) -> BTreeSet<usize> {
+        let mut result = self.unindexed.clone();
+        for (key, indices) in &self.by_fact {
+            if before.get(key) != after.get(key) {
+                result.extend(indices);
+            }
+        }
+        result
+    }
+}
+
 pub(super) struct RegisterView {
+    search_paint: SearchPaint,
     configuration: (String, PathBuf),
     catalogue: Option<Catalogue>,
     source: String,
@@ -132,6 +209,7 @@ pub(super) struct RegisterView {
     filter: usize,
     all_definitions: bool,
     facts: BTreeMap<String, u64>,
+    policy_inputs: Option<PolicyInputs>,
     runtime_absent: BTreeSet<String>,
     pub(super) preference_scope: String,
     display_formats: BTreeMap<String, crate::registers::display::Format>,
@@ -140,6 +218,22 @@ pub(super) struct RegisterView {
     vfp_control_targets: BTreeSet<String>,
 }
 impl RegisterView {
+    pub(super) fn clear_search_paint(&mut self) {
+        self.search_paint = SearchPaint::Normal;
+    }
+    pub(super) fn after_search_key(&mut self, was_editing: bool, queued: bool) {
+        if !was_editing && self.searching && !queued {
+            self.search_paint = SearchPaint::Opening;
+        }
+    }
+    pub(super) fn finish_search_frame(&mut self) {
+        // A slow read can already have shown its busy frame. Keep its ID
+        // until the response arrives, without extending the deadline.
+        if !matches!(self.search_paint, SearchPaint::Reading { .. }) {
+            self.clear_search_paint();
+        }
+    }
+
     pub(super) fn cache_view_available(&self) -> bool {
         self.catalogue
             .as_ref()
@@ -235,6 +329,7 @@ impl RegisterView {
             Err(error) => (None, String::new(), Some(error)),
         };
         let mut view = Self {
+            search_paint: SearchPaint::Normal,
             configuration: (config.cpu.clone(), config.catalogue.clone()),
             catalogue,
             source,
@@ -260,6 +355,7 @@ impl RegisterView {
             filter: 0,
             all_definitions: false,
             facts: config.facts.clone(),
+            policy_inputs: None,
             runtime_absent: BTreeSet::new(),
             preference_scope: String::new(),
             display_formats: BTreeMap::new(),
@@ -498,15 +594,20 @@ impl App {
                         context.frame,
                     )
             });
+        // Most snapshots have no explicit invalidations. Don't rescan every
+        // valid sample in the snapshot once per cached value on each wake.
+        let invalidations: Vec<_> = self
+            .snapshot
+            .register_samples
+            .iter()
+            .filter(|s| s.state == State::Stale)
+            .collect();
         for (key, sample) in &mut self.register_view.values {
             if sample.context.core != context.core || sample.state != State::Valid {
                 continue;
             }
-            let engine_invalidated = self.snapshot.register_samples.iter().any(|item| {
-                item.id == sample.id
-                    && item.owner == sample.owner
-                    && item.context == sample.context
-                    && item.state == State::Stale
+            let engine_invalidated = invalidations.iter().any(|item| {
+                item.id == sample.id && item.owner == sample.owner && item.context == sample.context
             });
             if !matches!(
                 self.snapshot.state.as_str(),
@@ -572,6 +673,78 @@ impl App {
             }
         }
     }
+    pub(super) fn queued_search_key(&self, key: &KeyEvent) -> bool {
+        !self.quitting
+            && self.setup.is_none()
+            && self.side_pane == pane::REGS
+            && self.view_rects[pane::REGS].height > 0
+            && (self.register_view.searching
+                || (self.register_updates.settling()
+                    && matches!(key.code, KeyCode::Home | KeyCode::Enter))
+                || (self.pane == pane::REGS
+                    && !self.console_view.focused
+                    && self.register_view.enabled()
+                    && key.modifiers.is_empty()
+                    && key.code == KeyCode::Char('s')))
+    }
+    pub(super) fn register_draw_at(&self, normal: Instant, now: Instant, queued: bool) -> Instant {
+        let view = &self.register_view;
+        if self.quitting
+            || self.setup.is_some()
+            || self.side_pane != pane::REGS
+            || self.view_rects[pane::REGS].height == 0
+        {
+            return normal;
+        }
+        if queued {
+            return normal;
+        }
+        match view.search_paint {
+            SearchPaint::Opening if view.searching => now,
+            // Don't start a paint of an empty result just before the existing
+            // read deadline. Dispatch still rechecks the current permissions.
+            SearchPaint::Settling
+                if !view.searching
+                    && self.snapshot.state == state::STOPPED
+                    && self.pending_commands.is_empty() =>
+            {
+                self.register_updates
+                    .read_after
+                    .map_or(normal, |at| normal.max(at))
+            }
+            SearchPaint::Reading { request, until }
+                if !view.searching
+                    && self.snapshot.state == state::STOPPED
+                    && self.pending_commands.len() == 1
+                    && view.pending.as_ref().is_some_and(|(id, ctx)| {
+                        *id == request && *ctx == self.register_context()
+                    }) =>
+            {
+                normal.max(until)
+            }
+            SearchPaint::Ready(index)
+                if !view.searching && self.snapshot.state == state::STOPPED =>
+            {
+                let top = self.view_tops[pane::REGS];
+                let visible = view
+                    .rows
+                    .iter()
+                    .skip(top)
+                    .take(usize::from(self.view_rects[pane::REGS].height))
+                    .any(|row| matches!(row, Row::Register(i, _) if *i == index));
+                if visible
+                    && view.category(&self.project, &self.register_context(), index, true)
+                        == status::Category::Valid
+                {
+                    now
+                } else {
+                    normal
+                }
+            }
+            _ => normal,
+        }
+    }
+
     pub(super) fn register_read_pending(&self) -> bool {
         self.register_view.pending.is_some() || self.register_view.probe_pending.is_some()
     }
@@ -579,6 +752,7 @@ impl App {
         if !self.register_read_pending() {
             return false;
         }
+        self.register_view.clear_search_paint();
         if let Some(request) = &self.register_view.read_request {
             request.cancel_read();
             if let Some((_, context)) = self
@@ -943,11 +1117,17 @@ impl App {
                 .unwrap_or_else(|| config.facts.clone())
         };
         if facts != self.register_view.facts {
+            crate::search_timing::mark("policy");
             let stopped = self.snapshot.state == state::STOPPED;
             let mut changed = BTreeSet::new();
             let mut denied = BTreeSet::new();
             if let Some(catalogue) = &self.register_view.catalogue {
-                for register in &catalogue.registers {
+                let inputs = self
+                    .register_view
+                    .policy_inputs
+                    .get_or_insert_with(|| PolicyInputs::new(catalogue));
+                for index in inputs.affected(&self.register_view.facts, &facts) {
+                    let register = &catalogue.registers[index];
                     let policy = |facts: &BTreeMap<String, u64>| {
                         (
                             catalogue.implementation(register, facts).0,
@@ -967,6 +1147,7 @@ impl App {
                     }
                 }
             }
+            crate::search_timing::mark("policy_done");
             let core = self.register_context().core;
             self.register_view.facts = facts;
             for sample in self.register_view.values.values_mut() {
@@ -981,12 +1162,14 @@ impl App {
                 .retain(|(_, _, attempted_core, _, id)| {
                     attempted_core != &core || !changed.contains(id)
                 });
-            self.register_view.rebuild();
-            self.selections[pane::REGS] = self
-                .selected(pane::REGS)
-                .min(self.register_view.rows.len().saturating_sub(1));
-            if self.pane == pane::REGS {
-                self.selection = self.selections[pane::REGS];
+            if !changed.is_empty() || self.register_view.search_dirty {
+                self.register_view.rebuild();
+                self.selections[pane::REGS] = self
+                    .selected(pane::REGS)
+                    .min(self.register_view.rows.len().saturating_sub(1));
+                if self.pane == pane::REGS {
+                    self.selection = self.selections[pane::REGS];
+                }
             }
         }
         let context = self.register_context();
@@ -1136,6 +1319,7 @@ impl App {
             self.register_view.search_original = self.register_view.query.clone();
         }
         self.register_view.searching = true;
+        crate::search_timing::mark("open");
     }
     pub(super) fn filter_registers(&mut self, engine: Option<&EngineHandle>) {
         self.register_view.filter = (self.register_view.filter + 1) % 4;
@@ -1163,7 +1347,9 @@ impl App {
                 }
                 KeyCode::Enter => {
                     self.register_view.searching = false;
+                    crate::search_timing::mark("enter");
                     self.register_updates.read_after = Some(Instant::now() + SEARCH_SETTLE);
+                    self.register_updates.cache_frame = true;
                     self.stage_register_preferences(engine, true);
                 }
                 KeyCode::Backspace => {
@@ -1288,6 +1474,7 @@ impl App {
                 id.clone(),
             ));
         }
+        crate::search_timing::mark("request");
         self.register_view.pending = Some((self.next_id, context.clone()));
         let request_id = self.next_id;
         self.submit(
@@ -1298,6 +1485,16 @@ impl App {
         if !self.pending_commands.contains(&request_id) {
             self.register_view.pending = None;
             return false;
+        }
+        if !manual
+            && self.snapshot.state == state::STOPPED
+            && let [id] = ids.as_slice()
+            && self.register_view.query.eq_ignore_ascii_case(id)
+        {
+            self.register_view.search_paint = SearchPaint::Reading {
+                request: request_id,
+                until: Instant::now() + SEARCH_BUSY_DELAY,
+            };
         }
         true
     }
@@ -1314,11 +1511,14 @@ impl App {
     pub(super) fn ensure_registers(&mut self, engine: Option<&EngineHandle>) -> bool {
         self.sync_register_sample_validity();
         self.sync_register_absence();
+        let cache_frame = std::mem::take(&mut self.register_updates.cache_frame);
+        if matches!(self.register_view.search_paint, SearchPaint::Settling) {
+            self.register_view.clear_search_paint();
+        }
         if self.side_pane != pane::REGS
             // Editing a filter changes visible definitions several times. Wait
             // for Enter/Escape before reading that final set of registers.
             || self.register_view.searching
-            || self.register_updates.read_after.is_some()
             || self.register_view.mpu_popup.is_some()
             || self.register_view.status_popup.is_some()
             || !self.register_view.enabled()
@@ -1333,7 +1533,10 @@ impl App {
         };
         let context = self.register_context();
         let mut ids = BTreeSet::new();
-        let runtime_config = self.active_register_config();
+        let settling = self.register_updates.settling();
+        let mut cached = None;
+        let running =
+            (self.snapshot.state == state::RUNNING).then(|| self.active_register_config());
         for row in self.view_tops[pane::REGS]
             ..self.view_tops[pane::REGS] + usize::from(self.view_rects[pane::REGS].height)
         {
@@ -1341,20 +1544,29 @@ impl App {
                 continue;
             };
             let register = &catalogue.registers[index];
+            // During debounce only consider a paint hint for an exact,
+            // stopped search. Never enqueue, cache or consume an attempt here.
+            if settling
+                && (self.snapshot.state != state::STOPPED
+                    || !self.register_view.query.eq_ignore_ascii_case(&register.id))
+            {
+                return false;
+            }
             if catalogue.automatic_read(register, &self.register_view.facts)
                 && (self.snapshot.state == state::STOPPED
-                    || self.snapshot.state == state::RUNNING
-                        && crate::registers::running::denial(
+                    || running.as_ref().is_some_and(|runtime_config| {
+                        crate::registers::running::denial(
                             catalogue,
                             register,
-                            &runtime_config,
+                            runtime_config,
                             &self.project.memory_access,
                             &context.core,
                             self.register_view
                                 .owner(&self.project, &context, index)
                                 .as_deref(),
                         )
-                        .is_none())
+                        .is_none()
+                    }))
                 && catalogue
                     .access_denial(
                         register,
@@ -1363,23 +1575,39 @@ impl App {
                         None,
                     )
                     .is_none()
-                && self.register_view.category(
+                && !self.register_view.runtime_absent.contains(&register.id)
+            {
+                if self.register_view.category(
                     &self.project,
                     &context,
                     index,
                     self.snapshot.state == state::STOPPED,
-                ) != status::Category::Valid
-                && !self.register_view.runtime_absent.contains(&register.id)
-                && !self.register_view.attempts.contains(&(
+                ) == status::Category::Valid
+                {
+                    if settling && cache_frame {
+                        cached = Some(index);
+                    }
+                    continue;
+                }
+                if !self.register_view.attempts.contains(&(
                     context.session,
                     context.generation,
                     context.core.clone(),
                     context.frame,
                     register.id.clone(),
-                ))
-            {
-                ids.insert(register.id.clone());
+                )) {
+                    ids.insert(register.id.clone());
+                }
             }
+        }
+        if settling {
+            if let Some(index) = cached {
+                crate::search_timing::mark("cached");
+                self.register_view.search_paint = SearchPaint::Ready(index);
+            } else if ids.len() == 1 && engine.is_some() {
+                self.register_view.search_paint = SearchPaint::Settling;
+            }
+            return false;
         }
         self.request_registers(engine, ids.into_iter().take(128).collect(), false)
     }
@@ -1396,6 +1624,8 @@ impl App {
             return false;
         }
         self.register_view.pending = None;
+        let search = matches!(self.register_view.search_paint, SearchPaint::Reading { request, .. } if request == id);
+        self.register_view.clear_search_paint();
         let cancelled = self.finish_register_read(id);
         let bank = self.register_view.bank_pending.take();
         self.mpu_read_response(
@@ -1534,6 +1764,14 @@ impl App {
                     && old.state == State::Valid
                 {
                     self.register_view.previous.insert(key.clone(), old.clone());
+                }
+                if search
+                    && sample.state == State::Valid
+                    && sample.value.is_some()
+                    && self.register_view.query.eq_ignore_ascii_case(&sample.id)
+                {
+                    self.register_view.search_paint = SearchPaint::Ready(index);
+                    crate::search_timing::mark("accepted");
                 }
                 if sample.value.is_none()
                     && let Some(previous) = self.register_view.previous.get(&key)
@@ -2826,6 +3064,205 @@ mod tests {
             json!(["scb.vtor"])
         );
         assert!(requests.try_recv().is_err());
+    }
+
+    #[test]
+    fn find_opens_early_only_once_and_only_without_followup_input() {
+        let mut app = app();
+        let now = Instant::now();
+        let normal = now + Duration::from_millis(25);
+        app.start_register_search();
+        app.register_view.after_search_key(false, true); // Ctrl+U still in the console
+        assert_eq!(app.register_draw_at(normal, now, false), normal);
+        app.register_view.after_search_key(false, false);
+        assert_eq!(app.register_draw_at(normal, now, true), normal); // in UI channel
+        assert_eq!(app.register_draw_at(normal, now, false), now);
+        app.register_view.finish_search_frame();
+        app.register_view.after_search_key(true, false);
+        assert_eq!(app.register_draw_at(normal, now, false), normal);
+    }
+
+    #[test]
+    fn queued_search_only_skips_a_due_frame_while_the_backlog_is_bounded() {
+        let mut app = scb_app();
+        app.view_rects[pane::REGS] = Rect::new(0, 0, 80, 15);
+        app.pane = pane::REGS;
+        let key = |c| KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE);
+        assert!(app.queued_search_key(&key('s')));
+        assert!(!app.queued_search_key(&key('x')));
+        app.start_register_search();
+        assert!(app.queued_search_key(&key('x')));
+        let due = Instant::now();
+        assert_eq!(app.register_draw_at(due, due, true), due);
+        assert_eq!(app.register_draw_at(due, due, false), due);
+        app.quitting = true;
+        assert!(!app.queued_search_key(&key('s')));
+    }
+
+    #[test]
+    fn exact_cache_hit_paints_once_without_dispatch_or_consuming_deadlines() {
+        let (engine, requests) = engine();
+        let (mut app, read) = pending_exact_search();
+        let value = sample(&app, "scb.cpuid", "0x410fc241");
+        assert!(app.register_response(read.id, &json!({"samples":[value]}), None));
+        app.register_view.finish_search_frame();
+        app.start_register_search();
+        app.register_view.query = "SCB.CPUID".into();
+        app.register_key(
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+            Some(&engine),
+        );
+        let deadline = app.register_updates.deadline().unwrap();
+        let now = Instant::now();
+        let next = now + Duration::from_millis(25);
+        assert!(!app.ensure_registers(Some(&engine)));
+        assert_eq!(app.register_draw_at(next, now, true), next);
+        assert_eq!(app.register_draw_at(next, now, false), now);
+        app.register_view.finish_search_frame();
+        assert!(!app.ensure_registers(Some(&engine)));
+        assert_eq!(app.register_draw_at(next, now, false), next);
+        assert_eq!(app.register_updates.deadline(), Some(deadline));
+        app.register_updates.release_read(deadline);
+        assert!(!app.ensure_registers(Some(&engine)));
+        assert!(requests.try_recv().is_err());
+    }
+
+    #[test]
+    fn no_wait_for_a_protected_partial_or_already_valid_search() {
+        let (engine, requests) = engine();
+        for query in ["SysTick.CTRL", "ETM.LAR", "SCB", "SCB.CPUID"] {
+            let mut app = scb_app();
+            app.view_rects[pane::REGS] = Rect::new(0, 0, 80, 15);
+            if query == "SCB.CPUID" {
+                let (ready, read) = pending_exact_search();
+                app = ready;
+                let value = sample(&app, "scb.cpuid", "0x410fc241");
+                assert!(app.register_response(read.id, &json!({"samples":[value]}), None));
+                app.register_view.finish_search_frame();
+            }
+            app.start_register_search();
+            app.register_view.query = query.into();
+            app.register_key(
+                KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+                Some(&engine),
+            );
+            let now = Instant::now();
+            assert!(!app.ensure_registers(Some(&engine)));
+            assert_eq!(app.register_draw_at(now, now, false), now, "{query}");
+            assert!(requests.try_recv().is_err());
+        }
+    }
+
+    fn pending_exact_search() -> (App, Request) {
+        let mut app = scb_app();
+        let (engine, requests) = engine();
+        app.view_rects[pane::REGS] = Rect::new(0, 0, 80, 15);
+        app.start_register_search();
+        app.register_view.query = "SCB.CPUID".into();
+        let before = Instant::now();
+        app.register_key(
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+            Some(&engine),
+        );
+        let read_at = app.register_updates.deadline().unwrap();
+        assert!(read_at >= before + Duration::from_millis(30));
+        app.register_updates
+            .release_read(read_at - Duration::from_nanos(1));
+        assert!(!app.ensure_registers(Some(&engine)));
+        let frame = before + Duration::from_millis(25);
+        assert_eq!(app.register_draw_at(frame, frame, false), read_at);
+        assert!(requests.try_recv().is_err());
+        app.register_updates.release_read(read_at);
+        assert!(app.ensure_registers(Some(&engine)));
+        let read = requests.try_recv().unwrap();
+        assert_eq!(read.params["ids"], json!(["scb.cpuid"]));
+        assert!(app.register_updates.deadline().unwrap() >= before + Duration::from_millis(300));
+        assert!(requests.try_recv().is_err());
+        (app, read)
+    }
+
+    #[test]
+    fn exact_search_coalesces_busy_frame_but_wakes_once_for_a_valid_value() {
+        for slow in [false, true] {
+            let (mut app, req) = pending_exact_search();
+            let SearchPaint::Reading { until, .. } = app.register_view.search_paint else {
+                panic!("missing automatic search read")
+            };
+            let start = until - SEARCH_BUSY_DELAY;
+            let normal = start + Duration::from_millis(25);
+            assert_eq!(app.register_draw_at(normal, start, false), until);
+            assert_eq!(app.register_draw_at(normal, start, true), normal);
+            assert_eq!(app.register_draw_at(normal, until, false), until);
+            let now = if slow {
+                app.register_view.finish_search_frame();
+                until + Duration::from_millis(1)
+            } else {
+                start + Duration::from_millis(1)
+            };
+            let value = sample(&app, "scb.cpuid", "0x410fc241");
+            assert!(app.register_response(req.id, &json!({"samples":[value]}), None));
+            let next = now + Duration::from_millis(20);
+            assert_eq!(app.register_draw_at(next, now, true), next);
+            assert_eq!(app.register_draw_at(next, now, false), now);
+            app.register_view.finish_search_frame();
+            assert_eq!(app.register_draw_at(next, now, false), next);
+        }
+    }
+
+    #[test]
+    fn search_draw_hint_cannot_escape_its_query_context_or_visible_rows() {
+        for case in [
+            "cancel",
+            "new query",
+            "hidden",
+            "scrolled",
+            "stale",
+            "owner",
+            "empty",
+            "error",
+            "editing",
+            "changed after response",
+        ] {
+            let (mut app, req) = pending_exact_search();
+            let mut result = sample(&app, "scb.cpuid", "0x410fc241");
+            match case {
+                "cancel" => assert!(app.cancel_register_read()),
+                "new query" => app.register_view.query = "SCB.VTOR".into(),
+                "hidden" => app.side_pane = pane::WATCH,
+                "scrolled" => app.view_tops[pane::REGS] = app.register_view.rows.len(),
+                "stale" => app.snapshot.generation += 1,
+                "owner" => result.owner = Some("another owner".into()),
+                "empty" => result.value = None,
+                "editing" => app.start_register_search(),
+                _ => {}
+            }
+            let error = (case == "error").then_some("read failed");
+            assert!(app.register_response(req.id, &json!({"samples":[result]}), error));
+            if case == "changed after response" {
+                app.snapshot.register_session += 1;
+            }
+            let now = Instant::now();
+            let normal = now + Duration::from_millis(25);
+            assert_eq!(app.register_draw_at(normal, now, false), normal, "{case}");
+        }
+    }
+
+    #[test]
+    fn manual_and_multi_register_reads_keep_the_default_frame_schedule() {
+        for manual in [true, false] {
+            let mut app = scb_app();
+            let (engine, _requests) = engine();
+            app.register_view.query = "SCB.CPUID".into();
+            let mut ids = vec!["scb.cpuid".into()];
+            if !manual {
+                ids.push("scb.vtor".into());
+            }
+            assert!(app.request_registers(Some(&engine), ids, manual));
+            assert!(matches!(
+                app.register_view.search_paint,
+                SearchPaint::Normal
+            ));
+        }
     }
 
     #[test]
