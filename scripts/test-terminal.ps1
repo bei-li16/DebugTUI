@@ -59,6 +59,14 @@ try {
         $terminal.Send([string][char]6); $terminal.Send('terminal_filter_123'); Wait-Screen 'terminal_filter_123'
         $terminal.Send([string][char]21); Wait-Screen 'Ctrl\+F / click: file name or path'
         if ($terminal.Screen().Contains('terminal_filter_123')) { throw 'Filter text survived Ctrl+U' }
+        # One ConPTY write crosses Shift, a shortcut and a Unicode boundary.
+        $terminal.Send('discard' + [char]21 + 'Mix_42.搜索Xy')
+        # Screen() represents the second cell of each wide glyph as a space.
+        $screen = Wait-Screen 'Mix_42\.搜 索 Xy'
+        if (!$screen.Contains('Mix_42.搜 索 Xy') -or $screen.Contains('discard')) {
+            throw 'Queued text, case or Ctrl+U order changed'
+        }
+        $terminal.Send([string][char]21); Wait-Screen 'Ctrl\+F / click: file name or path'
         $terminal.Send([string][char]27)
     }
     Test-Case 'TERM-04' 'Setup has four actions; Project Enter and F3 choose configurations, F4 is inert' {

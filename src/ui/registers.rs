@@ -126,6 +126,7 @@ pub(super) struct RegisterView {
     // Immutable for the lifetime of the loaded catalogue. Never cache eligibility:
     // runtime facts and observed absences still apply on every rebuild.
     search_text: Vec<String>,
+    search_dirty: bool,
     search_original: String,
     pub(super) searching: bool,
     filter: usize,
@@ -253,6 +254,7 @@ impl RegisterView {
             status_popup: None,
             query: String::new(),
             search_text: Vec::new(),
+            search_dirty: false,
             search_original: String::new(),
             searching: false,
             filter: 0,
@@ -310,15 +312,18 @@ impl RegisterView {
             })
     }
     fn append_group(&mut self, index: usize, depth: usize, query: &str) {
-        if !self.group_matches(index, query) {
-            return;
-        }
-        self.rows.push(Row::Group(index, depth));
         let catalogue = self.catalogue.as_ref().unwrap();
         let group = catalogue.groups[index].id.clone();
         if !self.open.contains(&group) && self.query.is_empty() {
+            if self.group_matches(index, query) {
+                self.rows.push(Row::Group(index, depth));
+            }
             return;
         }
+        // For an expanded branch, its emitted rows already tell us whether
+        // it matched. Don't search every description again for each ancestor.
+        let start = self.rows.len();
+        self.rows.push(Row::Group(index, depth));
         let registers: Vec<_> = catalogue
             .registers
             .iter()
@@ -345,8 +350,17 @@ impl RegisterView {
         for child in children {
             self.append_group(child, depth + 1, query);
         }
+        if self.rows.len() == start + 1 {
+            self.rows.pop();
+        }
+    }
+    fn refresh_search_rows(&mut self) {
+        if self.search_dirty {
+            self.rebuild();
+        }
     }
     fn rebuild(&mut self) {
+        self.search_dirty = false;
         self.rows.clear();
         let Some(catalogue) = &self.catalogue else {
             return;
@@ -393,14 +407,16 @@ impl RegisterView {
         }
     }
     fn owner(&self, project: &Project, context: &Context, index: usize) -> Option<String> {
-        let mut topology = project.registers_for_core(&context.core).topology;
-        if topology.chip.is_empty() {
+        // Topology is project-wide. Per-core reader overrides do not change
+        // ownership, so looking up a row needn't clone the routes and facts.
+        let topology = &project.registers.topology;
+        let scope = self.catalogue.as_ref()?.registers[index].scope;
+        if scope == crate::registers::Scope::Chip && topology.chip.is_empty() {
+            let mut topology = topology.clone();
             topology.chip = project.debug.chip.clone();
+            return topology.owner(scope, &context.core);
         }
-        topology.owner(
-            self.catalogue.as_ref()?.registers[index].scope,
-            &context.core,
-        )
+        topology.owner(scope, &context.core)
     }
     fn sample(&self, project: &Project, context: &Context, index: usize) -> Option<&Sample> {
         let id = &self.catalogue.as_ref()?.registers[index].id;
@@ -1159,9 +1175,21 @@ impl App {
                 KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
                     self.register_view.query.push(c)
                 }
-                _ => return false,
+                _ => {
+                    // Navigation can follow text in the same input batch,
+                    // before a frame has rendered the shorter result list.
+                    self.register_view.refresh_search_rows();
+                    return false;
+                }
             }
-            self.register_view.rebuild();
+            // The terminal may have an entire filter queued. Build intermediate
+            // rows only when we actually display them. Enter/Esc must commit
+            // the final rows before the next visible-read pass.
+            if self.register_view.searching {
+                self.register_view.search_dirty = true;
+            } else {
+                self.register_view.rebuild();
+            }
             self.selection = 0;
             self.view_tops[pane::REGS] = 0;
             return true;
@@ -1577,6 +1605,7 @@ impl App {
         self.sync_register_sample_validity();
         self.sync_register_preferences();
         self.sync_register_absence();
+        self.register_view.refresh_search_rows();
         if let Some(error) = &self.register_view.error {
             theme::empty(f, rect, "Register catalogue error", error);
             return;
@@ -2668,6 +2697,137 @@ mod tests {
             State::Stale
         );
     }
+    fn draw_and_recheck(app: &mut App, terminal: &mut Terminal<TestBackend>) -> bool {
+        let mut recheck = false;
+        terminal.draw(|f| recheck = app.draw_frame(f)).unwrap();
+        recheck
+    }
+
+    #[test]
+    fn first_register_layout_schedules_visible_reads_even_with_restored_find() {
+        for query in ["", "SCB.CPUID", "SysTick.CTRL"] {
+            let mut app = scb_app();
+            let scope = app.register_view.preference_scope.clone();
+            app.project.ui.register_views.get_mut(&scope).unwrap().query = query.into();
+            app.register_view.preference_scope.clear();
+            app.sync_register_preferences();
+            assert_eq!(app.register_view.query, query);
+            let (engine, requests) = engine();
+            let mut terminal = Terminal::new(TestBackend::new(40, 10)).unwrap();
+            assert!(!draw_and_recheck(&mut app, &mut terminal));
+            terminal.backend_mut().resize(120, 36);
+            assert_eq!(app.view_rects[pane::REGS].height, 0);
+            assert!(!app.ensure_visible_data(Some(&engine)));
+            // No input, animation or worker event to wake a stopped session.
+            assert!(draw_and_recheck(&mut app, &mut terminal));
+            let allowed = query != "SysTick.CTRL";
+            assert_eq!(app.ensure_visible_data(Some(&engine)), allowed);
+            if allowed {
+                let read = requests.try_recv().unwrap();
+                assert_eq!(read.method, method::REGISTERS_READ);
+                if query.is_empty() {
+                    assert!(
+                        read.params["ids"]
+                            .as_array()
+                            .unwrap()
+                            .contains(&json!("r0"))
+                    );
+                } else {
+                    assert_eq!(read.params["ids"], json!(["scb.cpuid"]));
+                }
+            }
+            assert!(!draw_and_recheck(&mut app, &mut terminal));
+            assert!(!app.ensure_visible_data(Some(&engine)));
+            assert!(requests.try_recv().is_err());
+        }
+    }
+
+    #[test]
+    fn register_layout_rechecks_on_show_and_resize_but_not_while_hidden_or_stable() {
+        let mut app = scb_app();
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        app.select_pane(pane::SOURCE);
+        assert!(!draw_and_recheck(&mut app, &mut terminal));
+        app.select_pane(pane::REGS);
+        assert!(draw_and_recheck(&mut app, &mut terminal));
+        assert!(!draw_and_recheck(&mut app, &mut terminal));
+        terminal.backend_mut().resize(100, 36);
+        assert!(draw_and_recheck(&mut app, &mut terminal));
+        assert!(!draw_and_recheck(&mut app, &mut terminal));
+    }
+
+    #[test]
+    fn queued_find_navigation_uses_filtered_rows_before_the_next_frame() {
+        for navigation in [KeyCode::End, KeyCode::PageDown] {
+            let mut app = scb_app();
+            let (engine, requests) = engine();
+            let mut terminal = Terminal::new(TestBackend::new(120, 36)).unwrap();
+            draw_and_recheck(&mut app, &mut terminal);
+            app.start_register_search();
+            for c in ".CPUID".chars() {
+                app.key(
+                    KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE),
+                    Some(&engine),
+                );
+            }
+            assert!(app.register_view.search_dirty);
+            app.key(KeyEvent::new(navigation, KeyModifiers::NONE), Some(&engine));
+            assert!(!app.register_view.search_dirty);
+            assert_eq!(app.selection + 1, app.register_view.rows.len());
+            draw_and_recheck(&mut app, &mut terminal);
+            assert_register_row_visible(&app, &terminal, "SCB.CPUID");
+            assert!(!app.ensure_visible_data(Some(&engine)));
+            assert!(requests.try_recv().is_err());
+        }
+    }
+
+    #[test]
+    fn queued_find_edits_update_rows_on_preview_or_commit_and_cancel_restores_rows() {
+        let mut app = scb_app();
+        let mut terminal = Terminal::new(TestBackend::new(120, 36)).unwrap();
+        let (engine, requests) = engine();
+        let original = app.register_view.rows.len();
+        app.start_register_search();
+        for c in ".CPUID".chars() {
+            app.register_key(
+                KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE),
+                Some(&engine),
+            );
+            assert!(app.register_view.search_dirty);
+            assert_eq!(app.register_view.rows.len(), original);
+        }
+        assert!(draw_and_recheck(&mut app, &mut terminal));
+        assert!(!app.register_view.search_dirty);
+        assert!(app.register_view.rows.len() < original);
+        assert!(!app.ensure_visible_data(Some(&engine)));
+        app.register_key(
+            KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
+            Some(&engine),
+        );
+        assert_eq!(app.register_view.rows.len(), original);
+        app.start_register_search();
+        for c in ".VTOR".chars() {
+            app.register_key(
+                KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE),
+                Some(&engine),
+            );
+        }
+        app.register_key(
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+            Some(&engine),
+        );
+        assert!(!app.register_view.search_dirty);
+        assert!(!app.ensure_visible_data(Some(&engine)));
+        app.register_updates
+            .release_read(app.register_updates.deadline().unwrap());
+        assert!(app.ensure_visible_data(Some(&engine)));
+        assert_eq!(
+            requests.try_recv().unwrap().params["ids"],
+            json!(["scb.vtor"])
+        );
+        assert!(requests.try_recv().is_err());
+    }
+
     #[test]
     fn editing_register_search_defers_io_until_the_final_filter_is_accepted() {
         for accept in [false, true] {

@@ -2,6 +2,10 @@
 
 GitHub 仓库：<https://github.com/bei-li16/debugtui>。当前通过 GitHub Release 分发安装包，npm 从 Release URL 安装；源码 push 和 Release 附件发布是两个独立操作。
 
+## 1.4.5 发布与安装
+
+本版修复寄存器首次显示和恢复搜索偏好后的自动读取，并优化 Windows 键盘输入。用正式版 1.4.4 TGZ 验证升级，核对内置 OpenOCD 和对应源码包的 SHA256。验收时同时检查窗口放大后的自动读取、搜索中按 End 的选中行和受保护寄存器。详见 [1.4.5 更新说明](docs/release-1.4.5.md)。
+
 ## 1.4.4 发布与安装
 
 本版更新寄存器搜索、偏好保存、状态显示和 Probe caps 分类。沿用 1.4.3 的内置 OpenOCD 和对应源码，打包时仍需核对两者的 SHA256。用正式版 1.4.3 TGZ 验证升级，发布后从 Latest 安装并复查实际运行的 EXE。详见 [1.4.4 更新说明](docs/release-1.4.4.md)。

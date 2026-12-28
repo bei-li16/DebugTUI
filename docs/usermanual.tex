@@ -21,9 +21,9 @@
 \definecolor{accent}{HTML}{A65028}
 \definecolor{pale}{HTML}{F2F5F7}
 \definecolor{line}{HTML}{B7C8D2}
-\newcommand{\ManualVersion}{1.4.4}
-\newcommand{\ManualRevisionDate}{2026-12-27}
-\hypersetup{pdftitle={DebugTUI 用户手册：实现、架构与嵌入式调试},pdfauthor={DebugTUI 工程文档},pdfsubject={v\ManualVersion{} · 寄存器搜索、偏好保存与能力探测统计}}
+\newcommand{\ManualVersion}{1.4.5}
+\newcommand{\ManualRevisionDate}{2026-12-28}
+\hypersetup{pdftitle={DebugTUI 用户手册：实现、架构与嵌入式调试},pdfauthor={DebugTUI 工程文档},pdfsubject={v\ManualVersion{} · 寄存器首屏读取、偏好恢复与连续输入}}
 \ctexset{section={format=\Large\bfseries\color{ink}},subsection={format=\large\bfseries\color{ink}}}
 \pagestyle{fancy}\fancyhf{}
 \fancyhead[L]{\small\sffamily DebugTUI / User Manual}
@@ -73,8 +73,8 @@
 \vfill
 \begin{tabular}{@{}ll}
 工程版本 & \ManualVersion{} / 工程配置 version = 3\\
-源码基线 & \code{v1.4.3}（\code{73447ed}）\\
-修订范围 & 寄存器搜索、偏好保存、状态显示与能力探测统计\\
+源码基线 & \code{v1.4.4}（\code{3f53e8b}）\\
+修订范围 & 寄存器首屏读取、偏好恢复与连续输入\\
 修订日期 & \ManualRevisionDate{}（Asia/Singapore）\\
 适用平台 & Windows x64\\
 文档附件 & \texttt{debugtui-usermanual-\ManualVersion}（PDF / TeX）
@@ -86,7 +86,7 @@
 \addcontentsline{toc}{section}{阅读说明与证据范围}
 本手册面向使用者、芯片适配人员和维护者，以本地 Rust 实现、TOML、板级脚本和测试证据说明调试链路。第三方 OpenOCD/GDB 按实际版本及接口分析，不属于 DebugTUI 自研代码。
 
-1.4.4 改进寄存器连续搜索和偏好保存，消除状态文字重复，并在 Probe caps 中区分证据不足、访问受限与读取失败。验证范围和附件摘要见 \path{validation-1.4.4.json} 和 \path{SHA256SUMS.txt}。历史测试只对应原版本、固件和硬件组合。
+1.4.5 修复寄存器首屏和恢复搜索偏好后需再按键才能触发读取的问题。Windows 连续键入时减少重复筛选和重绘。实际响应时间仍受终端、主机负载及调试链路影响。验证范围和附件摘要见 \path{validation-1.4.5.json} 和 \path{SHA256SUMS.txt}。
 
 F-16R 的既有 Windows release 配对软件回放中，500 步进程 CPU 时间中位数从 \code{60fab55} 基线到目录共享候选降低 58.89\%；在共享目录基线 \code{007282f} 上预编码内置声明，峰值工作集中位数再降低 60.67\%。两项指标和基线不同；不保证其他工程、实板或工作负载获得同一降幅。
 
@@ -186,28 +186,28 @@ Symbol images 中的 Save config/Ctrl+S 直接保存工程，包含尚未按 Ent
 \newsection{安装、首次启动与日常工作流}
 
 \subsection{准备材料、安装与升级}
-准备匹配的 ELF、探针驱动和板级连接。没有专用芯片描述时也可使用 Generic GDB。以下示例针对 1.4.4，安装包、EXE 与校验和应来自同一版本。
+准备匹配的 ELF、探针驱动和板级连接。没有专用芯片描述时也可使用 Generic GDB。以下示例针对 1.4.5，安装包、EXE 与校验和应来自同一版本。
 \par\noindent\begin{minipage}{\linewidth}
 \begin{lstlisting}
 # PowerShell: fixed version, after it is published.
 $base = "https://github.com/bei-li16/DebugTUI/releases/"
-$asset = $base + "download/v1.4.4/debugtui-cli.tgz"
+$asset = $base + "download/v1.4.5/debugtui-cli.tgz"
 $installArgs = @("install", "-g", "--prefer-online",
   "--ignore-scripts=false", "--foreground-scripts", $asset)
 npm.cmd @installArgs
 debugtui --version
-# debugtui 1.4.4
+# debugtui 1.4.5
 
 # Alternative: track the current public release.
 $installArgs[-1] = $base + "latest/download/debugtui-cli.tgz"
 npm.cmd @installArgs
 
 # Local archive / removal:
-npm.cmd install -g ./debugtui-cli-1.4.4.tgz
+npm.cmd install -g ./debugtui-cli-1.4.5.tgz
 npm.cmd uninstall -g @debugtui/cli
 \end{lstlisting}
 \end{minipage}\par
-便携用户完整解压 \path{debugtui-1.4.4-win-x64.zip} 后运行 EXE。升级前正常退出旧程序；用 \code{Get-Command debugtui -All} 排查 PATH 中多份安装，并核对附件 \path{SHA256SUMS.txt}。工程 TOML 和包外用户扩展保留；内置文件随包更新，自定义内容应放入工程或用户扩展目录。独立 EXE 需配套工具资源或引用已有工具环境。
+便携用户完整解压 \path{debugtui-1.4.5-win-x64.zip} 后运行 EXE。升级前正常退出旧程序；用 \code{Get-Command debugtui -All} 排查 PATH 中多份安装，并核对附件 \path{SHA256SUMS.txt}。工程 TOML 和包外用户扩展保留；内置文件随包更新，自定义内容应放入工程或用户扩展目录。独立 EXE 需配套工具资源或引用已有工具环境。
 
 用户目录默认是 \path{%LOCALAPPDATA%/debugtui/profiles}，也可用 \code{DEBUGTUI_CONFIG_DIR} 指定根目录。npm 的 postinstall 调用 \code{debugtui --init-profiles} 初始化/校验扩展；已有客户文件保留，不连接板卡。缺少 SVD 时可继续基础调试，外设视图需另行提供匹配文件；可选 THA6 SVD 是否随包以具体 Release 清单为准。本手册 PDF/TeX 与运行包里的 Markdown 文档分别交付。
 
@@ -625,7 +625,7 @@ endpoint = "127.0.0.1:3333"
 \subsection{面板操作和按需读取}
 \begin{longtable}{@{}P{35mm}P{126mm}@{}}
 \toprule 入口 & 操作与边界\\\midrule\endhead
-Find / Group & 按文本与分类筛选。输入期间暂停自动读。Enter 确认后约 30\,ms 内合并尚未发出的自动读，Esc 恢复原查询。\\
+Find / Group & 按文本与分类筛选。连续键入时合并筛选，暂停自动读。Enter 确认后约 30\,ms 内合并待发的自动读，Esc 恢复原查询。\\
 Target / All & Target 隐藏当前已确认未实现的项；All 展示目录与阻断原因，不强制试读。该选择与执行 Scope Core/All 分离。\\
 Read & 显式重读选中对象；不会绕过 WO、缺 reader、权限、owner、存在性和使能条件。\\
 Probe caps & 仅在当前物理核、frame 0、暂停状态执行有界能力采样；既不自动 enable，也不读未知地址扫描硬件。\\
@@ -635,7 +635,7 @@ M7 cache & 查看/读取 I/D cache 身份配置；CSSELR 临时选择必须恢�
 Cancel read / Esc & 非搜索模式取消当前核读取；搜索模式 Esc 先退出搜索。当前原子事务完成恢复后停止后续项并丢弃该批新样本。\\
 Edit value & 进入预览/应用流程，见第\ref{sec:um-writing}节；有定义、有值和 RW 均不等于有 writer。\\\bottomrule
 \end{longtable}
-组/寄存器/位域可分别展开，位域从父 raw 解码；改变格式不写目标。自动调度只处理可见、安全、适合当前上下文的对象，折叠项不会被当作全表刷新。纯查状态、帮助、统计和格式操作不构成后台轮询。
+首次显示面板或恢复已保存的查询时，无需再按键。程序根据可见行安排读取，只读当前上下文允许自动读的项。读副作用、权限及能力限制仍有效。组、寄存器和位域可分别展开。位域从父值解码，切换格式不写目标。
 
 
 \Needspace{9\baselineskip}
@@ -1783,10 +1783,10 @@ core1-only 在 Setup 直接选 [1]，无需再复制配置并手改端口。前�
 
 真实停止后，DebugTUI 用 PC、ELF 可执行 section 和停止前程序 CPSR 识别执行镜像；选中调用者帧时另识别帧的归属。Bao 与 VM 的符号持续保留，跨 HVC/虚拟中断时无需先移除一个 ELF 再加载另一个。\textbf{浏览另一个镜像只改变显示，不使 CPU 跳转，也不隐式暂停、复位、下载或重连。}运行中显示最后已知身份，不提供逐指令 Trace。
 
-以下为 1.4.4 的日常入口，在实际的 B 根目录执行。历史验收表保留原版本。
+以下为 1.4.5 的日常入口，在实际的 B 根目录执行。历史验收表保留原版本。
 \begin{lstlisting}
 debugtui --version
-# debugtui 1.4.4
+# debugtui 1.4.5
 debugtui --project .\debug-multi-images.toml
 \end{lstlisting}
 直接运行 \code{debugtui} 仍读取当前目录默认项目 \code{debug.toml} 并进入 Setup；默认文件若是旧单 ELF 配置，不会自动变成多 ELF 工程。可在 Setup 的 Project 行选择 \code{debug-multi-images.toml}，也可使用上面的显式命令。PowerShell 独立终端即可使用，无需 VS Code、外部 Python 服务或另外安装辅助 GDB。

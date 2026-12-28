@@ -64,6 +64,8 @@ mod pane {
 mod breakpoints;
 mod completion;
 mod console;
+#[cfg(windows)]
+mod console_input;
 mod cores;
 mod effects;
 mod formats;
@@ -1707,6 +1709,21 @@ impl App {
             self.snapshot.frame.level
         )
     }
+
+    // Visible reads are scheduled before layout. A newly visible row cannot
+    // rely on another key, an animation tick or a worker event to wake us.
+    fn draw_frame(&mut self, frame: &mut UiFrame) -> bool {
+        let viewport = |app: &Self| {
+            let height = app.view_rects[pane::REGS].height;
+            (app.side_pane == pane::REGS && height > 0 && app.register_view.enabled())
+                .then_some((app.view_tops[pane::REGS], height))
+        };
+        let before = viewport(self);
+        draw(frame, self);
+        let after = viewport(self);
+        after.is_some() && after != before
+    }
+
     // Fetch expensive views only when visible, once per stopped location. Responses
     // arrive through the same worker as user actions; rendering never blocks on GDB.
     fn ensure_visible_data(&mut self, engine: Option<&EngineHandle>) -> bool {
@@ -2442,9 +2459,22 @@ pub fn run(
             .spawn(move || {
                 loop {
                     let input = event::read().map_err(|e| e.to_string());
+                    // Key releases have no action in App::key. In particular,
+                    // do not let them trigger a redraw between queued edits.
+                    if matches!(&input, Ok(Input::Key(key)) if key.kind == KeyEventKind::Release) {
+                        continue;
+                    }
+                    #[cfg(windows)]
+                    let text = matches!(&input, Ok(Input::Key(key)) if matches!(key.code, KeyCode::Char(_)));
                     let failed = input.is_err();
                     if input_tx.send(input).is_err() {
                         break;
+                    }
+                    #[cfg(windows)]
+                    if text {
+                        console_input::drain_text(|key| {
+                            let _ = input_tx.send(Ok(Input::Key(key)));
+                        });
                     }
                     bell.ring();
                     if failed {
@@ -2614,7 +2644,7 @@ pub fn run(
         }
         if dirty && last_draw.elapsed() >= Duration::from_millis(25) {
             terminal
-                .draw(|f| draw(f, &mut app))
+                .draw(|f| backlog |= app.draw_frame(f))
                 .map_err(|e| e.to_string())?;
             dirty = false;
             settle_at = None;

@@ -30,14 +30,22 @@ function execute(command,args,extra={}) {
   return result;
 }
 function success(command,args,extra) { const result=execute(command,args,extra); assert.equal(result.status,0,result.stderr||result.stdout); return result.stdout; }
-function powershell(script,args=[],directory=config) { return execute('pwsh',['-NoProfile','-File',script,...args],{env:environment(directory)}); }
+function powershell(script,args=[],directory=config) {
+  // Repacking the bundled tools and checking the extracted ZIP can take
+  // several minutes on a busy Windows host. Keep the normal limit for
+  // extraction and interactive checks.
+  const options={env:environment(directory)};
+  if(['release-assets.ps1','package.ps1'].includes(path.basename(script))) options.timeout=300000;
+  return execute('pwsh',['-NoProfile','-File',script,...args],options);
+}
 function npm(args,directory=config) {
   // npm 11.17+ requires an explicit policy for global lifecycle scripts.
   // Permit only this package for this invocation; never change user npm config.
   if(args[0]==='install' && args.includes('--global')) args=[...args,`--allow-scripts=${metadata.name}`];
   // Pass paths as single-quoted PowerShell array elements, not shell commands.
   const encoded=Buffer.from(`$ErrorActionPreference='Continue'; & npm.cmd @(${args.map(arg=>"'"+arg.replaceAll("'","''")+"'").join(',')}); exit $LASTEXITCODE`,'utf16le').toString('base64');
-  return execute('pwsh',['-NoProfile','-EncodedCommand',encoded],{env:environment(directory)});
+  // The first offline install also unpacks the bundled toolchain into a cold cache.
+  return execute('pwsh',['-NoProfile','-EncodedCommand',encoded],{env:environment(directory),timeout:300000});
 }
 function npmSuccess(args,directory=config) { const result=npm(args,directory); assert.equal(result.status,0,result.stderr||result.stdout); return result.stdout; }
 const lifecycle=['--global','--prefix',prefix,'--offline','--no-audit','--no-fund','--ignore-scripts=false','--foreground-scripts'];
