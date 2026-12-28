@@ -1355,6 +1355,7 @@ mod tests {
                     .join(format!("build/{}.elf", chip.to_ascii_uppercase()))
             );
             if chip == "stm32f429" {
+                assert!(p.actions.resume_on_exit.is_empty());
                 assert!(
                     service
                         .args
@@ -1421,6 +1422,10 @@ mod tests {
                 assert!(p.actions.restart.is_empty());
                 assert!(p.actions.download.is_empty());
                 assert!(p.actions.before_disconnect.is_empty());
+                assert_eq!(
+                    p.actions.resume_on_exit,
+                    ["monitor tha_resume_on_exit ${core_id}"]
+                );
                 // F-04 step 5: the injected adapters gate on the R52 family
                 // (D13/D16), so THA6206's observed 0x410fd161 cores opt in
                 // like every other R52-family board; per-access identity and

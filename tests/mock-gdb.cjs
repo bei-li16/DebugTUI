@@ -200,7 +200,21 @@ readline.createInterface({ input: process.stdin }).on('line', input => {
     }
     return done('memory=' + process.env.DEBUGTUI_TEST_MEMORY_BLOCKS);
   }
-  if (cmd === '-interpreter-exec console "delete breakpoints"') return done();
+  if (cmd === '-interpreter-exec console "delete breakpoints"') {
+    if (exitFailure === 'cleanup') return send(`${token}^error,msg="Fixture cleanup failed"`);
+    return done();
+  }
+  const resume = /^-interpreter-exec console "monitor tha_resume_on_exit (\d+)"$/.exec(cmd);
+  if (resume) {
+    const core = /^fixture-core-(\d+)$/.exec(activeEndpoint)?.[1] ?? '0';
+    if (state !== 'stopped' || !activeEndpoint || resume[1] !== core) {
+      return send(`${token}^error,msg="Unexpected resume core or state"`);
+    }
+    if (exitFailure === 'verification') return send(`${token}^error,msg="Fixture verification failed"`);
+    // A synchronous monitor command changes the physical state without a GDB *running event.
+    state = 'running';
+    return done();
+  }
   if (cmd === '-interpreter-exec console "monitor fixture_reset"') {
     frameLevel = 0;
     rawValues.r0 = '0x00000000';

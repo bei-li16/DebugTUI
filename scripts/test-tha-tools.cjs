@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-// Parse real OpenOCD configurations and run reset hooks against Tcl mocks.
+// Parse real OpenOCD configurations and run reset and exit hooks against Tcl mocks.
 // Every process exits via shutdown before init: no probe or board is accessed.
 const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict');
 const {spawnSync} = require('node:child_process');
@@ -95,6 +95,78 @@ function checkBoard(chip, cores, mask, probe='cmsis-dap', extra=[]) {
     const r = run([...args, '-c','shutdown']);
     assert.notEqual(r.status, 0);
     assert((r.stdout+r.stderr).includes(expected), r.stdout+r.stderr);
+  });
+  await suite.test('THA-RESUME-EXIT', 'Verify physical state twice, resume only the selected halted core once and propagate failures', async()=>{
+    const file = path.join(out, 'resume-mocks.tcl');
+    // The actual board script selects core.1 for debugging; core.0 is examined only.
+    fs.writeFileSync(file, `
+foreach name {target targets core.0 core.1 resume} {
+    if {[llength [info commands $name]]} { rename $name real_$name }
+}
+proc target {cmd} {
+    global current
+    if {$cmd ne "current"} { error "unexpected target operation" }
+    return $current
+}
+proc targets {args} { error "must not change the current target" }
+proc core.0 {args} { error "examined helper accessed" }
+proc core.1 {cmd args} {
+    global trace port states state
+    lappend trace $cmd
+    switch -- $cmd {
+        cget {
+            if {$args ne "-gdb-port"} { error "unexpected port query" }
+            return $port
+        }
+        arp_poll {
+            set state [lindex $states 0]
+            set states [lrange $states 1 end]
+            if {$state eq "fault"} { error "injected poll failure" }
+        }
+        curstate { return $state }
+        default { error "unexpected core operation" }
+    }
+}
+proc resume {} {
+    global trace fail
+    lappend trace resume
+    if {$fail} { error "injected resume failure" }
+}
+proc verify {id samples expected {failure ""}} {
+    global trace states state
+    set trace {}
+    set states $samples
+    set state stale
+    set rc [catch {tha_resume_on_exit $id} result]
+    if {$trace ne $expected || $rc != ($failure ne "") ||
+        ($rc && ![string match $failure $result])} {
+        error "core.$id samples=$samples trace=$trace code=$rc result=$result"
+    }
+}
+set fail 0
+set current core.0
+set port 3334
+verify 0 {} {} "Unselected THA debug core*"
+verify 1 {} {} "THA resume target mismatch*"
+set current core.1
+set port 3333
+verify 1 {} cget "THA resume target mismatch*"
+set port 3334
+verify 1 {running running} {cget arp_poll curstate arp_poll curstate}
+verify 1 {halted running} {cget arp_poll curstate resume arp_poll curstate}
+verify 1 reset {cget arp_poll curstate} "Cannot resume*"
+verify 1 fault {cget arp_poll} "injected poll failure"
+verify 1 {halted fault} {cget arp_poll curstate resume arp_poll} "injected poll failure"
+verify 1 {halted halted} {cget arp_poll curstate resume arp_poll curstate} "THA resume verification failed*"
+set fail 1
+verify 1 halted {cget arp_poll curstate resume} "injected resume failure"
+echo THA_RESUME_MOCKS_PASSED
+shutdown
+`);
+    const r = run([...board('tha6206', 2, 3), '-f', file]), output = r.stdout+r.stderr;
+    assert.equal(r.status, 0, output);
+    assert(output.includes('THA_RESUME_MOCKS_PASSED'), output);
+    assert(!output.includes('Listening on port'), output);
   });
   await suite.test('THA-RESET-ERRORS', 'Reset hooks restore targets, report failures and retry debug recovery', async()=>{
     const file = path.join(out, 'reset-mocks.tcl');

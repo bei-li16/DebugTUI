@@ -1937,8 +1937,22 @@ impl Engine {
                 ) {
                     failure = Some(e);
                 }
-                if resume_remote && let Err(e) = self.mi("-exec-continue") {
-                    failure = Some(e);
+                if resume_remote && failure.is_none() {
+                    // ^running only acknowledges an asynchronous request. A board
+                    // can instead provide a synchronous resume with hardware readback
+                    // while this core's GDB connection still owns the target.
+                    let commands = self.project.actions.resume_on_exit.clone();
+                    let result = if commands.is_empty() {
+                        self.mi("-exec-continue").map(|_| ())
+                    } else {
+                        self.commands(
+                            &commands,
+                            Duration::from_millis(self.project.session.timeout_ms),
+                        )
+                    };
+                    if let Err(e) = result {
+                        failure = Some(format!("Resume on exit failed: {e}"));
+                    }
                 }
             }
             let attached = matches!(

@@ -155,7 +155,7 @@ fn run_headless(project: Project, script: Option<String>) -> Result<(), String> 
                 if let Event::Response { id, ok, error, .. } = &event {
                     if Some(*id) == pending {
                         pending = None;
-                        if !ok && scripted {
+                        if !ok && (scripted || quitting) {
                             failed = error.clone();
                             ended = true;
                         }

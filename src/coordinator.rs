@@ -1297,6 +1297,12 @@ fn derive_project(base: &Project, core: &Core, index: usize) -> Project {
     let mut p = base.clone();
     p.registers = base.registers_for_core(&core.name);
     p.target.endpoint = core.endpoint.clone();
+    // The device plan orders workers by selection, not by physical core number.
+    if let Some(id) = base.debug.cores.get(index) {
+        for command in &mut p.actions.resume_on_exit {
+            *command = command.replace("${core_id}", &id.to_string());
+        }
+    }
     if !core.after_connect.is_empty() {
         p.target.after_connect = core.after_connect.clone();
     }
@@ -1321,6 +1327,29 @@ fn derive_project(base: &Project, core: &Core, index: usize) -> Project {
 #[cfg(test)]
 mod core_register_tests {
     use super::*;
+    #[test]
+    fn exit_action_follows_selected_physical_cores_not_startup_order() {
+        let mut project = Project::default();
+        project.debug.cores = vec![3, 1];
+        project.actions.resume_on_exit = vec!["monitor verify ${core_id}".into()];
+        for (index, id) in [(0, 3), (1, 1)] {
+            let core = Core {
+                name: format!("core.{id}"),
+                startup_order: id,
+                ..Default::default()
+            };
+            let worker = derive_project(&project, &core, index);
+            assert_eq!(
+                worker.actions.resume_on_exit,
+                [format!("monitor verify {id}")]
+            );
+        }
+        assert_eq!(
+            project.actions.resume_on_exit,
+            ["monitor verify ${core_id}"]
+        );
+    }
+
     #[test]
     fn per_core_register_worker_derivation_keeps_independent_effective_routes() {
         let mut project = Project::default();

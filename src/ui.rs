@@ -2536,7 +2536,9 @@ pub fn run(
                             break;
                         }
                         if app.update(event) {
-                            if app.snapshot.state == state::FAULT {
+                            if app.snapshot.state == state::FAULT
+                                || app.snapshot.cores.iter().any(|c| c.state == state::FAULT)
+                            {
                                 return Err(
                                     "Session ended with errors; target state must be checked"
                                         .into(),

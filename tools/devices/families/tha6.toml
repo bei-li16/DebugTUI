@@ -28,6 +28,10 @@ args = [
 ]
 cwd = "${tools_dir}/openocd"
 
+[actions]
+# Complete and verify the restart before GDB releases its per-core connection.
+resume_on_exit = ["monitor tha_resume_on_exit ${core_id}"]
+
 [multicore]
 # The reset request is chip-wide. Issue it once through core0, never per core.
 # DebugTUI disables this hook when core0 is not selected (core1-only attach).

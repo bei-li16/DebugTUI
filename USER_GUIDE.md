@@ -1,6 +1,8 @@
 # DebugTUI 使用指南
 
-本版更新见 [1.4.5 说明](docs/release-1.4.5.md)。寄存器视图首次显示、窗口放大或恢复已保存的搜索时，会自动检查可见行并读取允许自动访问的寄存器，无需再按 Home。手动读取项和访问受限项仍按原策略处理。用 **Find** 输入后按 Enter 确认，Esc 取消编辑。连续确认多次时会合并待发的自动读取，并保存最后确认的搜索词。Cortex-M 调试时，如果 NVIC 显示缺少存在性证据，请在暂停后选择物理帧 0 并执行 **Probe caps**。使用 JSONL 时也可在同一批中请求 `scb.cpuid`、`scs.ictr` 和目标 NVIC 寄存器。详见[寄存器只读指南](docs/registers-readonly-guide.md)和[用户手册](docs/usermanual.pdf)。
+本版更新见 [1.4.6 说明](docs/release-1.4.6.md)。THA 工程选择 `resume` 时，退出前会重新读取核心状态。请配套更新 EXE、芯片配置和 OpenOCD 脚本。
+
+寄存器视图首次显示、窗口放大或恢复已保存的搜索时，会自动检查可见行并读取允许自动访问的寄存器，无需再按 Home。手动读取项和访问受限项仍按原策略处理。用 **Find** 输入后按 Enter 确认，Esc 取消编辑。连续确认多次时会合并待发的自动读取，并保存最后确认的搜索词。Cortex-M 调试时，如果 NVIC 显示缺少存在性证据，请在暂停后选择物理帧 0 并执行 **Probe caps**。使用 JSONL 时也可在同一批中请求 `scb.cpuid`、`scs.ictr` 和目标 NVIC 寄存器。详见[寄存器只读指南](docs/registers-readonly-guide.md)和[用户手册](docs/usermanual.pdf)。
 
 本文按 **v1.1.4** 更新，核对日期为 **2026-10-11**。快速开始见 [README](README.md)，新增能力、旧配置迁移与支持边界见 [1.1.4 发布说明](docs/release-1.1.4.md)。后文保留特定工程示例及可选后端说明，只有具备相应配置和后端证明的对象才启用读取/编辑；软件验证不表示全部硬件已经验证。
 
@@ -223,8 +225,12 @@ on_exit = "resume"  # detach / resume / disconnect
 | 值 | DebugTUI 的实际退出动作 |
 | --- | --- |
 | `detach`（默认） | 向 GDB 发送 `-target-detach`，然后退出 GDB；不额外发送 continue。目标是否自动恢复取决于调试后端的 detach 语义。 |
-| `resume` | 远程调试先发送 `-exec-continue`，再 `-target-disconnect` 并退出 GDB；本机调试使用暂停状态下的 `-target-detach`，由本机 GDB 的 detach 恢复程序。 |
+| `resume` | 远程调试先执行环境提供的 `[actions].resume_on_exit`，未配置时使用 `-exec-continue`。然后执行 `-target-disconnect` 并退出 GDB。本机调试由 GDB 在暂停状态执行 `-target-detach` 恢复程序。 |
 | `disconnect` | 发送 `-target-disconnect`，然后退出 GDB；DebugTUI 不主动恢复目标。 |
+
+使用随附的 THA6 配置时，`resume` 通过每个已选核心自己的 GDB 连接执行同步命令。OpenOCD 校验核心和端口，仅在暂停时发起一次恢复，并再次轮询硬件状态。未确认运行时调试器报告退出错误。若程序稍后再次进入异常或断点，退出策略不会反复恢复它。THA 的 `detach` 可能让核心保持暂停。
+
+自定义工具环境可在 `[actions].resume_on_exit` 提供同步 GDB 命令数组，`${core_id}` 表示当前选择的物理核编号。空数组保留标准远程继续流程。该配置只用于远程 `resume`，不会在 `detach` 或 `disconnect` 下执行。
 
 已有运行中的目标在清理前会先尝试暂停；进入 STOPPED 后删除本次调试断点并执行 `[actions].before_disconnect`，随后执行上述策略。Watch/断点配置会保存供下次使用，删除目标断点不等于删除工程里的断点列表。最终状态还受 before_disconnect、GDB、OpenOCD/探针和板级事件影响，因此 `detach` 不能等同于“保证停核”，`resume` 也不是芯片复位或重新烧录。
 

@@ -475,6 +475,9 @@ pub struct Actions {
     pub run: Vec<String>,
     pub download: Vec<String>,
     pub before_disconnect: Vec<String>,
+    /// Synchronous remote resume and verification, replacing MI continue on exit.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub resume_on_exit: Vec<String>,
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -1029,6 +1032,7 @@ impl Project {
             &self.actions.run,
             &self.actions.download,
             &self.actions.before_disconnect,
+            &self.actions.resume_on_exit,
             &self.multicore.restart,
         ] {
             if commands

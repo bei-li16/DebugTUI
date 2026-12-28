@@ -21,9 +21,9 @@
 \definecolor{accent}{HTML}{A65028}
 \definecolor{pale}{HTML}{F2F5F7}
 \definecolor{line}{HTML}{B7C8D2}
-\newcommand{\ManualVersion}{1.4.5}
+\newcommand{\ManualVersion}{1.4.6}
 \newcommand{\ManualRevisionDate}{2026-12-28}
-\hypersetup{pdftitle={DebugTUI 用户手册：实现、架构与嵌入式调试},pdfauthor={DebugTUI 工程文档},pdfsubject={v\ManualVersion{} · 寄存器首屏读取、偏好恢复与连续输入}}
+\hypersetup{pdftitle={DebugTUI 用户手册：实现、架构与嵌入式调试},pdfauthor={DebugTUI 工程文档},pdfsubject={v\ManualVersion{} · THA 调试退出与核心运行状态确认}}
 \ctexset{section={format=\Large\bfseries\color{ink}},subsection={format=\large\bfseries\color{ink}}}
 \pagestyle{fancy}\fancyhf{}
 \fancyhead[L]{\small\sffamily DebugTUI / User Manual}
@@ -73,8 +73,8 @@
 \vfill
 \begin{tabular}{@{}ll}
 工程版本 & \ManualVersion{} / 工程配置 version = 3\\
-源码基线 & \code{v1.4.4}（\code{3f53e8b}）\\
-修订范围 & 寄存器首屏读取、偏好恢复与连续输入\\
+源码基线 & \code{v1.4.5}（\code{118c899}）\\
+修订范围 & THA 调试退出与核心运行状态确认\\
 修订日期 & \ManualRevisionDate{}（Asia/Singapore）\\
 适用平台 & Windows x64\\
 文档附件 & \texttt{debugtui-usermanual-\ManualVersion}（PDF / TeX）
@@ -86,7 +86,9 @@
 \addcontentsline{toc}{section}{阅读说明与证据范围}
 本手册面向使用者、芯片适配人员和维护者，以本地 Rust 实现、TOML、板级脚本和测试证据说明调试链路。第三方 OpenOCD/GDB 按实际版本及接口分析，不属于 DebugTUI 自研代码。
 
-1.4.5 修复寄存器首屏和恢复搜索偏好后需再按键才能触发读取的问题。Windows 连续键入时减少重复筛选和重绘。实际响应时间仍受终端、主机负载及调试链路影响。验证范围和附件摘要见 \path{validation-1.4.5.json} 和 \path{SHA256SUMS.txt}。
+1.4.6 修复 THA 远程调试选择 \code{resume} 退出后核心偶尔仍暂停的问题。随包的 OpenOCD 脚本会在断开前核对所选核心的实际状态，详见第\ref{sec:exit-policy}节。验证范围和附件摘要见 \path{validation-1.4.6.json} 和 \path{SHA256SUMS.txt}。
+
+本版保留 1.4.5 的寄存器首屏读取与搜索偏好恢复功能。Windows 连续键入时会合并处理输入，减少重复筛选和重绘。
 
 F-16R 的既有 Windows release 配对软件回放中，500 步进程 CPU 时间中位数从 \code{60fab55} 基线到目录共享候选降低 58.89\%；在共享目录基线 \code{007282f} 上预编码内置声明，峰值工作集中位数再降低 60.67\%。两项指标和基线不同；不保证其他工程、实板或工作负载获得同一降幅。
 
@@ -98,7 +100,7 @@ F-16R 的既有 Windows release 配对软件回放中，500 步进程 CPU 时间
 证据类别 & 本手册的使用方式\\\midrule
 当前源码 & 功能、默认值、路由和约束的首要依据；与旧 README 冲突时采用代码事实。\\
 源码验证 & 本版结果见随包验证 JSON。1.3.2 镜像回归见第\ref{sec:setup-132-validation}节，1.3.4 软件验证见第\ref{sec:tha5102}节。\\
-实板验证 & 本版复测目标为 STM32F429 与 FreeRTOS。THA5102 单核为历史资料。THA6206 双核 Bao/VM 的历史记录见第\ref{sec:bao-130-validation}节。\\
+实板验证 & 本版实测设备和用例以随包验证 JSON 为准。THA5102 单核复测方法见第\ref{sec:tha5102}节，THA6206 双核 Bao/VM 的历史记录见第\ref{sec:bao-130-validation}节。\\
 历史发布记录 & 1.0--1.2 的寄存器、写入、通用 Host、SCB、快速搜索及 Probe 证据按原版本单列，见第\ref{sec:evidence}节；局部通过不外推为全部定义可读写。\\
 仓库历史说明 & 历史说明须与本机可见原始记录、产物和日期对应；具体证据见各适配章节，不把配置配方当作实板结果。\\
 外部资料 & 核对 MI/RSP、探针协议、CoreSight/ADI、Trace 和芯片接口；通用架构能力不等于本地已实现或已验证。\\\bottomrule
@@ -186,28 +188,28 @@ Symbol images 中的 Save config/Ctrl+S 直接保存工程，包含尚未按 Ent
 \newsection{安装、首次启动与日常工作流}
 
 \subsection{准备材料、安装与升级}
-准备匹配的 ELF、探针驱动和板级连接。没有专用芯片描述时也可使用 Generic GDB。以下示例针对 1.4.5，安装包、EXE 与校验和应来自同一版本。
+准备匹配的 ELF、探针驱动和板级连接。没有专用芯片描述时也可使用 Generic GDB。以下示例针对 1.4.6，安装包、EXE 与校验和应来自同一版本。
 \par\noindent\begin{minipage}{\linewidth}
 \begin{lstlisting}
 # PowerShell: fixed version, after it is published.
 $base = "https://github.com/bei-li16/DebugTUI/releases/"
-$asset = $base + "download/v1.4.5/debugtui-cli.tgz"
+$asset = $base + "download/v1.4.6/debugtui-cli.tgz"
 $installArgs = @("install", "-g", "--prefer-online",
   "--ignore-scripts=false", "--foreground-scripts", $asset)
 npm.cmd @installArgs
 debugtui --version
-# debugtui 1.4.5
+# debugtui 1.4.6
 
 # Alternative: track the current public release.
 $installArgs[-1] = $base + "latest/download/debugtui-cli.tgz"
 npm.cmd @installArgs
 
 # Local archive / removal:
-npm.cmd install -g ./debugtui-cli-1.4.5.tgz
+npm.cmd install -g ./debugtui-cli-1.4.6.tgz
 npm.cmd uninstall -g @debugtui/cli
 \end{lstlisting}
 \end{minipage}\par
-便携用户完整解压 \path{debugtui-1.4.5-win-x64.zip} 后运行 EXE。升级前正常退出旧程序；用 \code{Get-Command debugtui -All} 排查 PATH 中多份安装，并核对附件 \path{SHA256SUMS.txt}。工程 TOML 和包外用户扩展保留；内置文件随包更新，自定义内容应放入工程或用户扩展目录。独立 EXE 需配套工具资源或引用已有工具环境。
+便携用户完整解压 \path{debugtui-1.4.6-win-x64.zip} 后运行 EXE。升级前正常退出旧程序。用 \code{Get-Command debugtui -All} 排查 PATH 中多份安装，并核对附件 \path{SHA256SUMS.txt}。保留工程 TOML 和包外用户扩展。使用 THA 时请同步升级 EXE、芯片配置和 OpenOCD 脚本，单独替换 EXE 无法启用新的退出检查。
 
 用户目录默认是 \path{%LOCALAPPDATA%/debugtui/profiles}，也可用 \code{DEBUGTUI_CONFIG_DIR} 指定根目录。npm 的 postinstall 调用 \code{debugtui --init-profiles} 初始化/校验扩展；已有客户文件保留，不连接板卡。缺少 SVD 时可继续基础调试，外设视图需另行提供匹配文件；可选 THA6 SVD 是否随包以具体 Release 清单为准。本手册 PDF/TeX 与运行包里的 Markdown 文档分别交付。
 
@@ -315,7 +317,7 @@ Symbol images & Enter；镜像编辑器 & 管理常驻 ELF、核心和域；Adva
 Source root & \code{.}；F2 & 本地源码定位根及 Build/Download 工作目录；相对项目目录。\\
 Build command & \code{./build.bat} & 可选构建命令；在 Source root 执行。保存或单纯启动 Setup 不会执行它。\\
 Download command & \code{./flash.bat} & 可选下载命令；在 Source root 执行，使用工程自己的烧录脚本或工具。先核对输入产物和目标。\\
-On exit & detach / resume / disconnect & detach 脱离；resume 对远程目标先 Continue 再 Disconnect，对本地进程暂停后 Detach；disconnect 只关闭连接。最终运行状态仍受 Server 和板级配置影响。\\
+On exit & detach / resume / disconnect & 默认 detach 脱离调试。resume 请求恢复运行，内置 THA 配置会在断开前复查核心状态。disconnect 只断开连接。详见第\ref{sec:exit-policy}节。\\
 Log directory & 默认 not set；F2 & 空值关闭会话文件日志，Console 仍可用。左右键切换关闭或 \code{debug-logs}；Enter 输入自定义路径，F2 选文件夹、Space 确认。相对项目目录解析。\\
 SVD file & Automatic；F2 & 跟随芯片、Disabled 或选择内置/外部 SVD；包内保存 builtin: 逻辑引用。\\
 Source remap & Yes / No；Enter & 开关源码重映射；启用后离线扫描 ELF，关闭保留规则。\\
@@ -1451,7 +1453,7 @@ Restart 动作 & chipreset、刷新寄存器缓存 & 空；不主动发整片复
 \item 先确认板上 HEX 与当前 ELF 同一次构建。启动 core0 入口，检查 core0 状态和 PC；Run 应到达 \code{_main}，再验证所需 C 函数的断点、栈和单步。
 \item 测 core1 前，让固件按板级启动流程进入可运行状态。仅以 DEBUGCORE=2 连接，并不能替代 core0 的时钟、共享 RAM 和多核屏障初始化。
 \item 用 core1 入口连接 3334，在 \code{DemoApp_MainCore1} 等实际从核函数设置断点并继续。若停在等待循环，应先核对主核状态与同步变量，不应立即归因于 TUI。
-\item 单核入口只表示一个 GDB 会话。退出时 detach 不保证一个原本暂停的核自动继续；需要固件保持运行时，应先明确 Continue 并确认目标状态。
+\item 单核入口只表示一个 GDB 会话。需要所选核心在退出后继续运行时，在 Setup 将 On exit 设为 \code{resume} 并启动会话。按 Ctrl+Q 后检查退出结果。默认的 \code{detach} 可能让核心保持暂停。
 \end{enumerate}
 \code{chipreset} 通过 AP3 发调试模块复位请求，通过 AP1 访问 EDECR/EDPRCR 发应用复位请求，并包含重新 examine 和累计调试错误清理。不要把它替换为未经验证的通用 \code{reset halt}，也不要复制 core0 的复位动作到只想附加观察 core1 的入口。
 
@@ -1783,10 +1785,10 @@ core1-only 在 Setup 直接选 [1]，无需再复制配置并手改端口。前�
 
 真实停止后，DebugTUI 用 PC、ELF 可执行 section 和停止前程序 CPSR 识别执行镜像；选中调用者帧时另识别帧的归属。Bao 与 VM 的符号持续保留，跨 HVC/虚拟中断时无需先移除一个 ELF 再加载另一个。\textbf{浏览另一个镜像只改变显示，不使 CPU 跳转，也不隐式暂停、复位、下载或重连。}运行中显示最后已知身份，不提供逐指令 Trace。
 
-以下为 1.4.5 的日常入口，在实际的 B 根目录执行。历史验收表保留原版本。
+以下为 1.4.6 的日常入口，在实际的 B 根目录执行。历史验收表保留原版本。
 \begin{lstlisting}
 debugtui --version
-# debugtui 1.4.5
+# debugtui 1.4.6
 debugtui --project .\debug-multi-images.toml
 \end{lstlisting}
 直接运行 \code{debugtui} 仍读取当前目录默认项目 \code{debug.toml} 并进入 Setup；默认文件若是旧单 ELF 配置，不会自动变成多 ELF 工程。可在 Setup 的 Project 行选择 \code{debug-multi-images.toml}，也可使用上面的显式命令。PowerShell 独立终端即可使用，无需 VS Code、外部 Python 服务或另外安装辅助 GDB。
@@ -2085,6 +2087,7 @@ service.timeout\_ms & 15000 & 服务就绪等待上限，必须大于 0。\\
 actions.run & 空数组 & 空时默认 -exec-run；芯片 profile 可声明 reset/continue。\\
 actions.restart / download & 空数组 & 为空时动作不可用，download 可由 tasks 覆盖。\\
 actions.before\_disconnect & 空数组 & 停止后、detach/disconnect 前执行。\\
+actions.resume\_on\_exit & 空数组 & 远程 resume 退出时的同步命令。空数组使用 \code{-exec-continue}。\\
 session.on\_exit & detach & detach、resume、disconnect。\\
 session.timeout\_ms & 8000 & 普通 MI 请求超时；不是全部链路的唯一超时。\\
 session.log\_dir & 未配置 & 配置后创建独立会话日志。\\
@@ -2365,7 +2368,23 @@ GDB 报“目标已停止”或 “Inferior not executing”时也先核对，�
 \end{figure}
 Windows 的外部任务通过 \code{cmd.exe /D /V:OFF /S /C} 执行；PowerShell 脚本须显式写解释器。任务字符串不是 GDB 命令数组；GDB actions 中以连字符开头的命令按 MI 发送，其他命令通过 GDB Console。原始配置命令有真实执行能力，应使用可信工程配置。
 
-正常断开依次取消总线连接、必要时 Pause、查询并记住断点、删除本会话目标断点、执行 before\_disconnect，再按策略 resume/detach/disconnect，退出 GDB，回收自有服务，保存 Watch 和断点定义。错误会被汇总并报告，不能把“进程消失”当作“目标状态正确”。
+\subsection{退出后需要核心继续运行时如何配置}\label{sec:exit-policy}
+在 Setup 选择 On exit，或在工程 \path{debug.toml} 的 \code{[session]} 下设置 \code{on_exit = "resume"}。保存后重新启动调试会话。退出、断开连接和重连都会清理原会话。即使刚按过 Continue，清理也可能先暂停核心，以便保存断点定义、删除目标断点并执行 \code{actions.before_disconnect}。
+
+\begin{itemize}
+\item \code{detach} 为默认值，发送 \code{-target-detach}。DebugTUI 不额外发出继续命令。目标是否自动运行取决于后端。
+\item \code{disconnect} 发送 \code{-target-disconnect}，不主动恢复核心。
+\item \code{resume} 对本机进程使用暂停后的 Detach。远程会话在清理成功后执行 \code{actions.resume_on_exit}，然后断开连接。未配置同步命令时，远程会话沿用 \code{-exec-continue}。
+\end{itemize}
+
+\textbf{THA 的运行确认。}随包的 \path{tools/devices/families/tha6.toml} 使用下列命令。占位符表示所选物理核心的编号。例如只选 core1 时，编号仍为 1。
+\begin{lstlisting}
+[actions]
+resume_on_exit = ["monitor tha_resume_on_exit ${core_id}"]
+\end{lstlisting}
+\path{tools/openocd/tha6.cfg} 先核对所选核心、当前目标和 GDB 端口，只对暂停的核心执行一次恢复，再轮询硬件。该命令不会切换目标或启动未选中的辅助核。若启用日志，成功时可看到形如 \code{THA resume verified: core.0 running} 的记录。此记录只确认当次读回，程序随后仍可能命中断点或发生异常。
+
+若恢复失败或复查时核心未运行，DebugTUI 报告错误并清理连接，不反复继续。此时请核对日志和实际核心状态。使用 \code{--stdio} 显式发送 \code{quit} 时，退出失败会返回非零进程退出码。
 
 Windows Job 设置 KILL\_ON\_JOB\_CLOSE，应用异常结束时回收自有进程树；这不保证硬件 detach 成功，也不替代板卡运行状态检查。非 Windows Job 实现目前是空壳，进程树清理与发布验证尚不具备同等保证。
 \src{\path{src/session.rs}: connect、sync\_target\_state、wait\_for\_stop、disconnect、project\_task；\path{src/process.rs}；\path{src/ui.rs}: SWITCH\_QUIT。}
@@ -2664,7 +2683,8 @@ Peripherals 无值 & SVD 路径、展开/可见状态、访问属性、位宽/�
 Download command 显示空 & tasks.download 与 actions.download 的层级 & 空脚本可回退 GDB action，确认框显示实际动作。\\
 Build 不找到 make/GCC & Source root、继承 PATH、Makefile 工具依赖 & 先在同一目录/环境独立构建。\\
 终端功能键无响应 & 焦点、终端快捷键拦截、尺寸 & 使用可见按钮；检查宿主终端按键路由。\\
-退出后板仍运行 & before\_disconnect 和 on\_exit & 本地 profile 明确 resume/go 后 detach，这是配置行为。\\\bottomrule
+退出后仍暂停 & on\_exit、工具版本与退出日志 & 需要继续运行时选 resume。检查 THA 核心及端口是否匹配，参见第\ref{sec:exit-policy}节。\\
+退出后板仍运行 & before\_disconnect 和 on\_exit & 检查 profile 是否主动执行 resume/go，以及后端的 detach 行为。\\\bottomrule
 \end{longtable}
 
 定位时记录程序版本、源码 SHA、profile、匹配 ELF 的哈希、探针/Server 版本、复现步骤、原始 MI 日志和最终目标状态。保存日志可包含变量和源码路径，应按工程资料的敏感程度管理。
