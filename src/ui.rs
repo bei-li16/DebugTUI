@@ -1086,7 +1086,7 @@ impl App {
         ) {
             self.symbol_search.invalidate();
         }
-        self.fx.request(request.id, &request.method);
+        self.fx.request(&request);
         if matches!(request.method.as_str(), method::BUILD | method::DOWNLOAD) {
             self.pending_task = Some(request.id);
         }
@@ -1997,11 +1997,20 @@ impl App {
         }
     }
     fn set_view_top(&mut self, pane: usize, top: usize) {
-        self.fx.trigger(format!("scroll:{pane}"), 650);
         let visible = self.view_rects[pane].height.max(1) as usize;
         let len = self.view_len(pane);
         let max = len.saturating_sub(visible);
         let top = top.min(max);
+        // Find already reset the viewport. A following Home must still clamp
+        // selection, but should not animate a stationary scrollbar for 650 ms.
+        let previous = if pane == pane::SOURCE {
+            self.source_top
+        } else {
+            self.view_tops[pane]
+        };
+        if previous != top {
+            self.fx.trigger(format!("scroll:{pane}"), 650);
+        }
         if pane == pane::SOURCE {
             self.source_top = top;
             self.source_line = self
@@ -2455,6 +2464,15 @@ pub fn run(
     // Input, worker events and timers all wake one bell, so the loop sleeps
     // until something is due instead of polling every 20 ms.
     let bell = crate::wake::Doorbell::for_ui();
+    #[cfg(windows)]
+    {
+        // Terminal::new already established the initial visible dimensions.
+        let area = terminal.get_frame().area();
+        terminal.backend_mut().watch_size(
+            ratatui::layout::Size::new(area.width, area.height),
+            bell.clone(),
+        );
+    }
     let (input_tx, inputs) = std::sync::mpsc::channel();
     {
         let bell = bell.clone();
@@ -2464,7 +2482,9 @@ pub fn run(
                 #[cfg(windows)]
                 let mut batch = Vec::new();
                 loop {
+                    crate::search_timing::mark("input_read");
                     let input = event::read().map_err(|e| e.to_string());
+                    crate::search_timing::mark("input_read_done");
                     // Key releases have no action in App::key. In particular,
                     // do not let them trigger a redraw between queued edits.
                     if matches!(&input, Ok(Input::Key(key)) if key.kind == KeyEventKind::Release) {
@@ -2474,7 +2494,12 @@ pub fn run(
                     // the UI empties its channel. Carry the peek result with the key.
                     #[cfg(windows)]
                     let queued = matches!(&input, Ok(Input::Key(key)) if matches!(key.code, KeyCode::Char(_)))
-                        && console_input::drain_text(|key| batch.push(key));
+                        && {
+                            crate::search_timing::mark("input_batch");
+                            let queued = console_input::drain_text(|key| batch.push(key));
+                            crate::search_timing::mark("input_batch_done");
+                            queued
+                        };
                     #[cfg(not(windows))]
                     let queued = false;
                     let failed = input.is_err();
@@ -2643,6 +2668,9 @@ pub fn run(
                 || app.pending_view.is_some()
                 || app.snapshot.state == state::RUNNING);
         if app.fx.tick(app.project.ui.animations, active) {
+            if !dirty {
+                crate::search_timing::mark("effect_tick");
+            }
             dirty = true;
         }
         // Elapsed task time is real information, also updated with decoration disabled.
@@ -2661,6 +2689,13 @@ pub fn run(
         // Do not spend an early frame on a search that already has more input.
         // Peek one event without reordering or extending the bounded batch below.
         let mut next_input = inputs.try_recv().ok();
+        #[cfg(windows)]
+        if terminal.backend_mut().poll_size() {
+            if let Some(setup) = &mut app.setup {
+                setup.clear_hover();
+            }
+            dirty = true;
+        }
         let now = Instant::now();
         let draw_at = app.register_draw_at(last_draw + FRAME_INTERVAL, now, next_input.is_some());
         // An overdue frame can belong to the previous filter even when
@@ -2669,7 +2704,12 @@ pub fn run(
         let due = dirty && now >= draw_at;
         deferred = due
             && !deferred
-            && matches!(&next_input, Some((Ok(Input::Key(key)), _)) if app.queued_search_key(key));
+            && match &next_input {
+                Some((Ok(Input::Key(key)), _)) => app.queued_search_key(key),
+                #[cfg(windows)]
+                Some((Ok(Input::Resize(_, _)), _)) => true,
+                _ => false,
+            };
         if deferred {
             crate::search_timing::mark("defer");
         } else if due {
@@ -2716,7 +2756,11 @@ pub fn run(
                         continue;
                     }
                 }
-                Input::Resize(_, _) => {
+                Input::Resize(width, height) => {
+                    #[cfg(windows)]
+                    terminal.backend_mut().resized(width, height);
+                    #[cfg(not(windows))]
+                    let _ = (width, height);
                     if let Some(setup) = &mut app.setup {
                         setup.clear_hover();
                     }
@@ -3831,7 +3875,8 @@ mod tests {
     #[test]
     fn download_progress_waits_for_the_matching_command_result() {
         let mut app = App::new(Project::default(), false);
-        app.fx.request(42, method::DOWNLOAD);
+        app.fx
+            .request(&Request::new(42, method::DOWNLOAD, serde_json::Value::Null));
         for percent in [25, 100] {
             app.update(Event::Log {
                 channel: "progress".into(),

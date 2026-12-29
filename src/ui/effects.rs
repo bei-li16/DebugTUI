@@ -153,7 +153,9 @@ impl Effects {
         }
         self.values.get(key).and_then(|v| v.previous.clone())
     }
-    pub fn request(&mut self, id: u64, method: &str) {
+    pub fn request(&mut self, request: &Request) {
+        let id = request.id;
+        let method = request.method.as_str();
         if self.requests.len() >= 256 {
             self.requests.clear();
         }
@@ -182,10 +184,16 @@ impl Effects {
                 progress: None,
             });
         }
-        if !matches!(
-            method,
-            method::PERIPHERAL_READ | method::DISASSEMBLE | method::FILES | method::COMPLETE
-        ) {
+        // Automatic register refreshes do not submit a Console or Watch
+        // command. Track their response (including errors) without flashing
+        // those controls on every search. Keep feedback for a manual read.
+        let automatic = method == method::REGISTERS_READ && request.params["manual"] == false;
+        if !automatic
+            && !matches!(
+                method,
+                method::PERIPHERAL_READ | method::DISASSEMBLE | method::FILES | method::COMPLETE
+            )
+        {
             self.trigger("submit", 220);
         }
     }
@@ -571,12 +579,36 @@ mod tests {
         assert!(fx.pulses.is_empty());
     }
     #[test]
+    fn automatic_register_reads_are_quiet_but_keep_error_and_manual_feedback() {
+        let mut fx = Effects::default();
+        let read = |id, manual: bool| {
+            Request::new(
+                id,
+                method::REGISTERS_READ,
+                serde_json::json!({"manual":manual}),
+            )
+        };
+        fx.request(&read(1, false));
+        assert!(fx.requests.contains_key(&1));
+        assert_eq!(fx.next_tick(Motion::Subtle, false), None);
+        fx.response(1, true);
+        assert!(!fx.requests.contains_key(&1));
+        assert!(fx.pulses.is_empty());
+        fx.request(&read(2, false));
+        fx.response(2, false);
+        assert!(fx.pulses.contains_key("error"));
+        assert!(!fx.pulses.contains_key("submit"));
+        fx.request(&read(3, true));
+        assert!(fx.pulses.contains_key("submit"));
+    }
+
+    #[test]
     fn bounded_changes_and_real_stop_feedback() {
         let mut fx = Effects::default();
         assert_eq!(fx.observe("r0", "0xff"), None);
         assert_eq!(fx.observe("r0", "0xfe"), Some("0xff".into()));
         assert!(fx.amount("value:r0") > 0.0);
-        fx.request(1, method::PAUSE);
+        fx.request(&Request::new(1, method::PAUSE, serde_json::Value::Null));
         assert_eq!(fx.amount("stop"), 0.0);
         fx.response(1, false);
         assert_eq!(fx.amount("stop"), 0.0);
@@ -590,7 +622,7 @@ mod tests {
     #[test]
     fn connection_steps_traces_and_tasks_follow_actual_events() {
         let mut fx = Effects::default();
-        fx.request(1, method::CONNECT);
+        fx.request(&Request::new(1, method::CONNECT, serde_json::Value::Null));
         let mut old = Snapshot::default();
         for (state, stage) in [
             (state::STARTING_SERVER, 0),
@@ -609,7 +641,7 @@ mod tests {
         assert_eq!(fx.connection, Some(3));
         old.frame.file = "sample.c".into();
         old.frame.line = 18;
-        fx.request(2, method::STEP);
+        fx.request(&Request::new(2, method::STEP, serde_json::Value::Null));
         let new = Snapshot {
             state: state::STOPPED.into(),
             generation: 1,
@@ -624,7 +656,7 @@ mod tests {
         assert_eq!(fx.traces.len(), 1);
         assert_eq!(fx.traces[0].1, 18);
         assert_eq!(fx.tab_file, "led.c");
-        fx.request(3, method::BUILD);
+        fx.request(&Request::new(3, method::BUILD, serde_json::Value::Null));
         assert_eq!(fx.task.as_ref().unwrap().progress, None);
         fx.response(3, false);
         let (label, color) = fx.task_label(state::DISCONNECTED).unwrap();

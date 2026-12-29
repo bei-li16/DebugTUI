@@ -19,7 +19,7 @@
 
 快速搜索的软件回归在 `src/coordinator/queue_tests.rs`：消费已有唤醒后，分别从 worker 回复和同步回复边界继续处理排队的偏好保存、寄存器读取和状态查询。旧实现两例均超时；测试清理阶段单独唤醒并关闭线程，不把救援唤醒计为通过。
 
-离线执行 `pwsh -NoProfile -File scripts/test-register-search-timing.ps1`，检查编辑预览、未完成画面、计时边界和分组统计。
+离线执行 `pwsh -NoProfile -File scripts/test-register-search-timing.ps1`，检查编辑预览、未完成画面、计时边界、分组统计、跨查询的输入与输出耗时，以及新旧版本的计时器分类。
 
 实板执行 `pwsh -NoProfile -File scripts/test-register-search-hardware.ps1 -ProjectFixture <隔离工程副本> -WorkingDirectory <原工程目录> -Binary <待测EXE> -Rounds 5`。隔离工程中的 ELF、源码及外部配置应使用绝对路径。驱动仅在产物目录的副本保存界面偏好，不会构建、烧写、复位或写系统寄存器。
 
@@ -28,11 +28,18 @@
 - 同负载对照可在至少四个可用逻辑处理器上搭配 `-ProcessorAffinity 3 -DriverProcessorAffinity 12`，将 DebugTUI 与外部压力固定在 CPU 0、1，将输入测量线程与 ConPTY 读取线程固定在 CPU 2、3。外部压力须单独设置并在各组保持一致。驱动默认不绑核，指定掩码只改变这两个线程，输入线程在测量结束或异常时恢复。报告保留两个掩码。
 - 报告的 `elapsed_ms` 从发送首键计至 ConPTY 屏幕模型首次显示已提交的完整结果。核对同屏的提交标题、单项有效计数、目标名、十六进制值、位宽和权限。`observed_ms` 包含末次轮询延迟，`poll_ms` 和 `save_ms` 分别记录确认和截图保存开销。首次查询的 `cold` 组不含已预热的 CPUID。各组 P95 使用最近秩。
 
+Windows 下启动时同步读取可见窗口尺寸，普通绘制复用缓存。收到有效的 Resize 事件时立即更新。绘制后合并安排一次后台核对，间隔约 250 ms，空闲时不连续轮询。晚于新 Resize 才返回的旧结果、零尺寸和查询错误均不得覆盖有效尺寸。后台线程创建失败时保留同步查询。用 `scripts/test-terminal.ps1` 验证连续缩放后的右下区域重绘和快捷键，用 `ui::screen::windows_size` 单测模拟阻塞、漏报和过期响应。
+
 需要定位延迟时，给同一命令添加 `-TraceStages`。仅在启动本轮 DebugTUI 时传入 `DEBUGTUI_SEARCH_TIMING_DIR`。默认关闭，即使父进程已有设置也不继承，启动成功或失败后均恢复父进程环境。最终性能对照使用关闭跟踪的独立轮次，避免计时点扰动调度。
 
 - 启用跟踪后，Windows 版本在退出时生成 `round-N/stages-<pid>.csv`，其中 `q` 与脚本 Stopwatch 共用 QPC 时钟。`stages-summary.json` 在所有轮次结束后生成，按 `round`、`pid`、`id` 对应 `report.json` 的查询。统计窗口从 `start` 到 `finish`，不含结果轮询及截图保存。
-- `input_dequeue_ms` 表示首次输入入队前到 UI 取出的时间。`ring_wake_ms` 仅在首次通知、唤醒与出队的顺序匹配时记录，其他生产者也可能同时唤醒 UI。每个进程最多保存 65,536 个时钟标记，只包含阶段名和时间，不记录按键及寄存器值。
+- `send_input_ms` 从发送首键到首次 `input`，即输入线程准备入队。`filter_input_ms` 从发送筛选内容到此后的首次 `input`。分开发送 Find 和筛选内容时，两项对应不同的输入。`input_read_ms`、`input_batch_ms` 只统计首次入队对应的单次读取和批量收集，扣除发送首键前的空闲等待。
+- 分开发送时，`find_wait_ms` 从 Find 首次可见到开始发送筛选内容后的首次 `input`。`find_paint_count` 和 `find_flush_count` 只数严格在此区间内启动的绘制和刷新，排除显示 Find 的首帧。`find_paint_ms` 和 `find_flush_ms` 在完整配对后累计至该区间终点，两者可能重叠，不可相加或据此推断绘制原因。已观察到的安静区间记 0，缺失配对的耗时记 `null`，整串输入及时间边界不全的样本这五项均记 `null`。
+- `input_dequeue_ms` 表示首次输入入队前到 UI 取出的时间。`ring_dequeue_ms` 要求首次通知位于首次输入和出队之间。`ring_wake_ms` 仅在首次通知、唤醒与出队的顺序匹配时记录，其他生产者也可能同时唤醒 UI。每个进程最多保存 65,536 个阶段标记，只包含阶段名和时间，不记录按键及寄存器值。
 - `enter_due_ms` 只计算最后一个提交到释放合并等待的时间，`over_30_ms` 为超出 30 ms 的部分。可结合请求到工作线程、请求到界面接纳、接纳到画面出现的时长和快照次数判断瓶颈。Tcl、能力同步、策略比较、绘制与界面构建分别累计完整配对的时长，阶段存在嵌套或并行，不能将它们相加作为总耗时。
 - `received`、`decoded`、`finish` 分别是匹配输出块的管道读取返回、UTF-8 解码结束、终端模型更新完成的 QPC 时刻。同值重绘保留首次时刻，结果被纠正后使用新块的整组时刻。`decode_ms` 和 `feed_ms` 分别统计后两段，后者包含等待屏幕锁的时间。
 - `diff_ms`、`encode_ms`、`write_ms`、`flush_ms` 取最后提交及结果接纳后、截至 `received` 的最后一帧内的完整配对。`write_receive_ms`、`flush_receive_ms` 分别统计该帧最后一次写出、刷新返回至读取的时间，可能包含 ConPTY 处理和读取线程调度。读取先于返回时对应值保留 `null`，不借用前一帧。时间窗口只能辅助关联，不能识别管道内的帧边界。`empty_count` 统计整个查询窗口内没有变更单元格的帧数。
-- 没有窗口内事件时标记 `available=false`。缺少事件、窗口截断或无法配对的时长保留 `null`，不可当作零耗时。旧版未实现跟踪时仍保留正常的终端测量。
+- `paint_compose_ms`、`terminal_size_ms`、`all_write_ms`、`all_flush_ms` 分别累计绘制开始到界面构建前、同步查询终端尺寸、写出、刷新的时长。先在完整进程记录中配对，再按查询窗口截取重叠部分，覆盖跨查询和读取返回后的帧。`terminal_size_count` 和 `terminal_size_cached_count` 统计窗口内同步查询和使用缓存的次数。后台尺寸核对单独记录为 `terminal_probe` 和 `terminal_probe_done`。
+- `timer-summary.json` 按进程统计所有阶段标记中的计时器事件，包含启动和查询间隔。`stages-summary.json` 只计查询窗口内的标记，等待可以在窗口外开始或结束。`timer_arm_count` 统计启动次数，原生返回按 `timer_event`、`timer_elapsed`、`timer_timeout`、`timer_failed`、`timer_unexpected` 分别统计通知、定时器到期、等待超时、失败和未知结果。`timer_condvar_count` 只计原生等待结束后实际调用条件变量补等的次数。`timer_late_count` 统计整次等待结束时已超过业务截止时间至少 10 ms 的次数。这两项与原生返回分类可以重叠。
+- `round-N/waits-<pid>.csv` 每次原生等待一行。`q`、`returned`、`done` 分别是调用前、原生返回、结束复查的 QPC 时刻。`event`、`result` 记录分类和原始返回码，仅 `WAIT_FAILED` 时记录 `error`。`timeout_ms` 是传入的超时，`wait_ns`、`remaining_ns`、`condvar_count`、`condvar_ns`、`late_ns` 分别给出原生等待时长、复查时剩余时间、补等次数、补等总时长和最终超期时长。旧版没有此明细，保留 `timer_fallback_count` 合并计数，无法区分的细项为 `null`。
+- 没有窗口内事件时标记 `available=false`。缺少配对的时长保留 `null`，不可当作零耗时。检查阶段记录是否达到上限并核对明细，勿将截断或旧版没有的标记解读为未发生。旧版未实现跟踪时仍保留正常的终端测量。

@@ -98,19 +98,17 @@ impl Timer {
         }
     }
 
-    pub(super) fn wait(&self, timeout: u32) {
+    pub(super) fn wait(&self, timeout: u32) -> Option<crate::search_timing::WaitTrace> {
         let handles = [self.event.as_raw_handle(), self.timer.as_raw_handle()];
-        // SAFETY: both owned handles remain live. Only the UI thread waits.
-        let result = unsafe { WaitForMultipleObjects(2, handles.as_ptr(), 0, timeout) };
+        let (result, trace) = crate::search_timing::native_wait(timeout, || {
+            // SAFETY: both owned handles remain live. Only the UI thread waits.
+            unsafe { WaitForMultipleObjects(2, handles.as_ptr(), 0, timeout) }
+        });
         if result != 1 {
             // SAFETY: the timer is private and won't be rearmed until we return.
             unsafe { CancelWaitableTimer(handles[1]) };
         }
-        crate::search_timing::mark(match result {
-            0 => "timer_event",
-            1 => "timer_elapsed",
-            _ => "timer_fallback",
-        });
+        trace
     }
 }
 

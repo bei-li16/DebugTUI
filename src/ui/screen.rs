@@ -8,6 +8,9 @@ use ratatui::{
 };
 use std::io::{self, BufWriter, Write};
 
+#[cfg(windows)]
+mod windows_size;
+
 struct Output<W> {
     inner: W,
     pending: bool,
@@ -38,9 +41,29 @@ impl<W: Write> Write for Output<W> {
 pub(super) struct Screen<W: Write> {
     inner: CrosstermBackend<BufWriter<Output<W>>>,
     hidden: bool,
+    #[cfg(windows)]
+    window: Option<windows_size::Window>,
 }
 
 impl<W: Write> Screen<W> {
+    #[cfg(windows)]
+    pub(super) fn watch_size(&mut self, size: Size, bell: crate::wake::Doorbell) {
+        // Retain the ordinary synchronous backend if a verifier cannot start.
+        self.window = windows_size::Window::start(size, bell).ok();
+    }
+
+    #[cfg(windows)]
+    pub(super) fn resized(&mut self, width: u16, height: u16) {
+        if let Some(window) = &mut self.window {
+            window.resize(width, height);
+        }
+    }
+
+    #[cfg(windows)]
+    pub(super) fn poll_size(&mut self) -> bool {
+        self.window.as_mut().is_some_and(windows_size::Window::poll)
+    }
+
     pub(super) fn new(inner: W) -> Self {
         // Keep a full redraw together. The terminal is dropped before the
         // guard restores the console modes.
@@ -51,6 +74,8 @@ impl<W: Write> Screen<W> {
         Self {
             inner: CrosstermBackend::new(BufWriter::with_capacity(64 * 1024, out)),
             hidden: false,
+            #[cfg(windows)]
+            window: None,
         }
     }
 }
@@ -113,7 +138,15 @@ impl<W: Write> Backend for Screen<W> {
         self.inner.append_lines(n)
     }
     fn size(&self) -> io::Result<Size> {
-        self.inner.size()
+        #[cfg(windows)]
+        if let Some(window) = &self.window {
+            mark("terminal_size_cached");
+            return Ok(window.size());
+        }
+        mark("terminal_size");
+        let size = self.inner.size();
+        mark("terminal_size_done");
+        size
     }
     fn window_size(&mut self) -> io::Result<WindowSize> {
         self.inner.window_size()

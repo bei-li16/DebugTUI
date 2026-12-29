@@ -173,14 +173,19 @@ try {
     if ((Get-FileHash -LiteralPath $ProjectFixture).Hash -ne $fixtureHash) { throw 'Input fixture changed' }
     if ($TraceStages) {
         # Process only after all measured sessions have exited and flushed.
+        $timers = [Collections.Generic.List[object]]::new()
         $stages = @(
             foreach ($batch in ($cases | Group-Object -Property { $_.round })) {
                 $sample = $batch.Group[0]
                 $tracePath = Join-Path $out "round-$($sample.round)/stages-$($sample.pid).csv"
                 $events = @(if (Test-Path -LiteralPath $tracePath -PathType Leaf) { Import-Csv -LiteralPath $tracePath })
-                Get-RegisterStageSummary $batch.Group $events
+                $waitPath = Join-Path $out "round-$($sample.round)/waits-$($sample.pid).csv"
+                $detailed = Test-Path -LiteralPath $waitPath -PathType Leaf
+                $timers.Add((Get-RegisterTimerSummary $sample $events $detailed))
+                Get-RegisterStageSummary $batch.Group $events $detailed
             }
         )
+        ConvertTo-Json -InputObject $timers.ToArray() -Depth 5 | Set-Content -LiteralPath (Join-Path $out 'timer-summary.json') -Encoding utf8
         ConvertTo-Json -InputObject $stages -Depth 5 | Set-Content -LiteralPath (Join-Path $out 'stages-summary.json') -Encoding utf8
         if ($stages.available -contains $false) { Write-Warning 'Some searches have no trace. Check binary support and trace limits.' }
     }

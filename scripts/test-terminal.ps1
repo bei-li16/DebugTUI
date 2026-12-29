@@ -98,7 +98,17 @@ try {
         $terminal.Resize(45,12); Wait-Screen 'DebugTUI'
         $terminal.Send([string][char]11); Wait-Screen 'Find'; $terminal.Send([string][char]27)
     }
-    Test-Case 'TERM-08' 'Ctrl+Q exits the native terminal with status zero' {
+    Test-Case 'TERM-08' 'Rapid resizes restore the full workbench and Ctrl+Q exits with status zero' {
+        $terminal.Resize(90,28)
+        $terminal.Resize(60,18)
+        $terminal.Resize(120,36)
+        Wait-Screen 'DEMO.*STOPPED'
+        Wait-Screen 'Watch'
+        # Check actual painted cells beyond the compact viewport. The emulator
+        # itself allocates the new grid before the application handles Resize.
+        Wait-Screen '\A(?:[^\n]*\n){24,}[^\n]{80,}\S'
+        $terminal.Send([string][char]11); Wait-Screen 'Find.*symbols'
+        $terminal.Send([string][char]27); Wait-Screen 'DEMO.*STOPPED'
         $terminal.Send([string][char]17)
         if (-not $terminal.WaitForExit(10000)) { throw 'Terminal exit timed out' }
         if ($terminal.ExitCode() -ne 0) { throw "Terminal exit code $($terminal.ExitCode())" }

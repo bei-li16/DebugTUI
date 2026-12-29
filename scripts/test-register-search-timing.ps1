@@ -189,6 +189,115 @@ $stage = Get-RegisterStageSummary @($chunk) $outputEvents
 Assert-Search ($stage.write_receive_ms -eq 3 -and $null -eq $stage.flush_receive_ms) 'Read before flush return attributed incorrectly'
 Write-Output 'PASS matching output chunk, final paint, overlapping writes and flushes'
 
+$windows = @(
+    @{round=2;pid=9;frequency=1000;start=100;sent=150;finish=200}
+    @{round=2;pid=9;frequency=1000;start=220;sent=220;finish=300}
+)
+$delayed = ConvertFrom-Csv @'
+q,event
+1,input_read
+12,timer_arm
+22,timer_timeout
+27,timer_arm
+80,paint
+85,terminal_size
+101,timer_timeout
+102,timer_condvar
+105,input_read_done
+106,input_batch
+110,input_batch_done
+111,input
+112,ring
+113,wake
+114,input_read
+116,dequeue
+120,terminal_size_done
+123,compose
+130,paint_done
+151,input_read_done
+154,input
+155,input_read
+156,timer_arm
+160,timer_event
+161,timer_arm
+162,timer_elapsed
+165,timer_late
+166,paint
+167,terminal_size_cached
+168,compose
+170,write
+174,write_done
+175,flush
+195,timer_arm
+221,timer_failed
+226,input_read_done
+227,input
+228,dequeue
+230,ring
+231,input_read
+255,flush_done
+256,paint_done
+260,timer_arm
+261,timer_unexpected
+270,paint
+275,terminal_size
+280,write
+'@
+$win = @(Get-RegisterStageSummary $windows $delayed $true)
+Assert-Search ($win[0].send_input_ms -eq 11 -and $win[0].filter_input_ms -eq 4 -and $win[0].ring_dequeue_ms -eq 4) 'Wrong first-key, filter or queue timing'
+Assert-Search ($win[0].input_read_ms -eq 5 -and $win[0].input_batch_ms -eq 4) 'Counted an idle or subsequent input read'
+Assert-Search ($win[1].input_read_ms -eq 6 -and $null -eq $win[1].input_batch_ms -and $null -eq $win[1].ring_dequeue_ms) 'Borrowed a prior batch, late ring or idle time'
+Assert-Search ($win[0].paint_compose_ms -eq 25 -and $win[0].terminal_size_ms -eq 20 -and $win[0].terminal_size_cached_count -eq 1) 'Truncated size or repeated paint delay lost'
+Assert-Search ($win[0].all_write_ms -eq 4 -and $win[0].all_flush_ms -eq 25 -and $win[1].all_flush_ms -eq 35) 'Output clipped to the wrong window'
+Assert-Search ($null -eq $win[1].terminal_size_ms -and $null -eq $win[1].paint_compose_ms -and $null -eq $win[1].all_write_ms) 'Incomplete span reported as completed'
+Write-Output 'PASS first input, terminal size and clipped multi-frame output intervals'
+
+$find = @{separate=$true;frequency=10000;start=10;find=20;sent=40;finish=80}
+$findEvents = ConvertFrom-Csv @'
+q,event
+11,input
+12,paint
+19,flush
+21,flush_done
+22,paint_done
+24,paint
+25,flush
+28,flush_done
+29,paint_done
+30,input
+37,paint
+41,flush
+50,input
+58,input
+81,flush_done
+82,paint_done
+'@
+$work = Get-RegisterStageSummary @($find) $findEvents
+Assert-Search ($work.find_wait_ms -eq 3 -and $work.find_paint_count -eq 2 -and $work.find_flush_count -eq 2) 'Find opening frame counted or wrong filter input selected'
+Assert-Search ($work.find_paint_ms -eq 1.8 -and $work.find_flush_ms -eq 1.2) 'Find work extended beyond first filter input or lost a crossing frame'
+Assert-Search ($work.all_flush_ms -eq 4.4 -and $work.filter_input_ms -eq 1) 'Find window changed whole-case timing'
+$partial = Get-RegisterStageSummary @($find) $findEvents[0..12]
+Assert-Search ($partial.find_flush_count -eq 2 -and $null -eq $partial.find_paint_ms -and $null -eq $partial.find_flush_ms) 'Unpaired Find spans given invented durations'
+$quiet = Get-RegisterStageSummary @($find) @(@{q=50;event='input'},@{q=50;event='paint'})
+Assert-Search ($quiet.find_paint_count -eq 0 -and $quiet.find_flush_ms -eq 0) 'Observed quiet Find window must have zero extra work'
+$absent = Get-RegisterStageSummary @($find) $findEvents[0..10]
+$find.separate = $false
+$packetOnly = Get-RegisterStageSummary @($find) $findEvents
+foreach ($invalid in $absent,$packetOnly,$win[0],$missing[0]) {
+    Assert-Search ($null -eq $invalid.find_wait_ms -and $null -eq $invalid.find_paint_count -and $null -eq $invalid.find_flush_ms) 'Missing Find boundaries interpreted as a measured interval'
+}
+Write-Output 'PASS visible Find to first filter input, extra frames, clipped spans and unknown windows'
+
+$full = Get-RegisterTimerSummary $windows[0] $delayed $true
+Assert-Search ($full.timer_arm_count -eq 6 -and $full.timer_timeout_count -eq 2 -and $null -eq $full.timer_fallback_count) 'Process counts lost startup timeout or mixed legacy marks'
+Assert-Search ($win[0].timer_timeout_count -eq 1 -and $win[0].timer_event_count -eq 1 -and $win[0].timer_elapsed_count -eq 1) 'Wrong timer outcome counts'
+Assert-Search ($win[0].timer_late_count -eq 1 -and $win[0].timer_condvar_count -eq 1 -and $win[0].timer_failed_count -eq 0) 'Wrong late, condition variable or failed counts'
+Assert-Search ($win[1].timer_failed_count -eq 1 -and $win[1].timer_unexpected_count -eq 1 -and $win[1].timer_arm_count -eq 1) 'Lost a return for an earlier arm'
+$legacy = Get-RegisterStageSummary @($windows[0]) @(@{q=109;event='timer_fallback'})
+Assert-Search ($legacy.timer_fallback_count -eq 1 -and $null -eq $legacy.timer_failed_count -and $null -eq $legacy.timer_timeout_count) 'Legacy result given an unsupported classification'
+Assert-Search ($null -eq $missing[0].timer_arm_count -and $null -eq $missing[0].send_input_ms) 'Missing profile replaced with zeros'
+Write-Output 'PASS process and per-query timer counts, legacy and absent traces'
+
 if ($IsWindows) {
     $processMask = [Diagnostics.Process]::GetCurrentProcess().ProcessorAffinity.ToInt64()
     $one = $processMask -band (-$processMask)

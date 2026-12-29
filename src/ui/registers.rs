@@ -3067,6 +3067,24 @@ mod tests {
     }
 
     #[test]
+    fn home_after_find_keeps_the_scrollbar_idle_and_still_clamps_selection() {
+        let mut app = scb_app();
+        app.view_rects[pane::REGS] = Rect::new(0, 0, 80, 2);
+        app.start_register_search();
+        app.register_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE), None);
+        let scroll = format!("scroll:{}", pane::REGS);
+        app.key(KeyEvent::new(KeyCode::Home, KeyModifiers::NONE), None);
+        assert_eq!(app.view_tops[pane::REGS], 0);
+        assert_eq!(app.fx.amount(&scroll), 0.0);
+        app.selection = 3;
+        app.set_view_top(pane::REGS, 0);
+        assert_eq!(app.selection, 1);
+        assert_eq!(app.fx.amount(&scroll), 0.0);
+        app.set_view_top(pane::REGS, 1);
+        assert!(app.fx.amount(&scroll) > 0.0);
+    }
+
+    #[test]
     fn find_opens_early_only_once_and_only_without_followup_input() {
         let mut app = app();
         let now = Instant::now();

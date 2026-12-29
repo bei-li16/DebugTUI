@@ -67,16 +67,22 @@ impl Doorbell {
         // Arm and change the wake destination under the same lock as ring().
         // The event stays signalled even if a producer beats the native wait.
         #[cfg(windows)]
-        if !guard.rung
+        let mut trace = if !guard.rung
             && let (Some(timer), Some(at)) = (&self.0.timer, deadline)
             && let Some(timeout) = timer.arm(at)
         {
             guard.timed_wait = true;
             drop(guard);
-            timer.wait(timeout);
+            let mut trace = timer.wait(timeout);
             guard = state.lock().unwrap_or_else(PoisonError::into_inner);
             guard.timed_wait = false;
-        }
+            if let Some(row) = &mut trace {
+                row.recheck(at);
+            }
+            trace
+        } else {
+            None
+        };
         // A native timeout is a hint. Recheck the monotonic deadline and fall
         // back to the CV for any remainder on early wake or API failure.
         while !guard.rung {
@@ -85,16 +91,31 @@ impl Doorbell {
                 Some(deadline) => {
                     let left = deadline.saturating_duration_since(Instant::now());
                     if left.is_zero() {
-                        return false;
+                        break;
                     }
-                    wake.wait_timeout(guard, left)
+                    // Only an actual CV call after a native UI wait counts.
+                    #[cfg(windows)]
+                    let supplement = trace.as_mut().map(|row| row.begin_condvar());
+                    let resumed = wake
+                        .wait_timeout(guard, left)
                         .unwrap_or_else(PoisonError::into_inner)
-                        .0
+                        .0;
+                    #[cfg(windows)]
+                    if let (Some(row), Some(start)) = (&mut trace, supplement) {
+                        row.end_condvar(start);
+                    }
+                    resumed
                 }
             };
         }
+        let rung = guard.rung;
         guard.rung = false;
-        true
+        drop(guard);
+        #[cfg(windows)]
+        if let (Some(row), Some(at)) = (trace, deadline) {
+            row.finish(at);
+        }
+        rung
     }
 }
 
