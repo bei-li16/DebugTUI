@@ -197,6 +197,36 @@ fn cached<'a>(app: &'a App, id: &str) -> &'a Sample {
 }
 
 #[test]
+fn indexed_responses_recheck_owners_and_retain_the_last_valid_origin() {
+    let mut app = m4();
+    assert!(matches!(app.active_register_config(), Cow::Borrowed(_)));
+    let old = physical(&app, "scb.cpuid", "0x410fc241");
+    accept(&mut app, vec![old.clone()]);
+    let mut wrong_owner = physical(&app, "scb.cpuid", "0");
+    wrong_owner.owner = Some("core:peer".into());
+    let mut unknown = wrong_owner.clone();
+    unknown.id = "not_in_this_catalogue".into();
+    unknown.owner = Some("core:default".into());
+    let mut failed = old.clone();
+    failed.state = State::Error;
+    failed.reason = crate::registers::Reason::TransportError;
+    failed.value = None;
+    failed.provenance = None;
+    let response = json!({"samples":[wrong_owner, unknown, failed]});
+    app.register_view.pending = Some((1, app.register_context()));
+    assert!(app.register_response(1, &response, None));
+    let current = cached(&app, "scb.cpuid");
+    assert_eq!(current.state, State::Error);
+    assert_eq!(current.value, old.value);
+    assert_eq!(
+        serde_json::to_value(current.value_provenance()).unwrap(),
+        serde_json::to_value(old.provenance.as_ref()).unwrap()
+    );
+    assert_eq!(app.register_view.values.len(), 1);
+    assert!(response["samples"][2]["value"].is_null());
+}
+
+#[test]
 fn m4_identity_and_fpu_observations_preserve_valid_mpu_and_core_values() {
     let mut app = m4();
     let r0 = sample(&app, "r0", "0x20000da4");

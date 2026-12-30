@@ -144,6 +144,12 @@ mod platform {
             self.remaining = deadline.saturating_duration_since(Instant::now());
         }
 
+        // Capture before arming the final timer. Keep the row pending so
+        // that an arm failure still attaches CV supplementation to it.
+        pub(crate) fn checkpoint(&mut self) {
+            self.done = clock().unwrap_or(self.returned);
+        }
+
         pub(crate) fn begin_condvar(&mut self) -> Instant {
             mark("timer_condvar");
             self.condvar_count += 1;
@@ -166,6 +172,10 @@ mod platform {
             if late {
                 record(done, "timer_late");
             }
+            self.save();
+        }
+
+        pub(crate) fn save(self) {
             let mut waits = WAITS.lock().unwrap_or_else(|e| e.into_inner());
             if waits.len() < LIMIT && enabled() {
                 waits.push(self);

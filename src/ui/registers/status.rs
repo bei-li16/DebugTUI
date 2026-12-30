@@ -540,13 +540,13 @@ pub(in crate::ui) fn draw(f: &mut UiFrame, app: &mut App) {
             "Catalogue CPU: {} / architecture {}",
             catalogue.cpu, catalogue.architecture
         ));
-        let configured_cpu = app.active_register_config().cpu;
+        let configured = app.active_register_config();
         text.push(format!(
             "Configured CPU choice: {}",
-            if configured_cpu.is_empty() {
+            if configured.cpu.is_empty() {
                 "unspecified; catalogue file or GDB defaults"
             } else {
-                &configured_cpu
+                &configured.cpu
             }
         ));
         let observed = app

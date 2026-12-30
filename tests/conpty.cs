@@ -14,6 +14,7 @@ using Microsoft.Win32.SafeHandles;
 public sealed class DebugTuiFrameWatch {
     readonly Regex editing, ready;
     public long OpenedAt { get; private set; }
+    public bool FindVisible { get; private set; }
     public long ReceivedAt { get; private set; }
     public long DecodedAt { get; private set; }
     public long ReadyAt { get; private set; }
@@ -29,6 +30,7 @@ public sealed class DebugTuiFrameWatch {
 
     public void Observe(string screen, long ticks, long received, long decoded) {
         bool edit = editing.IsMatch(screen);
+        FindVisible = edit;
         if(edit && OpenedAt == 0) OpenedAt = ticks;
         Match match = edit ? Match.Empty : ready.Match(screen);
         if(!match.Success) {
@@ -154,6 +156,7 @@ public sealed class DebugTuiTerminal : IDisposable {
                     if(watch != null) {
                         long ticks = System.Diagnostics.Stopwatch.GetTimestamp();
                         watch.Observe(Screen(), ticks, received, decoded);
+                        if(watch.FindVisible && watch.OpenedAt == ticks) Monitor.PulseAll(gate);
                     }
                 }
             }
@@ -204,12 +207,29 @@ public sealed class DebugTuiTerminal : IDisposable {
     public string Screen() { lock(gate) { StringBuilder text=new StringBuilder(); for(int row=0;row<rows;row++) { for(int col=0;col<columns;col++) text.Append(cells[row,col]); text.Append('\n'); } return text.ToString(); } }
     public void Watch(Regex editing, Regex ready) {
         lock(gate) {
-            if(ready.IsMatch(Screen())) throw new InvalidOperationException("Target already visible before input");
+            string screen = Screen();
+            if(ready.IsMatch(screen)) throw new InvalidOperationException("Target already visible before input");
+            if(editing.IsMatch(screen)) throw new InvalidOperationException("Find already visible before input");
             watch = new DebugTuiFrameWatch(editing, ready);
         }
     }
+    // Check the predicate under the reader's lock, even when the frame
+    // arrived before the call. EndWatch invalidates this particular wait.
+    public bool WaitForFind(long start, int milliseconds) {
+        var elapsed = System.Diagnostics.Stopwatch.StartNew();
+        lock(gate) {
+            DebugTuiFrameWatch current = watch;
+            while(current != null && current == watch) {
+                if(current.OpenedAt != 0) return current.FindVisible && current.OpenedAt >= start;
+                long remaining = milliseconds - elapsed.ElapsedMilliseconds;
+                if(remaining <= 0) return false;
+                Monitor.Wait(gate, (int)remaining);
+            }
+            return false;
+        }
+    }
     public DebugTuiFrameWatch ReadWatch() { lock(gate) return watch.Snapshot(); }
-    public void EndWatch() { lock(gate) watch = null; }
+    public void EndWatch() { lock(gate) { watch = null; Monitor.PulseAll(gate); } }
     public string Transcript() { lock(gate) return transcript.ToString(); }
     public bool WaitForExit(int milliseconds) { return process!=IntPtr.Zero&&WaitForSingleObject(process,(uint)milliseconds)==0; }
     public uint ExitCode() { uint code; GetExitCodeProcess(process,out code); return code; }

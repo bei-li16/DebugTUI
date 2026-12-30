@@ -204,10 +204,17 @@ impl Coordinator {
         !self.project.cores.is_empty()
     }
     fn emit(&self, event: Event) {
+        let snapshot = matches!(event, Event::Snapshot { .. });
         if self.events.send(event).is_err() {
             self.cancellation.store(true, Ordering::Relaxed);
         }
+        if snapshot {
+            crate::search_timing::mark("snapshot_sent");
+        }
         self.notify.ring();
+        if snapshot {
+            crate::search_timing::mark("snapshot_notified");
+        }
     }
     fn log_at(&mut self, channel: &str, text: String, stamp: Stamp) {
         let channel = if text.trim_start().starts_with(crate::live_watch::RPC_MARKER) {
@@ -255,9 +262,9 @@ impl Coordinator {
     }
     fn publish(&self) {
         crate::search_timing::mark("publish");
-        self.emit(Event::Snapshot {
-            snapshot: Box::new(self.snapshot()),
-        });
+        let snapshot = Box::new(self.snapshot());
+        crate::search_timing::mark("snapshot_built");
+        self.emit(Event::Snapshot { snapshot });
     }
     fn info(&self) -> Json {
         json!({"active_core":self.active,"core_count":self.engines.len(),"core_name":self.engines[self.active].name,
@@ -671,6 +678,7 @@ impl Coordinator {
             Event::LiveWatch { .. } => {}
             Event::Exit => self.worker_exit(i),
             Event::Snapshot { mut snapshot } => {
+                crate::search_timing::mark("coordinator_recv");
                 self.observe_group_stop(i, &snapshot);
                 let changed_state = snapshot.state != self.engines[i].snapshot.state;
                 let changed_breaks = snapshot.breakpoints != self.engines[i].snapshot.breakpoints;
@@ -694,10 +702,13 @@ impl Coordinator {
                         ),
                     );
                 }
-                self.engines[i].snapshot = *snapshot;
+                // Notify the consumer before destroying the previous tree of
+                // values, provenance records, and capability samples.
+                let previous = std::mem::replace(&mut self.engines[i].snapshot, *snapshot);
                 if i == self.active || changed_context || changed_breaks {
                     self.publish();
                 }
+                drop(previous);
             }
             Event::Log {
                 channel,

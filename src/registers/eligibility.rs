@@ -1,5 +1,6 @@
 //! Saved capability conditions are distinct from access permission and read results.
 use super::*;
+use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -65,7 +66,10 @@ pub struct Evidence {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub field_conditions: Vec<FieldConditionEvidence>,
     pub detail: String,
-    pub probe: Option<ProbeBasis>,
+    // Immutable proof retained by this decision, not a live capability cache.
+    // Copies of the decision travel through several snapshots. Share its
+    // observations without sharing any validity, policy or generation state.
+    pub probe: Option<Arc<ProbeBasis>>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "evidence", rename_all = "snake_case")]
@@ -362,7 +366,8 @@ impl Catalogue {
                             .flatten(),
                     })
                     .collect(),
-            });
+            })
+            .map(Arc::new);
         Evidence {
             implementation,
             context: context.clone(),

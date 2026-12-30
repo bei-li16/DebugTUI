@@ -44,28 +44,21 @@ pub(super) fn current_facts(
     samples: &[Sample],
     context: &Context,
 ) -> BTreeMap<String, u64> {
-    let mut current = Probe {
-        context: context.clone(),
-        thread: String::new(),
-        identity: None,
-        facts: BTreeMap::new(),
-        samples: probe
+    // Keep probe samples first. A later item with an equal timestamp, including
+    // a failed or stale read, must supersede the probe before validation.
+    let current = latest(
+        probe
             .into_iter()
             .flat_map(|p| p.samples.iter())
             .chain(samples)
-            .filter(|s| PROBE_IDS.contains(&s.id.as_str()))
-            .cloned()
-            .collect(),
-        nvic: None,
-        gdb_names: vec![],
-        notes: vec![],
-    };
-    decode(&mut current, catalogue);
-    current
-        .facts
-        .into_iter()
-        .map(|(key, fact)| (key, fact.value))
-        .collect()
+            .filter(|s| PROBE_IDS.contains(&s.id.as_str())),
+        context,
+    );
+    let mut facts = BTreeMap::new();
+    decode_facts(catalogue, &current, context, None, |key, value, _, _| {
+        facts.insert(key.to_owned(), value);
+    });
+    facts
 }
 
 pub fn adapted_cpu(cpu: &str) -> bool {
@@ -353,28 +346,48 @@ pub fn decode(probe: &mut Probe, catalogue: &Catalogue) {
             revision_name: format!("r{variant}p{revision}"),
         }
     });
-    if !matched(catalogue, &samples, &probe.context) {
-        probe.notes.push(format!("Decode: CPUID is missing, unadapted, or differs from selected {}; optional capabilities remain Unknown", catalogue.cpu));
+    decode_facts(
+        catalogue,
+        &samples,
+        &probe.context,
+        Some(&mut probe.notes),
+        |key, value, id, detail| {
+            probe.facts.insert(
+                key.into(),
+                Fact {
+                    value,
+                    register: id.into(),
+                    source: samples[id].source.clone(),
+                    detail: detail.into(),
+                },
+            );
+        },
+    );
+}
+
+// Both the full probe report and the value-only policy path must validate
+// the same borrowed observations. Only the report needs diagnostic strings.
+fn decode_facts(
+    catalogue: &Catalogue,
+    samples: &BTreeMap<&str, &Sample>,
+    context: &Context,
+    mut notes: Option<&mut Vec<String>>,
+    mut insert: impl FnMut(&str, u64, &str, &str),
+) {
+    if !matched(catalogue, samples, context) {
+        if let Some(notes) = notes {
+            notes.push(format!("Decode: CPUID is missing, unadapted, or differs from selected {}; optional capabilities remain Unknown", catalogue.cpu));
+        }
         return;
     }
-    let mut facts = BTreeMap::new();
-    let mut insert = |key: &str, value: u64, id: &str, detail: &str| {
-        facts.insert(
-            key.into(),
-            Fact {
-                value,
-                register: id.into(),
-                source: samples[id].source.clone(),
-                detail: detail.into(),
-            },
-        );
-    };
     for id in PROBE_IDS.iter().copied().filter(|id| *id != "scb.cpuid") {
-        let Some(n) = raw(catalogue, &samples, &probe.context, id) else {
+        let Some(n) = raw(catalogue, samples, context, id) else {
             continue;
         };
-        if !field_allowed(catalogue, id, &samples, &probe.context) {
-            probe.notes.push(format!("Decode: {id} raw={n:#x} does not establish an adapted capacity/feature encoding; retained raw, effective fields Unknown"));
+        if !field_allowed(catalogue, id, samples, context) {
+            if let Some(notes) = notes.as_deref_mut() {
+                notes.push(format!("Decode: {id} raw={n:#x} does not establish an adapted capacity/feature encoding; retained raw, effective fields Unknown"));
+            }
             continue;
         }
         match id {
@@ -474,7 +487,6 @@ pub fn decode(probe: &mut Probe, catalogue: &Catalogue) {
             _ => {}
         }
     }
-    probe.facts = facts;
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, PartialEq, Eq)]

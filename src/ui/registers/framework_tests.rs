@@ -137,6 +137,7 @@ fn per_core_register_ui_switches_catalogue_facts_and_drops_other_model_values() 
         app.register_view.catalogue.as_ref().unwrap().cpu,
         "cortex-m4"
     );
+    assert_eq!(app.register_view.positions["xpsr"], index(&app, "xpsr"));
     app.register_view.query = "xpsr".into();
     let old_sample = sample(&app, "r0", "0x1234");
     app.register_view
@@ -156,6 +157,8 @@ fn per_core_register_ui_switches_catalogue_facts_and_drops_other_model_values() 
         app.register_view.catalogue.as_ref().unwrap().cpu,
         "cortex-r52"
     );
+    assert!(!app.register_view.positions.contains_key("xpsr"));
+    assert_eq!(app.register_view.positions["cpsr"], index(&app, "cpsr"));
     assert!(
         app.register_view
             .catalogue
@@ -189,6 +192,8 @@ fn per_core_register_ui_switches_catalogue_facts_and_drops_other_model_values() 
         "cortex-m4"
     );
     assert!(!app.register_view.facts.contains_key("customer.capacity"));
+    assert_eq!(app.register_view.positions["xpsr"], index(&app, "xpsr"));
+    assert!(!app.register_view.positions.contains_key("cpsr"));
     assert_ne!(app.register_view.preference_scope, r52_scope);
 }
 

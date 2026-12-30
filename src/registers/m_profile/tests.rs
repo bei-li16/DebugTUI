@@ -331,6 +331,47 @@ fn m_identity_and_id_ranges_supply_actual_dynamic_capacities() {
 }
 
 #[test]
+fn current_facts_keep_the_latest_observation_even_when_timestamps_tie() {
+    let c = Catalogue::builtin("cortex-m4").unwrap();
+    let mut p = probe(&c, 0x410fc241);
+    p.samples.push(sample(&c, "scs.ictr", 7));
+    let mut update = sample(&c, "scs.ictr", 2);
+    update.source = "updated ICTR".into();
+    assert_eq!(p.samples[1].timestamp_ms, update.timestamp_ms);
+    let mut report = p.clone();
+    report.samples.push(update.clone());
+    decode(&mut report, &c);
+    assert_eq!(report.facts["nvic.banks"].source, "updated ICTR");
+    let values = current_facts(&c, Some(&p), &[update], &context());
+    assert_eq!(values["nvic.banks"], 3);
+    assert_eq!(values["nvic.lines_upper_bound"], 96);
+    for (key, fact) in report.facts {
+        assert_eq!(values[&key], fact.value);
+    }
+}
+
+#[test]
+fn current_facts_revoke_failed_or_stale_capacity_only_in_the_same_context() {
+    let c = Catalogue::builtin("cortex-m4").unwrap();
+    let mut p = probe(&c, 0x410fc241);
+    p.samples.push(sample(&c, "scs.ictr", 7));
+    decode(&mut p, &c);
+    for (state, offset) in [(State::Stale, 0), (State::Error, 1)] {
+        let mut invalid = p.samples[1].clone();
+        invalid.state = state;
+        invalid.timestamp_ms += offset;
+        let check = |s: &Sample| current_facts(&c, Some(&p), std::slice::from_ref(s), &context());
+        assert!(check(&invalid).is_empty());
+        let mut report = p.clone();
+        report.samples.push(invalid.clone());
+        decode(&mut report, &c);
+        assert!(report.facts.is_empty());
+        invalid.context.session += 1;
+        assert_eq!(check(&invalid)["nvic.banks"], 8);
+    }
+}
+
+#[test]
 fn unadapted_m_identity_invalid_capacity_and_unenabled_modules_stay_unknown() {
     let c = Catalogue::builtin("cortex-m4").unwrap();
     for cpuid in [0, u32::MAX.into(), 0x410fc271, 0x410ec241, 0x420fc241] {

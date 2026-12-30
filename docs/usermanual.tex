@@ -21,9 +21,9 @@
 \definecolor{accent}{HTML}{A65028}
 \definecolor{pale}{HTML}{F2F5F7}
 \definecolor{line}{HTML}{B7C8D2}
-\newcommand{\ManualVersion}{1.4.8}
-\newcommand{\ManualRevisionDate}{2026-12-29}
-\hypersetup{pdftitle={DebugTUI 用户手册：实现、架构与嵌入式调试},pdfauthor={DebugTUI 工程文档},pdfsubject={v\ManualVersion{} · 终端窗口缩放、寄存器搜索与等待诊断}}
+\newcommand{\ManualVersion}{1.4.9}
+\newcommand{\ManualRevisionDate}{2026-12-30}
+\hypersetup{pdftitle={DebugTUI 用户手册：实现、架构与嵌入式调试},pdfauthor={DebugTUI 工程文档},pdfsubject={v\ManualVersion{} · 寄存器搜索、快照传递与缓存唤醒}}
 \ctexset{section={format=\Large\bfseries\color{ink}},subsection={format=\large\bfseries\color{ink}}}
 \pagestyle{fancy}\fancyhf{}
 \fancyhead[L]{\small\sffamily DebugTUI / User Manual}
@@ -73,8 +73,8 @@
 \vfill
 \begin{tabular}{@{}ll}
 工程版本 & \ManualVersion{} / 工程配置 version = 3\\
-源码基线 & \code{v1.4.7}（\code{67201d5}）\\
-修订范围 & 终端窗口缩放、寄存器搜索与等待诊断\\
+源码基线 & \code{v1.4.8}（\code{1e56ddb}）\\
+修订范围 & 寄存器搜索、快照传递与缓存唤醒\\
 修订日期 & \ManualRevisionDate{}（Asia/Singapore）\\
 适用平台 & Windows x64\\
 文档附件 & \texttt{debugtui-usermanual-\ManualVersion}（PDF / TeX）
@@ -86,7 +86,7 @@
 \addcontentsline{toc}{section}{阅读说明与证据范围}
 本手册面向使用者、芯片适配人员和维护者，以本地 Rust 实现、TOML、板级脚本和测试证据说明调试链路。第三方 OpenOCD/GDB 按实际版本及接口分析，不属于 DebugTUI 自研代码。
 
-1.4.8 在 Windows 上复用窗口尺寸，收到缩放事件后更新布局，并在后台核对尺寸。寄存器搜索时减少动画重绘。可选诊断分别记录输入、输出与定时器等待。读取合并、偏好保存和访问保护规则不变。验证范围与附件摘要见 \code{validation-1.4.8.json} 和 \path{SHA256SUMS.txt}。
+1.4.9 减少寄存器快照复制，优先处理搜索结果。暂停时，精确命中有效缓存可立即显示，缓存失效后重新检查访问条件。读取合并仍为 30 ms，偏好保存仍为 300 ms。验证范围与附件摘要见 \code{validation-1.4.9.json} 和 \path{SHA256SUMS.txt}。
 
 本版保留 1.4.6 的 THA 退出检查。选择 \code{resume} 时，随包的 OpenOCD 脚本在断开前核对所选核心的运行状态，详见第\ref{sec:exit-policy}节。
 
@@ -188,7 +188,7 @@ Symbol images 中的 Save config/Ctrl+S 直接保存工程，包含尚未按 Ent
 \newsection{安装、首次启动与日常工作流}
 
 \subsection{准备材料、安装与升级}
-准备匹配的 ELF、探针驱动和板级连接。没有专用芯片描述时也可使用 Generic GDB。以下 PowerShell 示例安装 1.4.8。安装包、EXE 与校验和应来自同一版本。
+准备匹配的 ELF、探针驱动和板级连接。没有专用芯片描述时也可使用 Generic GDB。以下 PowerShell 示例安装 1.4.9。安装包、EXE 与校验和应来自同一版本。
 \par\noindent\begin{minipage}{\linewidth}
 \begin{lstlisting}
 $base = "https://github.com/bei-li16/DebugTUI/releases/"
@@ -199,17 +199,17 @@ if ($LASTEXITCODE -ne 0 -or !$helpText.Trim()) { throw "npm help failed" }
 if ($helpText -cmatch '(?<![\w-])--allow-scripts(?=[\s=\]]|$)') {
   $opts += "--allow-scripts=@debugtui/cli"
 }
-$asset = $base + "download/v1.4.8/debugtui-cli.tgz"
+$asset = $base + "download/v1.4.9/debugtui-cli.tgz"
 npm.cmd @opts $asset
 debugtui --version
-# debugtui 1.4.8
+# debugtui 1.4.9
 # Optional commands: latest release, local archive, or uninstall
 # npm.cmd @opts ($base + "latest/download/debugtui-cli.tgz")
-# npm.cmd @opts ./debugtui-cli-1.4.8.tgz
+# npm.cmd @opts ./debugtui-cli-1.4.9.tgz
 # npm.cmd uninstall -g @debugtui/cli
 \end{lstlisting}
 \end{minipage}\par
-便携用户完整解压 \path{debugtui-1.4.8-win-x64.zip} 后运行 EXE。升级前正常退出旧程序。用 \code{Get-Command debugtui -All} 排查 PATH 中多份安装，并核对附件 \path{SHA256SUMS.txt}。保留工程 TOML 和包外用户扩展。使用 THA 时请同步升级 EXE、芯片配置和 OpenOCD 脚本，单独替换 EXE 无法启用新的退出检查。
+便携用户完整解压 \path{debugtui-1.4.9-win-x64.zip} 后运行 EXE。升级前正常退出旧程序。用 \code{Get-Command debugtui -All} 排查 PATH 中多份安装，并核对附件 \path{SHA256SUMS.txt}。保留工程 TOML 和包外用户扩展。使用 THA 时请同步升级 EXE、芯片配置和 OpenOCD 脚本，单独替换 EXE 无法启用新的退出检查。
 
 用户目录默认是 \path{%LOCALAPPDATA%/debugtui/profiles}，也可用 \code{DEBUGTUI_CONFIG_DIR} 指定根目录。npm 的 postinstall 调用 \code{debugtui --init-profiles} 初始化/校验扩展；已有客户文件保留，不连接板卡。缺少 SVD 时可继续基础调试，外设视图需另行提供匹配文件；可选 THA6 SVD 是否随包以具体 Release 清单为准。本手册 PDF/TeX 与运行包里的 Markdown 文档分别交付。
 
@@ -1785,10 +1785,10 @@ core1-only 在 Setup 直接选 [1]，无需再复制配置并手改端口。前�
 
 真实停止后，DebugTUI 用 PC、ELF 可执行 section 和停止前程序 CPSR 识别执行镜像；选中调用者帧时另识别帧的归属。Bao 与 VM 的符号持续保留，跨 HVC/虚拟中断时无需先移除一个 ELF 再加载另一个。\textbf{浏览另一个镜像只改变显示，不使 CPU 跳转，也不隐式暂停、复位、下载或重连。}运行中显示最后已知身份，不提供逐指令 Trace。
 
-以下为 1.4.8 的日常入口，在实际的 B 根目录执行。历史验收表保留原版本。
+以下为 1.4.9 的日常入口，在实际的 B 根目录执行。历史验收表保留原版本。
 \begin{lstlisting}
 debugtui --version
-# debugtui 1.4.8
+# debugtui 1.4.9
 debugtui --project .\debug-multi-images.toml
 \end{lstlisting}
 直接运行 \code{debugtui} 仍读取当前目录默认项目 \code{debug.toml} 并进入 Setup；默认文件若是旧单 ELF 配置，不会自动变成多 ELF 工程。可在 Setup 的 Project 行选择 \code{debug-multi-images.toml}，也可使用上面的显式命令。PowerShell 独立终端即可使用，无需 VS Code、外部 Python 服务或另外安装辅助 GDB。

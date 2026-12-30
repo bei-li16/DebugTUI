@@ -5,7 +5,7 @@ use std::{
     ptr::{null, null_mut},
     time::{Duration, Instant},
 };
-use winapi::um::winnt::{SYNCHRONIZE, TIMER_MODIFY_STATE};
+use winapi::um::winnt::{STATUS_TIMEOUT, SYNCHRONIZE, TIMER_MODIFY_STATE};
 
 const CREATE_WAITABLE_TIMER_HIGH_RESOLUTION: u32 = 2;
 
@@ -98,7 +98,9 @@ impl Timer {
         }
     }
 
-    pub(super) fn wait(&self, timeout: u32) -> Option<crate::search_timing::WaitTrace> {
+    /// Only expiration and WAIT_TIMEOUT permit another native wait. A signal
+    /// must go back to the consumer and API failures use the ordinary CV.
+    pub(super) fn wait(&self, timeout: u32) -> (bool, Option<crate::search_timing::WaitTrace>) {
         let handles = [self.event.as_raw_handle(), self.timer.as_raw_handle()];
         let (result, trace) = crate::search_timing::native_wait(timeout, || {
             // SAFETY: both owned handles remain live. Only the UI thread waits.
@@ -108,7 +110,7 @@ impl Timer {
             // SAFETY: the timer is private and won't be rearmed until we return.
             unsafe { CancelWaitableTimer(handles[1]) };
         }
-        trace
+        (matches!(result, 1 | STATUS_TIMEOUT), trace)
     }
 }
 

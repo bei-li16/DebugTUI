@@ -1,6 +1,8 @@
 //! ADS-style register groups and fields, backed by visible on-demand requests.
 use super::*;
 use crate::registers::{Catalogue, Context, Implementation, Sample, State};
+use serde::Deserialize;
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 #[cfg(test)]
 mod capability_cache_tests;
@@ -73,6 +75,9 @@ enum Save {
 #[derive(Default)]
 pub(super) struct RegisterUpdates {
     read_after: Option<Instant>,
+    // A hint for this pass only. A cache hit has no work at read_after,
+    // but a later snapshot can invalidate the value before that deadline.
+    read_satisfied: bool,
     // One chance to show a committed, already valid result before the
     // regular frame. The following Home can arrive in the same batch.
     cache_frame: bool,
@@ -87,13 +92,27 @@ impl RegisterUpdates {
     pub(super) fn deadline(&self) -> Option<Instant> {
         self.read_after
             .into_iter()
-            .chain(self.saves.values().filter_map(|s| match s {
-                Save::Due(at) => Some(*at),
-                Save::Sent(_) => None,
-            }))
+            .chain(self.save_deadline())
             .min()
     }
+    fn save_deadline(&self) -> Option<Instant> {
+        self.saves
+            .values()
+            .filter_map(|s| match s {
+                Save::Due(at) => Some(*at),
+                Save::Sent(_) => None,
+            })
+            .min()
+    }
+    pub(super) fn wait_deadline(&self) -> Option<Instant> {
+        if self.read_satisfied {
+            self.save_deadline()
+        } else {
+            self.deadline()
+        }
+    }
     pub(super) fn release_read(&mut self, now: Instant) {
+        self.read_satisfied = false;
         if self.read_after.is_some_and(|at| now >= at) {
             crate::search_timing::mark("due");
             self.read_after = None;
@@ -114,6 +133,7 @@ enum SearchPaint {
     #[default]
     Normal,
     Opening,
+    QueuedOpening(Instant),
     Settling,
     Reading {
         request: u64,
@@ -122,9 +142,10 @@ enum SearchPaint {
     Ready(usize),
 }
 
-// Most individual reads finish in one or two frames. Bound how long the
-// transient busy frame can wait, even if the worker or probe stalls.
-const SEARCH_BUSY_DELAY: Duration = Duration::from_millis(40);
+// Only the transient "reading" frame for a single automatic match can
+// wait up to three frame intervals. The result can paint immediately, and
+// the busy indicator still has a fixed deadline if the probe stalls.
+const SEARCH_BUSY_DELAY: Duration = Duration::from_millis(75);
 
 // Index only the inputs, never the permission decision. The catalogue and its
 // index are replaced together on a configuration change. Discovery and other
@@ -203,6 +224,7 @@ pub(super) struct RegisterView {
     // Immutable for the lifetime of the loaded catalogue. Never cache eligibility:
     // runtime facts and observed absences still apply on every rebuild.
     search_text: Vec<String>,
+    positions: BTreeMap<String, usize>,
     search_dirty: bool,
     search_original: String,
     pub(super) searching: bool,
@@ -221,9 +243,24 @@ impl RegisterView {
     pub(super) fn clear_search_paint(&mut self) {
         self.search_paint = SearchPaint::Normal;
     }
+    pub(super) fn before_search_input(&mut self, key: bool) {
+        // Preserve the original (non-sliding) deadline across Ctrl+U and
+        // subsequent text events, but never across pointer or resize events.
+        if !(key && self.searching && matches!(self.search_paint, SearchPaint::QueuedOpening(_))) {
+            self.clear_search_paint();
+        }
+    }
     pub(super) fn after_search_key(&mut self, was_editing: bool, queued: bool) {
-        if !was_editing && self.searching && !queued {
-            self.search_paint = SearchPaint::Opening;
+        if !was_editing && self.searching {
+            self.search_paint = if queued {
+                // The console already holds the next key. Give the input
+                // reader at most one frame to cross the shortcut boundary.
+                SearchPaint::QueuedOpening(Instant::now() + super::FRAME_INTERVAL)
+            } else {
+                SearchPaint::Opening
+            };
+        } else if !self.searching && matches!(self.search_paint, SearchPaint::QueuedOpening(_)) {
+            self.clear_search_paint();
         }
     }
     pub(super) fn finish_search_frame(&mut self) {
@@ -349,6 +386,7 @@ impl RegisterView {
             status_popup: None,
             query: String::new(),
             search_text: Vec::new(),
+            positions: BTreeMap::new(),
             search_dirty: false,
             search_original: String::new(),
             searching: false,
@@ -368,11 +406,16 @@ impl RegisterView {
         view
     }
     fn index_search_text(&mut self) {
+        self.positions.clear();
         self.search_text = self
             .catalogue
             .iter()
             .flat_map(|catalogue| &catalogue.registers)
-            .map(|r| format!("{} {} {}", r.name, r.description, r.id).to_lowercase())
+            .enumerate()
+            .map(|(index, r)| {
+                self.positions.insert(r.id.clone(), index);
+                format!("{} {} {}", r.name, r.description, r.id).to_lowercase()
+            })
             .collect();
     }
     pub(super) fn enabled(&self) -> bool {
@@ -526,7 +569,17 @@ impl RegisterView {
 }
 
 impl App {
-    fn active_register_config(&self) -> crate::registers::Config {
+    fn active_register_config(&self) -> Cow<'_, crate::registers::Config> {
+        // A generic or single-profile project can borrow the routes and facts
+        // directly. Always resolve overrides when a project defines them.
+        if self
+            .project
+            .cores
+            .iter()
+            .all(|core| core.registers.is_none())
+        {
+            return Cow::Borrowed(&self.project.registers);
+        }
         let core = self
             .snapshot
             .core
@@ -535,12 +588,13 @@ impl App {
             .or(self.project.preference_core.as_deref())
             .or_else(|| self.project.cores.first().map(|core| core.name.as_str()))
             .unwrap_or("default");
-        self.project.registers_for_core(core)
+        Cow::Owned(self.project.registers_for_core(core))
     }
     pub(super) fn sync_register_configuration(&mut self) {
         let config = self.active_register_config();
-        let key = (config.cpu.clone(), config.catalogue.clone());
-        if self.register_view.configuration != key {
+        if self.register_view.configuration.0 != config.cpu
+            || self.register_view.configuration.1 != config.catalogue
+        {
             if let Some(request) = &self.register_view.read_request {
                 request.cancel_read();
             }
@@ -549,9 +603,12 @@ impl App {
             if self.pane == pane::REGS {
                 self.selection = 0;
             }
+        } else {
+            let storage = config.vfp_storage_targets();
+            let control = config.vfp_control_targets();
+            self.register_view.vfp_write_targets = storage;
+            self.register_view.vfp_control_targets = control;
         }
-        self.register_view.vfp_write_targets = config.vfp_storage_targets();
-        self.register_view.vfp_control_targets = config.vfp_control_targets();
     }
     pub(super) fn sync_register_sample_validity(&mut self) {
         if self.register_view.runtime_state != self.snapshot.state {
@@ -561,28 +618,22 @@ impl App {
         }
         let context = self.register_context();
         let generations = &self.snapshot.register_owner_generations;
-        let changed: BTreeSet<_> = generations
-            .keys()
-            .chain(self.register_view.owner_generations.keys())
-            .filter(|owner| {
-                generations.get(*owner) != self.register_view.owner_generations.get(*owner)
-            })
-            .cloned()
-            .collect();
-        if !changed.is_empty() {
-            let mut topology = self.active_register_config().topology;
+        if generations != &self.register_view.owner_generations {
+            let mut topology = self.project.registers.topology.clone();
             if topology.chip.is_empty() {
                 topology.chip = self.project.debug.chip.clone();
             }
             let catalogue = self.register_view.catalogue.as_ref();
+            let positions = &self.register_view.positions;
+            let previous = &self.register_view.owner_generations;
             self.register_view.attempts.retain(|(_, _, core, _, id)| {
                 !catalogue
-                    .and_then(|catalogue| catalogue.register(id))
+                    .and_then(|c| positions.get(id).map(|&index| &c.registers[index]))
                     .and_then(|register| topology.owner(register.scope, core))
-                    .is_some_and(|owner| changed.contains(&owner))
+                    .is_some_and(|owner| generations.get(&owner) != previous.get(&owner))
             });
+            self.register_view.owner_generations.clone_from(generations);
         }
-        self.register_view.owner_generations = generations.clone();
         self.register_view
             .attempts
             .retain(|(session, generation, core, frame, _)| {
@@ -643,11 +694,11 @@ impl App {
             .catalogue
             .as_ref()
             .filter(|_| self.snapshot.state == state::STOPPED)
-            .map(|c| {
+            .map(|_| {
                 candidates
                     .into_iter()
                     .filter_map(|id| {
-                        let index = c.registers.iter().position(|r| r.id == id)?;
+                        let &index = self.register_view.positions.get(id)?;
                         let sample = self.register_view.sample(&self.project, &context, index)?;
                         (sample.applies_at(
                             &context,
@@ -687,6 +738,18 @@ impl App {
                     && key.modifiers.is_empty()
                     && key.code == KeyCode::Char('s')))
     }
+    pub(super) fn reading_search_result(&self) -> bool {
+        !self.quitting
+            && self.setup.is_none()
+            && self.side_pane == pane::REGS
+            && self.view_rects[pane::REGS].height > 0
+            && !self.register_view.searching
+            && self.snapshot.state == state::STOPPED
+            && self.pending_commands.len() == 1
+            && matches!(self.register_view.search_paint, SearchPaint::Reading { request, .. }
+                if self.register_view.pending.as_ref().is_some_and(|(id, ctx)|
+                    *id == request && *ctx == self.register_context()))
+    }
     pub(super) fn register_draw_at(&self, normal: Instant, now: Instant, queued: bool) -> Instant {
         let view = &self.register_view;
         if self.quitting
@@ -701,6 +764,13 @@ impl App {
         }
         match view.search_paint {
             SearchPaint::Opening if view.searching => now,
+            SearchPaint::QueuedOpening(until)
+                if view.searching
+                    && self.snapshot.state == state::STOPPED
+                    && self.pending_commands.is_empty() =>
+            {
+                normal.max(until)
+            }
             // Don't start a paint of an empty result just before the existing
             // read deadline. Dispatch still rechecks the current permissions.
             SearchPaint::Settling
@@ -712,16 +782,7 @@ impl App {
                     .read_after
                     .map_or(normal, |at| normal.max(at))
             }
-            SearchPaint::Reading { request, until }
-                if !view.searching
-                    && self.snapshot.state == state::STOPPED
-                    && self.pending_commands.len() == 1
-                    && view.pending.as_ref().is_some_and(|(id, ctx)| {
-                        *id == request && *ctx == self.register_context()
-                    }) =>
-            {
-                normal.max(until)
-            }
+            SearchPaint::Reading { until, .. } if self.reading_search_result() => normal.max(until),
             SearchPaint::Ready(index)
                 if !view.searching && self.snapshot.state == state::STOPPED =>
             {
@@ -1092,27 +1153,26 @@ impl App {
     }
     pub(super) fn sync_register_capabilities(&mut self) {
         let config = self.active_register_config();
-        let mut topology = config.topology.clone();
-        if topology.chip.is_empty() {
-            topology.chip = self.project.debug.chip.clone();
-        }
+        let context = self.register_context();
         let facts = if self.snapshot.state == state::STOPPED
             && let Some(catalogue) = &self.register_view.catalogue
         {
+            let mut topology = Cow::Borrowed(&config.topology);
+            if topology.chip.is_empty() && !self.project.debug.chip.is_empty() {
+                topology.to_mut().chip.clone_from(&self.project.debug.chip);
+            }
             catalogue.observation_facts_for_owners(
                 &config.facts,
                 self.snapshot.register_probe.as_ref(),
                 &self.snapshot.register_samples,
-                &self.register_context(),
+                &context,
                 &topology,
             )
         } else {
             self.snapshot
                 .register_probe
                 .as_ref()
-                .filter(|p| {
-                    p.context == self.register_context() && self.snapshot.state == state::STOPPED
-                })
+                .filter(|p| p.context == context && self.snapshot.state == state::STOPPED)
                 .map(|p| p.effective(&config.facts))
                 .unwrap_or_else(|| config.facts.clone())
         };
@@ -1148,10 +1208,10 @@ impl App {
                 }
             }
             crate::search_timing::mark("policy_done");
-            let core = self.register_context().core;
+            let core = &context.core;
             self.register_view.facts = facts;
             for sample in self.register_view.values.values_mut() {
-                if sample.context.core == core && denied.contains(&sample.id) {
+                if &sample.context.core == core && denied.contains(&sample.id) {
                     sample.stale();
                 }
             }
@@ -1160,7 +1220,7 @@ impl App {
             self.register_view
                 .attempts
                 .retain(|(_, _, attempted_core, _, id)| {
-                    attempted_core != &core || !changed.contains(id)
+                    attempted_core != core || !changed.contains(id)
                 });
             if !changed.is_empty() || self.register_view.search_dirty {
                 self.register_view.rebuild();
@@ -1172,7 +1232,6 @@ impl App {
                 }
             }
         }
-        let context = self.register_context();
         if let Some(probe) = &self.snapshot.register_probe
             && probe.context == context
             && self.snapshot.state == state::STOPPED
@@ -1181,12 +1240,7 @@ impl App {
                 if sample.context != context {
                     continue;
                 }
-                let Some(index) = self
-                    .register_view
-                    .catalogue
-                    .as_ref()
-                    .and_then(|c| c.registers.iter().position(|r| r.id == sample.id))
-                else {
+                let Some(&index) = self.register_view.positions.get(&sample.id) else {
                     continue;
                 };
                 let owner = self.register_view.owner(&self.project, &context, index);
@@ -1266,8 +1320,7 @@ impl App {
             self.notice = format!("Capability probe: {error}");
             return true;
         }
-        if let Ok(probe) =
-            serde_json::from_value::<crate::registers::capabilities::Probe>(result["probe"].clone())
+        if let Ok(probe) = crate::registers::capabilities::Probe::deserialize(&result["probe"])
             && probe.context == context
         {
             self.notice = format!(
@@ -1349,6 +1402,7 @@ impl App {
                     self.register_view.searching = false;
                     crate::search_timing::mark("enter");
                     self.register_updates.read_after = Some(Instant::now() + SEARCH_SETTLE);
+                    self.register_updates.read_satisfied = false;
                     self.register_updates.cache_frame = true;
                     self.stage_register_preferences(engine, true);
                 }
@@ -1498,6 +1552,13 @@ impl App {
         }
         true
     }
+    pub(super) fn register_read_deadline(&self) -> Option<Instant> {
+        if matches!(self.register_view.search_paint, SearchPaint::Settling) {
+            self.register_updates.read_after
+        } else {
+            None
+        }
+    }
     pub(super) fn refresh_register(&mut self, engine: Option<&EngineHandle>) -> bool {
         let Some(index) = self.register_view.register_index(self.selected(pane::REGS)) else {
             self.notice = "Select a register or field to read.".into();
@@ -1509,6 +1570,7 @@ impl App {
         self.request_registers(engine, vec![id], true)
     }
     pub(super) fn ensure_registers(&mut self, engine: Option<&EngineHandle>) -> bool {
+        self.register_updates.read_satisfied = false;
         self.sync_register_sample_validity();
         self.sync_register_absence();
         let cache_frame = std::mem::take(&mut self.register_updates.cache_frame);
@@ -1584,7 +1646,7 @@ impl App {
                     self.snapshot.state == state::STOPPED,
                 ) == status::Category::Valid
                 {
-                    if settling && cache_frame {
+                    if settling {
                         cached = Some(index);
                     }
                     continue;
@@ -1601,9 +1663,16 @@ impl App {
             }
         }
         if settling {
-            if let Some(index) = cached {
-                crate::search_timing::mark("cached");
-                self.register_view.search_paint = SearchPaint::Ready(index);
+            if let Some(index) = cached
+                && ids.is_empty()
+            {
+                // Only reached after the whole visible range passed the
+                // exact-match, stopped-state and access checks above.
+                self.register_updates.read_satisfied = true;
+                if cache_frame {
+                    crate::search_timing::mark("cached");
+                    self.register_view.search_paint = SearchPaint::Ready(index);
+                }
             } else if ids.len() == 1 && engine.is_some() {
                 self.register_view.search_paint = SearchPaint::Settling;
             }
@@ -1723,19 +1792,15 @@ impl App {
             self.notice = format!("Register read: {error}");
             return true;
         }
-        let samples: Result<Vec<Sample>, _> =
-            serde_json::from_value(result.get("samples").cloned().unwrap_or(json!([])));
+        let samples = result
+            .get("samples")
+            .map_or_else(|| Ok(Vec::new()), Vec::<Sample>::deserialize);
         if let Ok(samples) = samples {
             for mut sample in samples {
                 if sample.context != context {
                     continue;
                 }
-                let Some(index) = self.register_view.catalogue.as_ref().and_then(|catalogue| {
-                    catalogue
-                        .registers
-                        .iter()
-                        .position(|register| register.id == sample.id)
-                }) else {
+                let Some(&index) = self.register_view.positions.get(&sample.id) else {
                     continue;
                 };
                 let expected_owner = self.register_view.owner(&self.project, &context, index);
@@ -1760,10 +1825,10 @@ impl App {
                     .clone()
                     .unwrap_or_else(|| format!("unknown:{}", context.core));
                 let key = (owner, sample.id.clone(), context.core.clone());
-                if let Some(old) = self.register_view.values.get(&key)
+                if let Some(old) = self.register_view.values.remove(&key)
                     && old.state == State::Valid
                 {
-                    self.register_view.previous.insert(key.clone(), old.clone());
+                    self.register_view.previous.insert(key.clone(), old);
                 }
                 if search
                     && sample.state == State::Valid
@@ -3087,10 +3152,10 @@ mod tests {
     #[test]
     fn find_opens_early_only_once_and_only_without_followup_input() {
         let mut app = app();
-        let now = Instant::now();
-        let normal = now + Duration::from_millis(25);
         app.start_register_search();
         app.register_view.after_search_key(false, true); // Ctrl+U still in the console
+        let now = Instant::now();
+        let normal = now + Duration::from_millis(25);
         assert_eq!(app.register_draw_at(normal, now, false), normal);
         app.register_view.after_search_key(false, false);
         assert_eq!(app.register_draw_at(normal, now, true), normal); // in UI channel
@@ -3098,6 +3163,36 @@ mod tests {
         app.register_view.finish_search_frame();
         app.register_view.after_search_key(true, false);
         assert_eq!(app.register_draw_at(normal, now, false), normal);
+    }
+
+    #[test]
+    fn queued_opening_defers_only_one_preview_and_never_delays_commit() {
+        let mut app = scb_app();
+        app.snapshot.state = state::STOPPED.into();
+        app.view_rects[pane::REGS] = Rect::new(0, 0, 80, 15);
+        app.start_register_search();
+        let now = Instant::now();
+        app.register_view.after_search_key(false, true);
+        let until = app.register_draw_at(now, now, false);
+        assert!(until >= now + Duration::from_millis(25));
+        for queued in [true, false, true] {
+            app.register_view.before_search_input(true);
+            app.register_view.after_search_key(true, queued);
+            assert_eq!(app.register_draw_at(now, now, false), until);
+        }
+        assert_eq!(app.register_draw_at(now, until, false), until);
+        app.pending_commands.insert(91);
+        assert_eq!(app.register_draw_at(now, now, false), now);
+        app.pending_commands.clear();
+        app.register_view.before_search_input(false);
+        assert_eq!(app.register_draw_at(now, now, false), now);
+        app.register_view.after_search_key(false, true);
+        app.register_view.searching = false;
+        app.register_view.after_search_key(true, true);
+        assert!(matches!(
+            app.register_view.search_paint,
+            SearchPaint::Normal
+        ));
     }
 
     #[test]
@@ -3140,9 +3235,44 @@ mod tests {
         assert!(!app.ensure_registers(Some(&engine)));
         assert_eq!(app.register_draw_at(next, now, false), next);
         assert_eq!(app.register_updates.deadline(), Some(deadline));
+        let save = app.register_updates.save_deadline();
+        assert!(save.is_some_and(|at| at > deadline));
+        assert_eq!(app.register_updates.wait_deadline(), save);
+        // A change before the original deadline must immediately re-enable
+        // the wake, without issuing an early read or postponing the save.
+        app.register_updates
+            .release_read(deadline - Duration::from_millis(1));
+        assert_eq!(app.register_updates.wait_deadline(), Some(deadline));
+        assert!(!app.ensure_registers(Some(&engine)));
+        assert_eq!(app.register_updates.wait_deadline(), save);
         app.register_updates.release_read(deadline);
         assert!(!app.ensure_registers(Some(&engine)));
         assert!(requests.try_recv().is_err());
+    }
+
+    #[test]
+    fn sample_loss_rearms_the_original_read_after_a_cached_search() {
+        let (engine, requests) = engine();
+        let (mut app, read) = pending_exact_search();
+        let value = sample(&app, "scb.cpuid", "0x410fc241");
+        app.register_response(read.id, &json!({"samples":[value]}), None);
+        app.start_register_search();
+        app.register_view.query = "SCB.CPUID".into();
+        app.register_key(
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+            Some(&engine),
+        );
+        let deadline = app.register_updates.read_after.unwrap();
+        assert!(!app.ensure_registers(Some(&engine)));
+        assert_ne!(app.register_updates.wait_deadline(), Some(deadline));
+        app.register_view.values.clear();
+        app.register_view.attempts.clear();
+        assert!(!app.ensure_registers(Some(&engine)));
+        assert_eq!(app.register_updates.wait_deadline(), Some(deadline));
+        assert!(requests.try_recv().is_err());
+        app.register_updates.release_read(deadline);
+        assert!(app.ensure_registers(Some(&engine)));
+        assert_eq!(requests.try_recv().unwrap().method, method::REGISTERS_READ);
     }
 
     #[test]
@@ -3166,6 +3296,7 @@ mod tests {
             );
             let now = Instant::now();
             assert!(!app.ensure_registers(Some(&engine)));
+            assert_eq!(app.register_read_deadline(), None, "{query}");
             assert_eq!(app.register_draw_at(now, now, false), now, "{query}");
             assert!(requests.try_recv().is_err());
         }
@@ -3187,16 +3318,33 @@ mod tests {
         app.register_updates
             .release_read(read_at - Duration::from_nanos(1));
         assert!(!app.ensure_registers(Some(&engine)));
+        assert_eq!(app.register_read_deadline(), Some(read_at));
         let frame = before + Duration::from_millis(25);
         assert_eq!(app.register_draw_at(frame, frame, false), read_at);
         assert!(requests.try_recv().is_err());
         app.register_updates.release_read(read_at);
+        assert_eq!(app.register_read_deadline(), None);
         assert!(app.ensure_registers(Some(&engine)));
         let read = requests.try_recv().unwrap();
         assert_eq!(read.params["ids"], json!(["scb.cpuid"]));
         assert!(app.register_updates.deadline().unwrap() >= before + Duration::from_millis(300));
         assert!(requests.try_recv().is_err());
         (app, read)
+    }
+
+    #[test]
+    fn only_a_visible_single_pending_search_can_yield_its_busy_frame() {
+        let (mut app, req) = pending_exact_search();
+        assert!(app.reading_search_result());
+        app.pending_commands.insert(req.id + 1);
+        assert!(!app.reading_search_result());
+        app.pending_commands.remove(&(req.id + 1));
+        app.snapshot.generation += 1;
+        assert!(!app.reading_search_result());
+        app.snapshot.generation -= 1;
+        assert!(app.reading_search_result());
+        assert!(app.register_response(req.id, &Value::Null, Some("access failed")));
+        assert!(!app.reading_search_result());
     }
 
     #[test]

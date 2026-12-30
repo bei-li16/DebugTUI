@@ -17,10 +17,15 @@ function Get-RegisterTiming($Sample) {
         $Sample.saved -lt $Sample.seen -or
         (($null -ne $Sample.received -or $null -ne $Sample.decoded) -and
             ($Sample.received -lt $Sample.sent -or $Sample.decoded -lt $Sample.received -or $Sample.decoded -gt $Sample.finish)) -or
-        ($Sample.separate -and ($Sample.find -lt $Sample.start -or $Sample.find -gt $Sample.sent))) {
+        ($Sample.separate -and (!$Sample.find -or $Sample.find -lt $Sample.start -or $Sample.find -gt $Sample.sent))) {
         throw "Invalid clock sequence for $($Sample.id)"
     }
     $ms = 1000.0 / $frequency
+    # Preserve end-to-end time. The driver may wake late after the opening
+    # frame, even with a notification. A packet has no separate Find wait.
+    $Sample.find_open_ms = if ($Sample.separate) { [Math]::Round(($Sample.find - $Sample.start) * $ms, 4) }
+    $Sample.find_driver_ms = if ($Sample.separate) { [Math]::Round(($Sample.sent - $Sample.find) * $ms, 4) }
+    $Sample.submit_visible_ms = [Math]::Round(($Sample.finish - $Sample.sent) * $ms, 4)
     $Sample.elapsed_ms = [Math]::Round(($Sample.finish - $Sample.start) * $ms, 4)
     $Sample.observed_ms = [Math]::Round(($Sample.seen - $Sample.start) * $ms, 4)
     $Sample.poll_ms = [Math]::Round(($Sample.seen - $Sample.finish) * $ms, 4)
@@ -167,6 +172,36 @@ function Get-RegisterTimerSummary($Sample, $Events, [bool]$Detailed) {
     } + (Get-RegisterTimerCounts $counts $Detailed)
 }
 
+# Measure a single ordered delivery. Notification and send completion can be
+# recorded after the receiver has started; those are not causal boundaries.
+function Get-RegisterDeliveryTiming($Marks, [double]$MillisecondsPerTick) {
+    $result = [ordered]@{
+        store_accepted_ms=$null; store_publish_ms=$null; publish_snapshot_ms=$null
+        snapshot_accepted_ms=$null; snapshot_build_ms=$null; snapshot_assign_ms=$null
+    }
+    if ($Marks.request.Count -ne 1 -or $Marks.store.Count -ne 1 -or $Marks.accepted.Count -ne 1) {
+        return $result
+    }
+    $start = $Marks.store[0]
+    $end = $Marks.accepted[0]
+    if ($Marks.request[0] -gt $start -or $start -gt $end) { return $result }
+    $result.store_accepted_ms = Get-RegisterStageDuration $start $end $MillisecondsPerTick
+    if ($Marks.publish.Count -ne 1 -or $Marks.snapshot.Count -ne 1) { return $result }
+    $publish = $Marks.publish[0]
+    $snapshot = $Marks.snapshot[0]
+    if ($publish -lt $start -or $snapshot -lt $publish -or $end -lt $snapshot) { return $result }
+    $result.store_publish_ms = Get-RegisterStageDuration $start $publish $MillisecondsPerTick
+    $result.publish_snapshot_ms = Get-RegisterStageDuration $publish $snapshot $MillisecondsPerTick
+    $result.snapshot_accepted_ms = Get-RegisterStageDuration $snapshot $end $MillisecondsPerTick
+    if ($Marks.snapshot_built.Count -eq 1 -and $Marks.snapshot_built[0] -le $snapshot) {
+        $result.snapshot_build_ms = Get-RegisterStageDuration $publish $Marks.snapshot_built $MillisecondsPerTick
+    }
+    if ($Marks.snapshot_assigned.Count -eq 1 -and $Marks.snapshot_assigned[0] -le $end) {
+        $result.snapshot_assign_ms = Get-RegisterStageDuration $snapshot $Marks.snapshot_assigned $MillisecondsPerTick
+    }
+    return $result
+}
+
 # The Rust trace and Stopwatch share the Windows QPC clock. Both input lists
 # are chronological within a single round and process.
 function Get-RegisterStageSummary($Samples, $Events, [bool]$DetailedTimers = $false) {
@@ -288,7 +323,9 @@ function Get-RegisterStageSummary($Samples, $Events, [bool]$DetailedTimers = $fa
             policy_count=if ($present) { $marks.policy.Count }
             snapshot_count=if ($present) { $marks.snapshot.Count }
             request_count=if ($present) { $marks.request.Count }
+            read_checkpoint_count=if ($present) { $marks.read_checkpoint.Count }
+            defer_busy_count=if ($present) { $marks.defer_busy.Count }
         }
-        $row + (Get-RegisterTimerCounts $marks $DetailedTimers) + (Get-RegisterFindWork $sample $marks $window $filterAt)
+        $row + (Get-RegisterDeliveryTiming $marks $ms) + (Get-RegisterTimerCounts $marks $DetailedTimers) + (Get-RegisterFindWork $sample $marks $window $filterAt)
     }
 }

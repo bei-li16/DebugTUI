@@ -12,6 +12,7 @@ param(
     [ValidateRange(0,[long]::MaxValue)][long]$ProcessorAffinity = 0,
     [ValidateRange(0,[long]::MaxValue)][long]$DriverProcessorAffinity = 0,
     [switch]$DirectFirstRead,
+    [switch]$EventDrivenFind,
     [switch]$TraceStages
 )
 $ErrorActionPreference = 'Stop'
@@ -54,7 +55,14 @@ function Invoke-RegisterSearch([string]$Name, [string]$Id, [string]$Kind, [strin
         $start = [Diagnostics.Stopwatch]::GetTimestamp()
         if ($separate) {
             $terminal.Send('s')
-            $null = Wait-Screen 'Find:'
+            if ($EventDrivenFind) {
+                if (!$terminal.WaitForFind($start, 10000)) {
+                    $terminal.Screen() | Set-Content -LiteralPath (Join-Path $roundDirectory 'failure-screen.txt') -Encoding utf8
+                    throw "No current Find prompt after opening $Id"
+                }
+            } else {
+                $null = Wait-Screen 'Find:'
+            }
             $sent = [Diagnostics.Stopwatch]::GetTimestamp()
             $terminal.Send([string][char]21)
             $terminal.Send($Name)
@@ -200,6 +208,7 @@ try {
         rounds_requested=$Rounds;rounds_completed=$exits.Count;filter_input_delay_ms=0
         poll_ms=$PollMilliseconds;processor_affinity=$ProcessorAffinity;driver_processor_affinity=$DriverProcessorAffinity
         direct_first_read=$DirectFirstRead.IsPresent
+        event_driven_find=$EventDrivenFind.IsPresent
         trace_stages=$TraceStages.IsPresent
         timing='Stopwatch ticks. elapsed_ms ends at the committed ConPTY result, before final polling and screenshot save.'
         summary=(Get-RegisterSearchSummary $cases)

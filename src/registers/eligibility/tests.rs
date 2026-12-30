@@ -207,6 +207,12 @@ fn observed_capability_basis_records_raw_sources_and_rejects_other_stop_core_fra
     assert_eq!(evidence.conditions[0].value, Some(5));
     assert_eq!(evidence.conditions[0].source, Source::Observation);
     let basis = evidence.probe.as_ref().unwrap();
+    let mut copy = evidence.clone();
+    let copy_basis = copy.probe.as_mut().unwrap();
+    assert!(std::sync::Arc::ptr_eq(basis, copy_basis));
+    std::sync::Arc::make_mut(copy_basis).context.generation += 1;
+    assert_ne!(basis.context, copy_basis.context);
+    assert_eq!(basis.context, context());
     assert_eq!(
         basis.identity.as_ref().unwrap().model.as_deref(),
         Some("Cortex-R52")
@@ -245,6 +251,10 @@ fn observed_capability_basis_records_raw_sources_and_rejects_other_stop_core_fra
     let Some(Retained::Known(original)) = &failure.last_value_eligibility else {
         panic!("Lost native capacity basis")
     };
+    assert!(std::sync::Arc::ptr_eq(
+        basis,
+        original.probe.as_ref().unwrap()
+    ));
     assert_eq!(serde_json::to_value(original).unwrap(), saved);
     let mut legacy = saved;
     for observation in legacy["probe"]["observations"].as_array_mut().unwrap() {

@@ -11,6 +11,19 @@ use std::{
 #[cfg(windows)]
 mod ui_timer;
 
+// Give a long, uninterrupted UI debounce one scheduling opportunity before
+// it is due. Anchor it to the existing deadline so an input or a worker
+// notification cannot keep starting new checkpoints for the same read.
+#[cfg(any(windows, test))]
+fn read_checkpoint(now: Instant, deadline: Instant) -> Option<Instant> {
+    use std::time::Duration;
+    // Leave at least 8 ms on the first timer and 12 ms on the final timer.
+    // Short waits (including those already split by a frame) stay single.
+    let tail = Duration::from_millis(12);
+    (deadline.saturating_duration_since(now) >= Duration::from_millis(8) + tail)
+        .then(|| deadline - tail)
+}
+
 #[derive(Default)]
 struct State {
     rung: bool,
@@ -62,27 +75,62 @@ impl Doorbell {
     /// Sleeps until rung or until `deadline` (forever without one), then
     /// clears the bell. Returns false when the deadline passed unrung.
     pub fn wait(&self, deadline: Option<Instant>) -> bool {
+        self.wait_until(deadline, false)
+    }
+
+    /// Only for an exact search awaiting an automatic read. The intermediate
+    /// wake is private to the bell: no UI pass or early read is triggered.
+    pub(crate) fn wait_for_read(&self, deadline: Instant) -> bool {
+        self.wait_until(Some(deadline), true)
+    }
+
+    fn wait_until(&self, deadline: Option<Instant>, _read: bool) -> bool {
         let Shared { state, wake, .. } = &*self.0;
         let mut guard = state.lock().unwrap_or_else(PoisonError::into_inner);
         // Arm and change the wake destination under the same lock as ring().
         // The event stays signalled even if a producer beats the native wait.
         #[cfg(windows)]
-        let mut trace = if !guard.rung
+        let mut trace: Option<crate::search_timing::WaitTrace> = None;
+        #[cfg(windows)]
+        if !guard.rung
             && let (Some(timer), Some(at)) = (&self.0.timer, deadline)
-            && let Some(timeout) = timer.arm(at)
         {
-            guard.timed_wait = true;
-            drop(guard);
-            let mut trace = timer.wait(timeout);
-            guard = state.lock().unwrap_or_else(PoisonError::into_inner);
-            guard.timed_wait = false;
-            if let Some(row) = &mut trace {
-                row.recheck(at);
+            let checkpoint = if _read {
+                read_checkpoint(Instant::now(), at)
+            } else {
+                None
+            };
+            for target in checkpoint.into_iter().chain([at]) {
+                let Some(timeout) = timer.arm(target) else {
+                    break;
+                };
+                guard.timed_wait = true;
+                drop(guard);
+                // Record both native waits against the *business* deadline.
+                // If rearming fails, the last row still owns any CV fallback.
+                if let Some(first) = trace.take() {
+                    // Rearmed before the business deadline. A scheduling
+                    // delay after the second arm belongs to the final wait.
+                    first.save();
+                }
+                if target != at {
+                    crate::search_timing::mark("read_checkpoint");
+                }
+                let (can_rearm, row) = timer.wait(timeout);
+                guard = state.lock().unwrap_or_else(PoisonError::into_inner);
+                guard.timed_wait = false;
+                trace = row;
+                if let Some(row) = &mut trace {
+                    row.recheck(at);
+                    if target != at {
+                        row.checkpoint();
+                    }
+                }
+                if guard.rung || !can_rearm {
+                    break;
+                }
             }
-            trace
-        } else {
-            None
-        };
+        }
         // A native timeout is a hint. Recheck the monotonic deadline and fall
         // back to the CV for any remainder on early wake or API failure.
         while !guard.rung {
@@ -134,6 +182,52 @@ impl Drop for RingOnDrop {
 mod tests {
     use super::*;
     use std::{thread, time::Duration};
+
+    #[test]
+    fn read_checkpoint_is_bounded_and_does_not_slide_on_interrupts() {
+        let start = Instant::now();
+        let end = start + Duration::from_millis(30);
+        let first = start + Duration::from_millis(18);
+        assert_eq!(read_checkpoint(start, end), Some(first));
+        assert_eq!(
+            read_checkpoint(start + Duration::from_millis(10), end),
+            Some(first)
+        );
+        for now in [start + Duration::from_millis(11), first, end] {
+            assert_eq!(read_checkpoint(now, end), None);
+        }
+        assert_eq!(read_checkpoint(end, start), None);
+    }
+
+    #[test]
+    fn read_wait_preserves_the_original_deadline_and_pending_rings() {
+        // Include the no-timer fallback even on machines with native timers.
+        for bell in [Doorbell::for_ui(), Doorbell::default()] {
+            bell.ring();
+            assert!(bell.wait_for_read(Instant::now() + Duration::from_millis(30)));
+            let end = Instant::now() + Duration::from_millis(30);
+            assert!(!bell.wait_for_read(end));
+            assert!(Instant::now() >= end);
+            assert!(!bell.wait_for_read(end));
+        }
+    }
+
+    #[test]
+    fn read_wake_cannot_lose_a_ring_across_the_checkpoint() {
+        let bell = Doorbell::for_ui();
+        let producer = bell.clone();
+        let deadline = Instant::now() + Duration::from_millis(30);
+        let thread = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(18));
+            producer.ring();
+        });
+        let notified = bell.wait_for_read(deadline);
+        thread.join().unwrap();
+        // A delayed producer may ring after expiry. Its signal then belongs
+        // to the next wait; neither a lost signal nor a duplicate is valid.
+        assert_ne!(notified, bell.wait(Some(Instant::now())));
+        assert!(!bell.wait(Some(Instant::now())));
+    }
 
     #[test]
     fn ui_wait_keeps_pre_rings_and_rechecks_each_deadline() {

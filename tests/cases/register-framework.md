@@ -25,6 +25,8 @@
 
 - 每轮建立新连接，预热 SCB.CPUID 并执行 Probe caps。先查 8 个新目标，再查已预热的 CPUID，随后执行 9 次重复查询、9 次整串输入和 3 组三连搜。观察日志核实真实读取与缓存命中，精确读值仍需独立后端交叉核对。
 - 默认先等待 Find，再发送查询。`-DirectFirstRead` 可让首轮 9 个查询也整串发送。`-PollMilliseconds` 默认为 10。`-ProcessorAffinity 3` 可在 Probe 后仅将本次 DebugTUI 进程限制在前两个逻辑处理器，不产生额外负载。
+- 默认按 `-PollMilliseconds` 轮询 Find，以便复测此前行为。可选 `-EventDrivenFind` 让分步查询等待 ConPTY 读取线程通知。仅当本次输入后已出现 Find 且当前仍可见才发送筛选内容。此选项不影响整串、三连搜或最终结果的确认轮询。报告记录 `event_driven_find`，每组版本对照须采用相同等待模式，两种模式分别统计。
+- 报告中每条分步查询的 `find_open_ms` 为发送首键至 Find 首次可见的耗时，`find_driver_ms` 为 Find 首次可见至驱动开始发出筛选内容的耗时，`submit_visible_ms` 为开始发送筛选内容至提交后的完整值首次可见的耗时。三段合计等于包含驱动等待的 `elapsed_ms`（允许末位舍入差）。整串和三连搜前两项为 `null`，第三项等于全程耗时。跟踪中的 `find_wait_ms` 还包含后续输入线程收到筛选内容的时间，不可与 `find_driver_ms` 重复相加。
 - 同负载对照可在至少四个可用逻辑处理器上搭配 `-ProcessorAffinity 3 -DriverProcessorAffinity 12`，将 DebugTUI 与外部压力固定在 CPU 0、1，将输入测量线程与 ConPTY 读取线程固定在 CPU 2、3。外部压力须单独设置并在各组保持一致。驱动默认不绑核，指定掩码只改变这两个线程，输入线程在测量结束或异常时恢复。报告保留两个掩码。
 - 报告的 `elapsed_ms` 从发送首键计至 ConPTY 屏幕模型首次显示已提交的完整结果。核对同屏的提交标题、单项有效计数、目标名、十六进制值、位宽和权限。`observed_ms` 包含末次轮询延迟，`poll_ms` 和 `save_ms` 分别记录确认和截图保存开销。首次查询的 `cold` 组不含已预热的 CPUID。各组 P95 使用最近秩。
 
@@ -37,6 +39,10 @@ Windows 下启动时同步读取可见窗口尺寸，普通绘制复用缓存。
 - 分开发送时，`find_wait_ms` 从 Find 首次可见到开始发送筛选内容后的首次 `input`。`find_paint_count` 和 `find_flush_count` 只数严格在此区间内启动的绘制和刷新，排除显示 Find 的首帧。`find_paint_ms` 和 `find_flush_ms` 在完整配对后累计至该区间终点，两者可能重叠，不可相加或据此推断绘制原因。已观察到的安静区间记 0，缺失配对的耗时记 `null`，整串输入及时间边界不全的样本这五项均记 `null`。
 - `input_dequeue_ms` 表示首次输入入队前到 UI 取出的时间。`ring_dequeue_ms` 要求首次通知位于首次输入和出队之间。`ring_wake_ms` 仅在首次通知、唤醒与出队的顺序匹配时记录，其他生产者也可能同时唤醒 UI。每个进程最多保存 65,536 个阶段标记，只包含阶段名和时间，不记录按键及寄存器值。
 - `enter_due_ms` 只计算最后一个提交到释放合并等待的时间，`over_30_ms` 为超出 30 ms 的部分。可结合请求到工作线程、请求到界面接纳、接纳到画面出现的时长和快照次数判断瓶颈。Tcl、能力同步、策略比较、绘制与界面构建分别累计完整配对的时长，阶段存在嵌套或并行，不能将它们相加作为总耗时。
+- 对单次请求，`store_accepted_ms` 从工作线程开始存储结果算到 UI 接纳。仅在窗口内有唯一、顺序正确的 `publish` 和 `snapshot` 时，才拆成 `store_publish_ms`、`publish_snapshot_ms` 和 `snapshot_accepted_ms`。前者包括样本存储、工作线程发送和协调器处理。第二段包含构造快照、传递和 UI 排队，不能当成纯排队时间。`snapshot_build_ms` 和 `snapshot_assign_ms` 对应构造和 UI 赋值，是各自所在阶段的子区间。旧版没有的子区间记为 `null`。发送方标记 `worker_sent`、`snapshot_sent` 和 `snapshot_notified` 可能晚于接收标记。
+- `defer_busy_count` 统计自动精确读取在一次等待帧输出前发现已排队事件、让 UI 先处理该事件的次数。此时不打乱 FIFO，不越过已取出的键。只有等待提示在请求提交后最多合并 75 ms，接到有效结果可立即绘制。读取合并窗口仍为 30 ms，偏好保存窗口仍为 300 ms。
+- 单独输入 `s` 时立即显示 Find。Windows 控制台已经检测到后续输入时，暂停态且无待处理命令的寄存器搜索最多等一帧（25 ms）再显示中间编辑画面。后续编辑不能延长期限。提交、取消、鼠标或窗口事件应取消这次等待。整串输入需核对最终值、Find 中间画面出现次数和按键至结果可见的 P95。
+- Windows 上精确搜索需要实读且剩余等待至少 20 ms 时，可以在原截止前 12 ms 先唤醒一次。若有输入或后台通知就照常处理。否则内部重新等待同一截止，不提前提交读取。`read_checkpoint_count` 统计这类中间计时器，旧版没有该标记时计数为 0。两段各有一条原生等待记录，均使用原业务截止评估剩余时间和超期。分析时以末次 Enter 对应的 `due` 和最后一次原生返回为准，不能把两段分别当成两笔实读。
 - `received`、`decoded`、`finish` 分别是匹配输出块的管道读取返回、UTF-8 解码结束、终端模型更新完成的 QPC 时刻。同值重绘保留首次时刻，结果被纠正后使用新块的整组时刻。`decode_ms` 和 `feed_ms` 分别统计后两段，后者包含等待屏幕锁的时间。
 - `diff_ms`、`encode_ms`、`write_ms`、`flush_ms` 取最后提交及结果接纳后、截至 `received` 的最后一帧内的完整配对。`write_receive_ms`、`flush_receive_ms` 分别统计该帧最后一次写出、刷新返回至读取的时间，可能包含 ConPTY 处理和读取线程调度。读取先于返回时对应值保留 `null`，不借用前一帧。时间窗口只能辅助关联，不能识别管道内的帧边界。`empty_count` 统计整个查询窗口内没有变更单元格的帧数。
 - `paint_compose_ms`、`terminal_size_ms`、`all_write_ms`、`all_flush_ms` 分别累计绘制开始到界面构建前、同步查询终端尺寸、写出、刷新的时长。先在完整进程记录中配对，再按查询窗口截取重叠部分，覆盖跨查询和读取返回后的帧。`terminal_size_count` 和 `terminal_size_cached_count` 统计窗口内同步查询和使用缓存的次数。后台尺寸核对单独记录为 `terminal_probe` 和 `terminal_probe_done`。

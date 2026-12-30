@@ -8,11 +8,11 @@ pub(super) struct SharedSample {
     last_valid: Option<Sample>,
 }
 
+fn shared_owner(owner: &str) -> bool {
+    owner.starts_with("cluster:") || owner.starts_with("chip:")
+}
 fn shared(sample: &Sample) -> bool {
-    sample
-        .owner
-        .as_deref()
-        .is_some_and(|owner| owner.starts_with("cluster:") || owner.starts_with("chip:"))
+    sample.owner.as_deref().is_some_and(shared_owner)
 }
 impl Coordinator {
     fn decode_probe(
@@ -129,11 +129,13 @@ impl Coordinator {
         self.filter_shared_samples(core, &mut snapshot.register_samples);
         if let Some(probe) = &mut snapshot.register_probe {
             self.filter_shared_samples(core, &mut probe.samples);
+            crate::search_timing::mark("probe_decode");
             Self::decode_probe(
                 self.engines[core].register_catalogue.as_ref(),
                 probe,
                 &self.register_topology(),
             );
+            crate::search_timing::mark("probe_decoded");
         }
         Self::shared_legacy_projection(snapshot);
     }
@@ -224,12 +226,18 @@ impl Coordinator {
         };
         let mut updated = false;
         for value in values {
+            // Only the coordinator's shared routes can change the worker
+            // result. Leave private samples and their evidence in place.
+            if !value
+                .get("owner")
+                .and_then(Json::as_str)
+                .is_some_and(shared_owner)
+            {
+                continue;
+            }
             let Ok(mut sample) = serde_json::from_value::<Sample>(value.clone()) else {
                 continue;
             };
-            if !shared(&sample) {
-                continue;
-            }
             let owner = sample.owner.clone().unwrap();
             let epoch = *self.shared_epochs.get(&owner).unwrap_or(&0);
             let started_epoch = *started.get(&owner).unwrap_or(&0);
@@ -275,9 +283,10 @@ impl Coordinator {
             updated = true;
             *value = json!(sample);
         }
-        if updated {
-            Self::shared_legacy_projection(&mut self.engines[core].snapshot);
+        if !updated {
+            return false;
         }
+        Self::shared_legacy_projection(&mut self.engines[core].snapshot);
         if result.get("statistics").is_some()
             && let Some(catalogue) = &self.engines[core].register_catalogue
             && let Ok(samples) = serde_json::from_value::<Vec<Sample>>(result["samples"].clone())
@@ -285,14 +294,18 @@ impl Coordinator {
             result["statistics"] =
                 json!(crate::registers::statistics::summarize(catalogue, &samples));
         }
-        updated
+        true
     }
     fn shared_legacy_projection(snapshot: &mut Snapshot) {
+        if !snapshot.register_samples.iter().any(shared) {
+            return;
+        }
         for variable in &mut snapshot.registers {
+            let source = format!("gdb:{}", variable.name);
             if let Some(sample) = snapshot
                 .register_samples
                 .iter()
-                .find(|sample| shared(sample) && sample.source == format!("gdb:{}", variable.name))
+                .find(|sample| shared(sample) && sample.source == source)
             {
                 variable.error = sample.state != State::Valid;
                 variable.value = sample
@@ -387,6 +400,39 @@ mod tests {
             "context":{"core":"core0"},"timestamp_ms":23,"source":"mmio:board",
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn private_statistics_pass_through_but_a_mixed_batch_rechecks_all_counts() {
+        let mut project = Project::default();
+        project.cores.push(Core {
+            name: "core0".into(),
+            ..Default::default()
+        });
+        let (tx, _rx) = mpsc::sync_channel(8);
+        let mut c = Coordinator::new(project, tx, Arc::new(AtomicBool::new(false)));
+        c.engines[0].register_catalogue =
+            Some(crate::registers::Catalogue::builtin("cortex-m4").unwrap());
+        let mut result = json!({
+            "samples":[sample("core:core0")],
+            "statistics":{"states":{"valid":1},"worker_extension":42}
+        });
+        let original = result.clone();
+        assert!(!c.accept_shared_response(0, &BTreeMap::new(), &mut result));
+        assert_eq!(result, original);
+        assert!(c.shared_samples.is_empty());
+
+        // A stale shared result still invalidates the worker's summary, even
+        // when the first item in the batch belongs to the active core.
+        c.shared_epochs.insert("cluster:A".into(), 1);
+        result["samples"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!(sample("cluster:A")));
+        assert!(c.accept_shared_response(0, &BTreeMap::new(), &mut result));
+        assert_eq!(result["samples"][0], original["samples"][0]);
+        assert_eq!(result["samples"][1]["state"], "stale");
+        assert_eq!(result["statistics"]["states"], json!({"valid":1,"stale":1}));
     }
 
     #[test]

@@ -54,6 +54,24 @@ $sample = [ordered]@{
 }
 $result = Get-RegisterTiming $sample
 Assert-Search ($result.elapsed_ms -eq 7 -and $result.observed_ms -eq 9 -and $result.poll_ms -eq 2 -and $result.save_ms -eq 5) 'Poll or save time included in elapsed_ms'
+Assert-Search ($result.find_open_ms -eq 1 -and $result.find_driver_ms -eq 0.5 -and
+    $result.submit_visible_ms -eq 5.5 -and
+    ($result.find_open_ms + $result.find_driver_ms + $result.submit_visible_ms) -eq $result.elapsed_ms) 'Missing or duplicated Find interval'
+$bulk = Get-RegisterTiming ([ordered]@{
+    id='packet-1';kind='packet';frequency=10000;separate=$false
+    start=100;find=105;sent=100;sent_end=102;finish=122;seen=131;saved=149
+})
+Assert-Search ($null -eq $bulk.find_open_ms -and $null -eq $bulk.find_driver_ms -and
+    $bulk.submit_visible_ms -eq $bulk.elapsed_ms) 'Intermediate Find counted as a separate wait in a packet'
+foreach ($find in 0,99,116) {
+    $rejected = $false
+    try { $null = Get-RegisterTiming ([ordered]@{
+        id='bad-find';frequency=10000;separate=$true
+        start=100;find=$find;sent=115;sent_end=116;finish=170;seen=190;saved=240
+    }) } catch { $rejected = $true }
+    Assert-Search $rejected 'Missing, stale or late opening counted as a valid Find'
+}
+Write-Output 'PASS separate Find open, driver delay and submit-to-visible times'
 $sample.received = $watch.ReceivedAt
 $sample.decoded = $watch.DecodedAt
 $null = Get-RegisterTiming $sample
@@ -288,6 +306,26 @@ foreach ($invalid in $absent,$packetOnly,$win[0],$missing[0]) {
 }
 Write-Output 'PASS visible Find to first filter input, extra frames, clipped spans and unknown windows'
 
+$flow = @{
+    request=@(100); store=@(110); publish=@(125); snapshot_built=@(129)
+    snapshot=@(140); snapshot_sent=@(145); snapshot_assigned=@(148); accepted=@(155)
+}
+$delivery = Get-RegisterDeliveryTiming $flow 1
+Assert-Search ($delivery.store_accepted_ms -eq 45 -and $delivery.store_publish_ms -eq 15 -and
+    $delivery.publish_snapshot_ms -eq 15 -and $delivery.snapshot_accepted_ms -eq 15 -and
+    $delivery.snapshot_build_ms -eq 4 -and $delivery.snapshot_assign_ms -eq 8) 'Incorrect snapshot boundaries'
+$flow.snapshot = @(109,140)
+$ambiguous = Get-RegisterDeliveryTiming $flow 1
+Assert-Search ($null -eq $ambiguous.publish_snapshot_ms -and $ambiguous.store_accepted_ms -eq 45) 'Ambiguous snapshot attributed to a request'
+$flow.snapshot = @(140)
+$flow.Remove('snapshot_assigned')
+$flow.Remove('snapshot_built')
+$oldFlow = Get-RegisterDeliveryTiming $flow 1
+Assert-Search ($null -eq $oldFlow.snapshot_assign_ms -and $null -eq $oldFlow.snapshot_build_ms) 'Missing legacy timing treated as zero'
+$flow.request = @(100,101)
+Assert-Search ($null -eq (Get-RegisterDeliveryTiming $flow 1).store_accepted_ms) 'Multiple requests treated as one delivery'
+Write-Output 'PASS snapshot delivery, legacy traces and ambiguous requests'
+
 $full = Get-RegisterTimerSummary $windows[0] $delayed $true
 Assert-Search ($full.timer_arm_count -eq 6 -and $full.timer_timeout_count -eq 2 -and $null -eq $full.timer_fallback_count) 'Process counts lost startup timeout or mixed legacy marks'
 Assert-Search ($win[0].timer_timeout_count -eq 1 -and $win[0].timer_event_count -eq 1 -and $win[0].timer_elapsed_count -eq 1) 'Wrong timer outcome counts'
@@ -320,4 +358,23 @@ if ($IsWindows) {
         $null = [DebugTuiTerminal]::SetCurrentThreadAffinity($original)
     }
     Write-Output 'PASS driver thread affinity isolation and restoration'
+
+    # Exercise the actual ConPTY reader and waiting thread with no debugger.
+    $hostArgs = '-NoLogo -NoProfile -NonInteractive -Command "[void][Console]::ReadLine(); [Console]::Write(''Find:''); [void][Console]::ReadLine()"'
+    $terminal = [DebugTuiTerminal]::new((Join-Path $PSHOME 'pwsh.exe'), $hostArgs, $PSScriptRoot, 80, 24)
+    try {
+        $terminal.Watch([regex]'Find:', $pattern)
+        $start = [Diagnostics.Stopwatch]::GetTimestamp()
+        Assert-Search (!$terminal.WaitForFind($start, 1)) 'Wait succeeded without a prompt'
+        $terminal.Send("s`r")
+        Assert-Search ($terminal.WaitForFind($start, 10000)) 'Opening signal missed'
+        $opened = $terminal.ReadWatch().OpenedAt
+        Assert-Search ($opened -ge $start -and $terminal.WaitForFind($start, 0)) 'Early opening lost before waiter arrived'
+        Assert-Search (!$terminal.WaitForFind(($opened + 1), 0)) 'Stale Find reused'
+        $terminal.EndWatch()
+        Assert-Search (!$terminal.WaitForFind($start, 0)) 'Previous watch survived EndWatch'
+        $terminal.Send("done`r")
+        Assert-Search ($terminal.WaitForExit(10000) -and $terminal.ExitCode() -eq 0) 'Fixture did not exit normally'
+    } finally { $terminal.Dispose() }
+    Write-Output 'PASS Find notification, timeout, early arrival and stale signal rejection'
 }

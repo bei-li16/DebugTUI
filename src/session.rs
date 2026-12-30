@@ -878,10 +878,18 @@ impl Engine {
         self
     }
     fn emit(&self, event: Event) {
+        let snapshot = matches!(event, Event::Snapshot { .. });
+        if snapshot {
+            crate::search_timing::mark("worker_send");
+        }
         let _ = self.events.send(event);
+        if snapshot {
+            crate::search_timing::mark("worker_sent");
+        }
         self.notify.ring();
     }
     fn publish(&self) {
+        crate::search_timing::mark("worker_snapshot");
         self.emit(Event::Snapshot {
             snapshot: Box::new(self.snapshot.clone()),
         });
@@ -990,11 +998,15 @@ impl Engine {
                             error.clone(),
                         );
                     }
+                    let (result, error) = match result {
+                        Ok(value) => (value, None),
+                        Err(message) => (Json::Null, Some(message)),
+                    };
                     self.emit(Event::Response {
                         id: request.id,
-                        ok: result.is_ok(),
-                        result: result.clone().unwrap_or(Json::Null),
-                        error: result.err(),
+                        ok: error.is_none(),
+                        result,
+                        error,
                     });
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {

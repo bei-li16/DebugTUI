@@ -679,6 +679,7 @@ impl Engine {
         if !self.r52_reprobe_required {
             crate::search_timing::mark("store");
             self.store_register_samples(&samples, &catalogue);
+            crate::search_timing::mark("stored");
             self.publish();
         }
         Ok(
@@ -698,11 +699,6 @@ impl Engine {
             {
                 stored.value = self.snapshot.register_samples[index].value.clone();
                 stored.inherit_value_origin(&self.snapshot.register_samples[index]);
-            }
-            if let Some(index) = previous {
-                self.snapshot.register_samples[index] = stored.clone();
-            } else {
-                self.snapshot.register_samples.push(stored.clone());
             }
             // Compatibility projection: core GDB values retain the old snapshot
             // shape, while precise values, state and provenance live in samples.
@@ -731,6 +727,13 @@ impl Engine {
                 } else {
                     self.snapshot.registers.push(variable);
                 }
+            }
+            // Move the full sample, including access evidence, only after the
+            // compatibility projection has finished borrowing the value.
+            if let Some(index) = previous {
+                self.snapshot.register_samples[index] = stored;
+            } else {
+                self.snapshot.register_samples.push(stored);
             }
         }
         self.invalidate_mpu_view();
@@ -1357,6 +1360,32 @@ mod tests {
         let mut engine = Engine::new(project, events, Arc::new(AtomicBool::new(false)));
         engine.snapshot.state = state::STOPPED.into();
         engine
+    }
+
+    #[test]
+    fn failed_gdb_sample_retains_the_last_value_only_in_the_published_view() {
+        let mut engine = engine();
+        let catalogue = Catalogue::builtin("cortex-m4").unwrap();
+        let mut sample: Sample = serde_json::from_value(json!({
+            "id":"r0","state":"valid","implementation":"unknown","reason":"unknown","detail":"",
+            "value":{"bits":32,"hex":"0x01020304"},"owner":"core:default",
+            "context":{"core":"default"},"timestamp_ms":23,"source":"gdb:r0"
+        }))
+        .unwrap();
+        engine.store_register_samples(std::slice::from_ref(&sample), &catalogue);
+        assert!(!engine.snapshot.registers[0].error);
+        sample.state = State::Unavailable;
+        sample.value = None;
+        engine.store_register_samples(std::slice::from_ref(&sample), &catalogue);
+        assert!(sample.value.is_none());
+        assert_eq!(engine.snapshot.register_samples.len(), 1);
+        assert_eq!(engine.snapshot.registers.len(), 1);
+        let retained = &engine.snapshot.register_samples[0];
+        assert_eq!(retained.state, State::Unavailable);
+        assert_eq!(retained.value.as_ref().unwrap().hex, "0x01020304");
+        assert!(retained.last_value_provenance.is_some());
+        assert_eq!(engine.snapshot.registers[0].value, "0x01020304");
+        assert!(engine.snapshot.registers[0].error);
     }
 
     #[test]

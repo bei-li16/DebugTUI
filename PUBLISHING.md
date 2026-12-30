@@ -2,6 +2,10 @@
 
 GitHub 仓库：<https://github.com/bei-li16/debugtui>。当前通过 GitHub Release 分发安装包，npm 从 Release URL 安装；源码 push 和 Release 附件发布是两个独立操作。
 
+## 1.4.9 发布与安装
+
+本版优化寄存器搜索、快照传递和缓存命中后的唤醒。发布前在 Windows x64 运行离线回归、分发测试和 STM32F429 实板验收。以正式版 1.4.8 的已校验 TGZ 验证升级、重复安装、配置保留及卸载。使用 `scripts/release-assets.ps1 -IncludeTools` 打包，核对内置 OpenOCD、对应源码、手册与验证附件。发布后复验 Latest 以及全局安装。详见 [1.4.9 更新说明](docs/release-1.4.9.md)。
+
 ## 1.4.8 发布与安装
 
 本版调整 Windows 窗口尺寸查询、寄存器搜索期间的重绘与等待诊断。发布前运行离线回归、终端缩放和搜索计时测试，分别核对关闭跟踪时的响应和开启跟踪时的阶段记录。用正式版 1.4.7 的 TGZ 和 SHA256 验证升级、重复安装、配置保留和卸载。使用 `scripts/release-assets.ps1 -IncludeTools` 打包，核对内置 OpenOCD、对应源码与 PDF、TeX 手册。发布后复验 Latest 安装和全局 EXE 的 STM32F429 搜索及访问保护。详见 [1.4.8 更新说明](docs/release-1.4.8.md)。

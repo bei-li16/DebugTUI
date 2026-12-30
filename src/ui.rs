@@ -83,6 +83,22 @@ mod registers;
 mod screen;
 
 const FRAME_INTERVAL: Duration = Duration::from_millis(25);
+
+fn logged_channel(channel: &str) -> bool {
+    !matches!(
+        channel,
+        "mi>"
+            | "mi<"
+            | "guest-mi>"
+            | "guest-mi<"
+            | "guest-rsp>"
+            | "guest-memory>"
+            | "symbol-mi>"
+            | "symbol-mi<"
+            | "global-mi>"
+            | "global-mi<"
+    )
+}
 mod render;
 mod search;
 mod source_tabs;
@@ -790,6 +806,16 @@ impl App {
         }
         self.logs.push_back(text);
     }
+    // Keep the diagnostic history even when it cannot change a visible cell.
+    fn event_needs_frame(&self, event: &Event) -> bool {
+        match event {
+            Event::Log { channel, .. } if !logged_channel(channel) => false,
+            Event::Log { channel, .. } if matches!(channel.as_str(), "diagnostic" | "server") => {
+                self.main_pane == pane::LOG
+            }
+            _ => true,
+        }
+    }
     fn update(&mut self, event: Event) -> bool {
         match event {
             Event::LiveWatch { sample } => self.apply_live_watch(sample),
@@ -888,6 +914,7 @@ impl App {
                     self.hide_source();
                 }
                 self.snapshot = *snapshot;
+                crate::search_timing::mark("snapshot_assigned");
                 self.sync_register_configuration();
                 self.sync_register_sample_validity();
                 self.sync_register_preferences();
@@ -910,19 +937,7 @@ impl App {
                         .and_then(Value::as_u64)
                         .filter(|n| *n <= 100);
                 }
-                if !matches!(
-                    channel.as_str(),
-                    "mi>"
-                        | "mi<"
-                        | "guest-mi>"
-                        | "guest-mi<"
-                        | "guest-rsp>"
-                        | "guest-memory>"
-                        | "symbol-mi>"
-                        | "symbol-mi<"
-                        | "global-mi>"
-                        | "global-mi<"
-                ) {
+                if logged_channel(&channel) {
                     for line in text.lines() {
                         self.log_at(format!("[{channel}] {line}"), &timestamp);
                     }
@@ -945,6 +960,9 @@ impl App {
                 }
                 if self.memory_response(id, &result, error.as_deref()) {
                     return false;
+                }
+                if self.register_read_pending() {
+                    crate::search_timing::mark("response_check");
                 }
                 if self.register_response(id, &result, error.as_deref()) {
                     return false;
@@ -2540,6 +2558,7 @@ pub fn run(
     let mut dirty = true;
     let mut last_draw = Instant::now() - Duration::from_secs(1);
     let mut deferred = false;
+    let mut queued_event = None;
     let mut last_task_clock = Instant::now();
     let mut settle_at: Option<Instant> = None;
     loop {
@@ -2552,7 +2571,10 @@ pub fn run(
         if let Some(engine) = &engine {
             backlog = true;
             for _ in 0..128 {
-                match engine.events.try_recv() {
+                match queued_event
+                    .take()
+                    .map_or_else(|| engine.events.try_recv(), Ok)
+                {
                     Ok(event) => {
                         if let Event::Response {
                             id,
@@ -2574,6 +2596,7 @@ pub fn run(
                             worker_exited = true;
                             break;
                         }
+                        let repaint = app.event_needs_frame(&event);
                         if app.update(event) {
                             if app.snapshot.state == state::FAULT
                                 || app.snapshot.cores.iter().any(|c| c.state == state::FAULT)
@@ -2585,7 +2608,7 @@ pub fn run(
                             }
                             return Ok(());
                         }
-                        dirty = true;
+                        dirty |= repaint;
                     }
                     Err(std::sync::mpsc::TryRecvError::Empty) => {
                         backlog = false;
@@ -2702,6 +2725,23 @@ pub fn run(
         // the next Find is already waiting. Drain at most one input batch
         // before it. Consuming the peeked key guarantees an immediate loop.
         let due = dirty && now >= draw_at;
+        // The worker can complete while we reconcile a snapshot or prepare
+        // this frame. Before a blocking busy-frame flush, check once more.
+        // Always drain in FIFO order at the top of the next pass. Never skip
+        // a peeked input or defer twice in a row under a stream of events.
+        if due
+            && !deferred
+            && !backlog
+            && next_input.is_none()
+            && app.reading_search_result()
+            && let Some(engine) = &engine
+            && let Ok(event) = engine.events.try_recv()
+        {
+            queued_event = Some(event);
+            deferred = true;
+            crate::search_timing::mark("defer_busy");
+            continue;
+        }
         deferred = due
             && !deferred
             && match &next_input {
@@ -2739,8 +2779,10 @@ pub fn run(
             };
             backlog = true;
             crate::search_timing::mark("dequeue");
-            app.register_view.clear_search_paint();
-            match input? {
+            let input = input?;
+            app.register_view
+                .before_search_input(matches!(input, Input::Key(_)));
+            match input {
                 Input::Key(key) => {
                     let editing = app.register_view.searching;
                     if app.key(key, engine.as_ref()) {
@@ -2828,7 +2870,7 @@ pub fn run(
         if !backlog {
             let mut deadline = app.next_deadline();
             let mut sooner = |at: Instant| deadline = Some(deadline.map_or(at, |d| d.min(at)));
-            if let Some(at) = app.register_updates.deadline() {
+            if let Some(at) = app.register_updates.wait_deadline() {
                 sooner(at);
             }
             if dirty {
@@ -2845,7 +2887,10 @@ pub fn run(
                 sooner(at);
             }
             crate::search_timing::mark("wait");
-            let signalled = bell.wait(deadline);
+            let signalled = match deadline {
+                Some(at) if app.register_read_deadline() == Some(at) => bell.wait_for_read(at),
+                _ => bell.wait(deadline),
+            };
             crate::search_timing::mark(if signalled { "wake" } else { "timeout" });
         }
     }
@@ -2870,6 +2915,37 @@ pub fn snapshot(path: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn diagnostic_log_updates_history_without_repainting_a_hidden_log() {
+        let mut app = App::new(Project::default(), false);
+        let log = |channel: &str| Event::Log {
+            channel: channel.into(),
+            text: "sample".into(),
+            timestamp: String::new(),
+            elapsed_ms: 0,
+        };
+        assert!(!app.event_needs_frame(&log("diagnostic")));
+        let mut lines = log("server");
+        if let Event::Log { text, .. } = &mut lines {
+            text.push_str("\nsecond line\n");
+        }
+        assert!(!app.event_needs_frame(&lines));
+        let before = app.console.len();
+        assert!(!app.update(lines));
+        assert_eq!(app.console.len(), before);
+        let console = app.console.len();
+        assert!(!app.update(log("diagnostic")));
+        assert!(app.logs.back().unwrap().contains("sample"));
+        assert_eq!(app.console.len(), console);
+        assert!(app.event_needs_frame(&log("server-stderr")));
+        assert!(app.event_needs_frame(&log("progress")));
+        assert!(app.event_needs_frame(&Event::Exit));
+        app.main_pane = pane::LOG;
+        assert!(app.event_needs_frame(&log("server")));
+        assert!(app.event_needs_frame(&log("diagnostic")));
+        assert!(!app.event_needs_frame(&log("mi>")));
+    }
+
     #[test]
     fn setup_exit_button_uses_normal_quit_without_starting_a_session() {
         for state in [state::DISCONNECTED, state::RUNNING] {
