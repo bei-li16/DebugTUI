@@ -5,6 +5,8 @@
 *.md text eol=lf
 *.ps1 text eol=lf
 *.bat text eol=crlf
+# The snapshot includes every terminal cell up to the right margin.
+tests/demo-snapshot.txt text eol=lf whitespace=-blank-at-eol
 tools/bin/** -text -filter -whitespace
 licenses/** -text -whitespace
 THIRD_PARTY_NOTICES.md -whitespace

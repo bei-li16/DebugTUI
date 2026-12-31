@@ -680,11 +680,15 @@ impl Engine {
             crate::search_timing::mark("store");
             self.store_register_samples(&samples, &catalogue);
             crate::search_timing::mark("stored");
+        }
+        // Prepare the reply before waking the coordinator. Keep snapshot
+        // first in the FIFO, without a statistics/serialization gap before
+        // the response that lets the UI display the result.
+        let result = json!({"context":context,"statistics":crate::registers::statistics::summarize(&catalogue, &samples),"samples":samples});
+        if !self.r52_reprobe_required {
             self.publish();
         }
-        Ok(
-            json!({"context":context,"statistics":crate::registers::statistics::summarize(&catalogue, &samples),"samples":samples}),
-        )
+        Ok(result)
     }
     pub(super) fn store_register_samples(&mut self, samples: &[Sample], catalogue: &Catalogue) {
         for sample in samples {

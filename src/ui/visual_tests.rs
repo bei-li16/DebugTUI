@@ -43,17 +43,18 @@ fn theme_preserves_hit_areas_focus_and_execution_context() {
             .unwrap()
             .0;
         let buffer = t.backend().buffer();
-        if h >= 36 {
+        if w >= 150 && h >= 36 {
             assert_eq!(hit.height, 3);
-            assert_eq!(buffer[(hit.x, hit.y)].symbol(), "╭");
-            assert_eq!(buffer[(hit.right() - 1, hit.y)].symbol(), "╮");
-            assert_eq!(buffer[(hit.x, hit.bottom() - 1)].symbol(), "╰");
-            assert_eq!(buffer[(hit.right() - 1, hit.bottom() - 1)].symbol(), "╯");
+            for x in hit.x..hit.right() {
+                assert_eq!(buffer[(x, hit.y)].symbol(), " ");
+                assert_eq!(buffer[(x, hit.bottom() - 1)].symbol(), " ");
+            }
         } else {
             assert_eq!(hit.height, 1);
-            assert_eq!(buffer[(hit.x, hit.y)].symbol(), "│");
-            assert_eq!(buffer[(hit.right() - 1, hit.y)].symbol(), "│");
         }
+        let mid = hit.y + hit.height / 2;
+        assert_eq!(buffer[(hit.x, mid)].symbol(), " ");
+        assert_eq!(buffer[(hit.right() - 1, mid)].symbol(), " ");
         a.mouse(
             MouseEvent {
                 kind: MouseEventKind::Moved,
@@ -68,10 +69,9 @@ fn theme_preserves_hit_areas_focus_and_execution_context() {
             hover.backend().buffer()[(hit.x + 1, hit.y + hit.height / 2)].bg,
             theme::BUTTON_HOVER
         );
-        assert_eq!(
-            hover.backend().buffer()[(hit.x, hit.y)].bg,
-            buffer[(hit.x, hit.y)].bg
-        );
+        for x in hit.x..hit.right() {
+            assert_eq!(hover.backend().buffer()[(x, mid)].bg, theme::BUTTON_HOVER);
+        }
         assert!(requests.try_recv().is_err()); // Hover feedback never sends a debug command.
         a.pointer = None;
     }
@@ -92,7 +92,75 @@ fn theme_preserves_hit_areas_focus_and_execution_context() {
 }
 
 #[test]
-fn rounded_controls_keep_parent_background_during_hover_and_press_animation() {
+fn command_palette_explains_pane_reset_and_marks_truncated_hints() {
+    let mut a = App::new(Project::default(), true);
+    a.palette = true;
+    for width in [80, 120] {
+        let t = terminal(&mut a, width, 36);
+        let b = t.backend().buffer();
+        let command_row = |name: &str| {
+            let (hit, _) = a
+                .palette_hits
+                .iter()
+                .find(|(_, i)| COMMANDS[*i] == name)
+                .unwrap();
+            (hit.x..hit.right())
+                .map(|x| b[(x, hit.y)].symbol())
+                .collect::<String>()
+        };
+        assert!(command_row("layout-reset").contains("Restore default pane sizes"));
+        let value = command_row("edit-value");
+        assert!(value.ends_with(' '));
+        assert_eq!(value.trim_end().ends_with('…'), width == 80);
+    }
+}
+
+#[test]
+fn execution_arrow_breakpoints_and_keyboard_focus_stay_distinct_across_cores() {
+    let mut a = App::new(Project::default(), true);
+    a.project.ui.animations = crate::config::Motion::Off;
+    a.fx.mode = crate::config::Motion::Off;
+    a.snapshot.state = state::STOPPED.into();
+    let line = a.snapshot.frame.line;
+    a.snapshot.breakpoints = [(line, true), (line + 1, false)]
+        .into_iter()
+        .map(|(line, enabled)| session::Breakpoint {
+            file: a.snapshot.frame.file.clone(),
+            line,
+            enabled,
+            ..Default::default()
+        })
+        .collect();
+    for index in 0..2 {
+        a.snapshot.cores.push(session::CoreStatus {
+            index,
+            name: format!("core.{index}"),
+            endpoint: format!("localhost:{}", 3333 + index),
+            state: state::STOPPED.into(),
+        });
+        a.snapshot.core = a.snapshot.cores.last().cloned();
+        let t = terminal(&mut a, 160, 48);
+        let b = t.backend().buffer();
+        let x = a.source_rect.x;
+        let y = a.source_rect.y + line as u16 - 1 - a.source_top as u16;
+        for (dx, dy, symbol, color) in [
+            (0, 0, "▶", theme::GREEN),
+            (1, 0, "●", theme::RED),
+            (1, 1, "○", theme::DIM),
+        ] {
+            let c = &b[(x + dx, y + dy)];
+            assert_eq!((c.symbol(), c.fg), (symbol, color));
+        }
+        assert_eq!(b[(a.source_text.area.x, y)].bg, theme::PC);
+        for (rect, pane) in &a.pane_hits {
+            let cell = &b[(rect.x + 1, rect.y + rect.height / 2)];
+            assert_eq!(cell.bg == theme::ACCENT, *pane == a.pane);
+        }
+    }
+}
+
+#[test]
+fn toolbar_keeps_parent_background_during_hover_and_press_animation() {
     let mut a = App::new(Project::default(), true);
     a.fx.mode = crate::config::Motion::Full;
     let before = terminal(&mut a, 180, 50);
@@ -110,7 +178,7 @@ fn rounded_controls_keep_parent_background_during_hover_and_press_animation() {
     let animated = terminal(&mut a, 180, 50);
     for y in hit.y..hit.bottom() {
         for x in hit.x..hit.right() {
-            if y == hit.y || y == hit.bottom() - 1 || x == hit.x || x == hit.right() - 1 {
+            if y == hit.y || y == hit.bottom() - 1 {
                 assert_eq!(
                     animated.backend().buffer()[(x, y)].bg,
                     before.backend().buffer()[(x, y)].bg
@@ -311,6 +379,15 @@ fn export_color_previews_when_requested() {
     a.log("[gdb] Breakpoint 1, update_value at sample.c:18".into());
     a.log("[result 4] Target stopped. Registers and variables updated.".into());
     a.notice = "Breakpoint hit · sample.c:18".into();
+    a.snapshot.breakpoints = [(18, true), (19, false)]
+        .into_iter()
+        .map(|(line, enabled)| session::Breakpoint {
+            file: a.snapshot.frame.file.clone(),
+            line,
+            enabled,
+            ..Default::default()
+        })
+        .collect();
     capture(root, "workspace", &mut a, 160, 42);
     capture(root, "narrow", &mut a, 80, 24);
     capture(root, "compact", &mut a, 45, 12);

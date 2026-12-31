@@ -2532,7 +2532,7 @@ mod tests {
             terminal.draw(|f| setup.draw(f)).unwrap();
             assert_eq!(
                 terminal.backend().buffer()[(hit.x + 1, hit.y + hit.height / 2)].bg,
-                theme::HOVER
+                theme::BUTTON_HOVER
             );
             assert_eq!(setup.selected, selected);
             assert_eq!(setup.document.raw, draft);

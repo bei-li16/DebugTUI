@@ -2,6 +2,10 @@
 
 GitHub 仓库：<https://github.com/bei-li16/debugtui>。当前通过 GitHub Release 分发安装包，npm 从 Release URL 安装；源码 push 和 Release 附件发布是两个独立操作。
 
+## 1.4.10 发布与安装
+
+本版新增面板分界拖动，调整工作区配色及 Windows 终端输入与输出。发布前检查 `scripts/test-pane-resize.ps1` 的拖动、复位、缩放与小窗口场景，并验证单色与真彩色终端。用已校验的 1.4.9 TGZ 检查升级和配置保留。运行 `scripts/release-assets.ps1 -IncludeTools`，核对内置 OpenOCD、对应源码、手册、校验和与验证附件。发布后复查 Latest 和全局安装。详见 [1.4.10 更新说明](docs/release-1.4.10.md)。
+
 ## 1.4.9 发布与安装
 
 本版优化寄存器搜索、快照传递和缓存命中后的唤醒。发布前在 Windows x64 运行离线回归、分发测试和 STM32F429 实板验收。以正式版 1.4.8 的已校验 TGZ 验证升级、重复安装、配置保留及卸载。使用 `scripts/release-assets.ps1 -IncludeTools` 打包，核对内置 OpenOCD、对应源码、手册与验证附件。发布后复验 Latest 以及全局安装。详见 [1.4.9 更新说明](docs/release-1.4.9.md)。

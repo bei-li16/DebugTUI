@@ -81,6 +81,8 @@ mod monitor;
 mod peripherals;
 mod registers;
 mod screen;
+mod splitters;
+mod terminal_input;
 
 const FRAME_INTERVAL: Duration = Duration::from_millis(25);
 
@@ -149,7 +151,7 @@ fn pane_shortcut(key: &KeyEvent) -> Option<usize> {
     };
     Some(PANE_ORDER[index])
 }
-const COMMANDS: [&str; 58] = [
+const COMMANDS: [&str; 59] = [
     "edit-value",
     "cores",
     "core NAME_OR_INDEX",
@@ -159,6 +161,7 @@ const COMMANDS: [&str; 58] = [
     "animations MODE",
     "format",
     "zoom",
+    "layout-reset",
     "setup",
     "connect",
     "reconnect",
@@ -283,6 +286,10 @@ const SHORTCUTS: &[(&str, &[(&str, &str)])] = &[
             ),
             ("Arrows / PgUp / PgDn", "Scroll or select; also Home / End"),
             ("Wheel / scrollbar", "Browse a view; drag the scrollbar"),
+            (
+                "Drag a divider",
+                "Resize panes. Right-click to reset one, :layout-reset for all",
+            ),
             ("Enter / click", "Open a file / select a stack frame"),
             (
                 "",
@@ -549,6 +556,7 @@ pub struct App {
     help_tab_hits: Vec<(Rect, bool)>,
     scrollbars: [Rect; 11],
     scroll_drag: Option<(usize, u16)>,
+    splits: splitters::Splitters,
     view_stamps: [Option<String>; 11],
     view_errors: [Option<String>; 11],
     pending_view: Option<(u64, usize)>,
@@ -641,6 +649,7 @@ impl App {
             help_tab_hits: vec![],
             scrollbars: [Rect::default(); 11],
             scroll_drag: None,
+            splits: Default::default(),
             view_stamps: Default::default(),
             view_errors: Default::default(),
             pending_view: None,
@@ -768,6 +777,7 @@ impl App {
         self.notice = old.notice;
         self.quitting = old.quitting;
         self.zoom = old.zoom;
+        self.splits.restore(&old.splits);
         self.pointer = old.pointer;
         self.fx.focused = old.fx.focused;
         // The last frame's geometry, until the next draw replaces it.
@@ -809,6 +819,18 @@ impl App {
     // Keep the diagnostic history even when it cannot change a visible cell.
     fn event_needs_frame(&self, event: &Event) -> bool {
         match event {
+            // A confirmed preference write only retires its request. Errors
+            // and session-only results still update the notice on screen.
+            Event::Response {
+                id,
+                ok: true,
+                result,
+                error: None,
+            } if self.formats.pending_save.contains(id)
+                && result.get("saved").and_then(Value::as_bool) == Some(true) =>
+            {
+                false
+            }
             Event::Log { channel, .. } if !logged_channel(channel) => false,
             Event::Log { channel, .. } if matches!(channel.as_str(), "diagnostic" | "server") => {
                 self.main_pane == pane::LOG
@@ -921,6 +943,7 @@ impl App {
                 crate::search_timing::mark("caps");
                 self.sync_register_capabilities();
                 crate::search_timing::mark("caps_done");
+                self.coalesce_search_snapshot();
             }
             Event::Log {
                 channel,
@@ -975,22 +998,18 @@ impl App {
                     return false;
                 }
                 if self.formats.pending_save.remove(&id) {
+                    crate::search_timing::mark("preference_ack");
                     self.register_updates.saved(id, ok);
                     if !ok {
                         self.notice = format!(
                             "Error: display settings were not saved: {}",
                             error.unwrap_or_default()
                         );
-                    } else {
-                        if result.get("saved").and_then(Value::as_bool) == Some(false) {
-                            self.notice.push_str(" · session only (no saved project)");
-                        }
-                        if self.setup.is_none()
-                            && let Ok(document) = Document::open(&self.document.path)
-                        {
-                            self.document = document;
-                        }
+                    } else if result.get("saved").and_then(Value::as_bool) == Some(false) {
+                        self.notice.push_str(" · session only (no saved project)");
                     }
+                    // open_setup reloads the file on demand unless it has local
+                    // edits. Avoid disk I/O on the UI thread for each save.
                     return false;
                 }
                 self.fx.response(id, ok);
@@ -1168,6 +1187,7 @@ impl App {
             "scope-toggle" => self.submit(engine, method::CONTROL_SCOPE, json!({"scope":if self.group_control() { "core" } else { "all" }})),
             "appearance" => self.open_appearance(),
             "zoom" => self.zoom = !self.zoom,
+            "layout-reset" => self.splits = Default::default(),
             "format" => self.open_format(None),
             "animations" => {
                 self.project.ui.animations = match arg {
@@ -1355,6 +1375,7 @@ impl App {
         }
     }
     fn key(&mut self, key: KeyEvent, engine: Option<&EngineHandle>) -> bool {
+        self.splits.cancel();
         if key.kind == KeyEventKind::Release || self.quitting {
             return false;
         }
@@ -2118,6 +2139,9 @@ impl App {
             return;
         }
         self.pointer = Some((mouse.column, mouse.row).into());
+        if self.splits.captured(mouse) {
+            return;
+        }
         if self.quitting || self.terminal_too_small {
             return;
         }
@@ -2201,6 +2225,11 @@ impl App {
         }
         if !self.help && !self.palette && !self.sources.list_open {
             if self.source_text_mouse(mouse, engine) {
+                return;
+            }
+            // A source context menu can extend across the split beneath it.
+            if self.splits.press(mouse) {
+                self.scroll_drag = None;
                 return;
             }
             if self.break_panel_mouse(mouse, engine) {
@@ -2458,8 +2487,8 @@ pub fn run(
         EnableBracketedPaste
     )
     .map_err(|e| e.to_string())?;
-    let mut terminal =
-        Terminal::new(screen::Screen::new(io::stdout())).map_err(|e| e.to_string())?;
+    let bell = crate::wake::Doorbell::for_ui();
+    let mut terminal = Terminal::new(screen::Screen::console(&bell)).map_err(|e| e.to_string())?;
     let (mut project, error) = match document.project() {
         Ok(project) => (project, initial_error),
         Err(_) if document.incomplete_builtin() => (Project::default(), initial_error),
@@ -2481,7 +2510,6 @@ pub fn run(
     }
     // Input, worker events and timers all wake one bell, so the loop sleeps
     // until something is due instead of polling every 20 ms.
-    let bell = crate::wake::Doorbell::for_ui();
     #[cfg(windows)]
     {
         // Terminal::new already established the initial visible dimensions.
@@ -2491,55 +2519,7 @@ pub fn run(
             bell.clone(),
         );
     }
-    let (input_tx, inputs) = std::sync::mpsc::channel();
-    {
-        let bell = bell.clone();
-        std::thread::Builder::new()
-            .name("terminal-input".into())
-            .spawn(move || {
-                #[cfg(windows)]
-                let mut batch = Vec::new();
-                loop {
-                    crate::search_timing::mark("input_read");
-                    let input = event::read().map_err(|e| e.to_string());
-                    crate::search_timing::mark("input_read_done");
-                    // Key releases have no action in App::key. In particular,
-                    // do not let them trigger a redraw between queued edits.
-                    if matches!(&input, Ok(Input::Key(key)) if key.kind == KeyEventKind::Release) {
-                        continue;
-                    }
-                    // The next shortcut can still be in the Windows console when
-                    // the UI empties its channel. Carry the peek result with the key.
-                    #[cfg(windows)]
-                    let queued = matches!(&input, Ok(Input::Key(key)) if matches!(key.code, KeyCode::Char(_)))
-                        && {
-                            crate::search_timing::mark("input_batch");
-                            let queued = console_input::drain_text(|key| batch.push(key));
-                            crate::search_timing::mark("input_batch_done");
-                            queued
-                        };
-                    #[cfg(not(windows))]
-                    let queued = false;
-                    let failed = input.is_err();
-                    crate::search_timing::mark("input");
-                    if input_tx.send((input, queued)).is_err() {
-                        break;
-                    }
-                    #[cfg(windows)]
-                    for key in batch.drain(..) {
-                        if input_tx.send((Ok(Input::Key(key)), true)).is_err() {
-                            return;
-                        }
-                    }
-                    crate::search_timing::mark("ring");
-                    bell.ring();
-                    if failed {
-                        break;
-                    }
-                }
-            })
-            .map_err(|e| e.to_string())?;
-    }
+    let mut inputs = terminal_input::Inputs::start(bell.clone())?;
     let mut engine = if demo {
         None
     } else {
@@ -2559,11 +2539,12 @@ pub fn run(
     let mut last_draw = Instant::now() - Duration::from_secs(1);
     let mut deferred = false;
     let mut queued_event = None;
+    let mut held_read = false;
     let mut last_task_clock = Instant::now();
     let mut settle_at: Option<Instant> = None;
-    loop {
+    'ui: loop {
         if app.demo && app.quitting {
-            return Ok(());
+            break 'ui;
         }
         let mut worker_exited = false;
         // Set while a source may still hold queued work: loop, don't sleep.
@@ -2606,7 +2587,7 @@ pub fn run(
                                         .into(),
                                 );
                             }
-                            return Ok(());
+                            break 'ui;
                         }
                         dirty |= repaint;
                     }
@@ -2675,8 +2656,19 @@ pub fn run(
         if app.ensure_completion(engine.as_ref()) {
             dirty = true;
         }
-        app.register_updates.release_read(Instant::now());
-        if app.ensure_visible_data(engine.as_ref()) {
+        // If scheduling took us past a search deadline, consume an already
+        // queued replacement filter first. The bounded input pass forces
+        // an immediate retry; do not move the read or preference deadline.
+        let mut next_input = inputs.try_recv().ok();
+        let queued_key = match &next_input {
+            Some((Ok(Input::Key(key)), _)) => Some(key),
+            _ => None,
+        };
+        held_read = app.hold_search_read(queued_key, held_read);
+        if !held_read {
+            app.register_updates.release_read(Instant::now());
+        }
+        if !held_read && app.ensure_visible_data(engine.as_ref()) {
             dirty = true;
         }
         app.flush_register_saves(engine.as_ref(), Instant::now());
@@ -2709,9 +2701,10 @@ pub fn run(
         if settle_at.is_some_and(|at| Instant::now() >= at) {
             dirty = true;
         }
-        // Do not spend an early frame on a search that already has more input.
-        // Peek one event without reordering or extending the bounded batch below.
-        let mut next_input = inputs.try_recv().ok();
+        // Input may have arrived while reconciling the current snapshot.
+        if next_input.is_none() {
+            next_input = inputs.try_recv().ok();
+        }
         #[cfg(windows)]
         if terminal.backend_mut().poll_size() {
             if let Some(setup) = &mut app.setup {
@@ -2724,7 +2717,19 @@ pub fn run(
         // An overdue frame can belong to the previous filter even when
         // the next Find is already waiting. Drain at most one input batch
         // before it. Consuming the peeked key guarantees an immediate loop.
-        let due = dirty && now >= draw_at;
+        // A pending busy indicator can share its write with the result.
+        // Otherwise wait for the writer's signal without polling an expired
+        // draw time. Continue servicing input, deadlines and engine events.
+        let kind = if dirty {
+            app.search_frame_kind()
+        } else {
+            screen::FrameKind::Normal
+        };
+        let output_ready = terminal
+            .backend_mut()
+            .ready(dirty, kind)
+            .map_err(|e| e.to_string())?;
+        let due = dirty && output_ready && now >= draw_at;
         // The worker can complete while we reconcile a snapshot or prepare
         // this frame. Before a blocking busy-frame flush, check once more.
         // Always drain in FIFO order at the top of the next pass. Never skip
@@ -2733,13 +2738,14 @@ pub fn run(
             && !deferred
             && !backlog
             && next_input.is_none()
-            && app.reading_search_result()
+            && kind == screen::FrameKind::SearchBusy
             && let Some(engine) = &engine
             && let Ok(event) = engine.events.try_recv()
         {
             queued_event = Some(event);
             deferred = true;
             crate::search_timing::mark("defer_busy");
+            bell.begin_drain();
             continue;
         }
         deferred = due
@@ -2778,7 +2784,7 @@ pub fn run(
                 }
             };
             backlog = true;
-            crate::search_timing::mark("dequeue");
+            inputs.mark_dequeue();
             let input = input?;
             app.register_view
                 .before_search_input(matches!(input, Input::Key(_)));
@@ -2786,7 +2792,7 @@ pub fn run(
                 Input::Key(key) => {
                     let editing = app.register_view.searching;
                     if app.key(key, engine.as_ref()) {
-                        return Ok(());
+                        break 'ui;
                     }
                     app.register_view.after_search_key(editing, queued);
                     dirty = true;
@@ -2799,6 +2805,7 @@ pub fn run(
                     }
                 }
                 Input::Resize(width, height) => {
+                    app.splits.cancel();
                     #[cfg(windows)]
                     terminal.backend_mut().resized(width, height);
                     #[cfg(not(windows))]
@@ -2809,6 +2816,7 @@ pub fn run(
                     dirty = true;
                 }
                 Input::FocusLost => {
+                    app.splits.cancel();
                     app.fx.focus(false);
                     if let Some(setup) = &mut app.setup {
                         setup.clear_hover();
@@ -2867,13 +2875,15 @@ pub fn run(
             }
             break;
         }
-        if !backlog {
+        if backlog {
+            bell.begin_drain();
+        } else {
             let mut deadline = app.next_deadline();
             let mut sooner = |at: Instant| deadline = Some(deadline.map_or(at, |d| d.min(at)));
             if let Some(at) = app.register_updates.wait_deadline() {
                 sooner(at);
             }
-            if dirty {
+            if dirty && output_ready {
                 sooner(draw_at);
             }
             // A passed settle time has already marked the frame dirty above.
@@ -2894,6 +2904,8 @@ pub fn run(
             crate::search_timing::mark(if signalled { "wake" } else { "timeout" });
         }
     }
+    // Observe even the last queued failure before the console is restored.
+    terminal.backend_mut().finish().map_err(|e| e.to_string())
 }
 pub fn snapshot(path: &Path) -> Result<(), String> {
     let mut terminal = Terminal::new(TestBackend::new(120, 36)).map_err(|e| e.to_string())?;
@@ -2915,6 +2927,37 @@ pub fn snapshot(path: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn confirmed_preference_write_retires_without_an_empty_frame() {
+        let mut app = App::new(Project::default(), false);
+        let reply = |id, ok, saved| Event::Response {
+            id,
+            ok,
+            result: json!({"saved": saved}),
+            error: (!ok).then(|| "denied".into()),
+        };
+        app.formats.pending_save.extend([4, 5, 6, 7]);
+        let initial = app.notice.clone();
+        assert!(app.event_needs_frame(&reply(3, true, true)));
+        assert!(!app.event_needs_frame(&reply(4, true, true)));
+        assert!(!app.update(reply(4, true, true)));
+        assert!(!app.formats.pending_save.contains(&4));
+        assert!(app.event_needs_frame(&reply(4, true, true)));
+        assert_eq!(app.notice, initial);
+        assert!(app.event_needs_frame(&reply(5, true, false)));
+        assert!(!app.update(reply(5, true, false)));
+        assert!(app.notice.contains("session only"));
+        assert!(app.event_needs_frame(&reply(6, false, false)));
+        assert!(!app.update(reply(6, false, false)));
+        assert!(app.notice.contains("denied"));
+        assert!(app.event_needs_frame(&Event::Response {
+            id: 7,
+            ok: true,
+            result: json!({}),
+            error: None
+        }));
+    }
+
     #[test]
     fn diagnostic_log_updates_history_without_repainting_a_hidden_log() {
         let mut app = App::new(Project::default(), false);
@@ -2957,7 +3000,7 @@ mod tests {
             let (row, line) = text
                 .lines()
                 .enumerate()
-                .find(|(_, line)| line.contains("│Exit│"))
+                .find(|(_, line)| line.contains(" Back ") && line.contains(" Exit "))
                 .unwrap();
             let column = line.find("Exit").unwrap();
             let column = unicode_width::UnicodeWidthStr::width(&line[..column]) as u16;

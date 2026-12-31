@@ -60,7 +60,10 @@ struct WatchLine {
     limited: bool,
 }
 /// Pads or cuts `text` to exactly `width` terminal columns.
-fn fit_width(text: &str, width: usize) -> String {
+pub(super) fn fit_width(text: &str, width: usize) -> String {
+    if width == 0 {
+        return String::new();
+    }
     let full = unicode_width::UnicodeWidthStr::width(text);
     let (mut out, mut used) = (String::with_capacity(width + 4), 0);
     if full <= width {

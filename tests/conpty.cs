@@ -14,6 +14,8 @@ using Microsoft.Win32.SafeHandles;
 public sealed class DebugTuiFrameWatch {
     readonly Regex editing, ready;
     public long OpenedAt { get; private set; }
+    public long FindReceivedAt { get; private set; }
+    public long FindDecodedAt { get; private set; }
     public bool FindVisible { get; private set; }
     public long ReceivedAt { get; private set; }
     public long DecodedAt { get; private set; }
@@ -31,7 +33,11 @@ public sealed class DebugTuiFrameWatch {
     public void Observe(string screen, long ticks, long received, long decoded) {
         bool edit = editing.IsMatch(screen);
         FindVisible = edit;
-        if(edit && OpenedAt == 0) OpenedAt = ticks;
+        if(edit && OpenedAt == 0) {
+            OpenedAt = ticks;
+            FindReceivedAt = received;
+            FindDecodedAt = decoded;
+        }
         Match match = edit ? Match.Empty : ready.Match(screen);
         if(!match.Success) {
             ReceivedAt = DecodedAt = ReadyAt = 0;

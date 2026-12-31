@@ -9,15 +9,35 @@ use ratatui::{
 use std::io::{self, BufWriter, Write};
 
 #[cfg(windows)]
+mod frames;
+#[cfg(windows)]
+mod windows_output;
+#[cfg(windows)]
 mod windows_size;
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum FrameKind {
+    #[default]
+    Normal,
+    SearchBusy,
+    SearchResult,
+}
 
 struct Output<W> {
     inner: W,
     pending: bool,
+    #[cfg(windows)]
+    capture: Option<frames::Buffer>,
 }
 
 impl<W: Write> Write for Output<W> {
     fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        #[cfg(windows)]
+        if let Some(bytes) = &self.capture {
+            // Crossterm can flush a cursor move or a clear during a draw.
+            // Keep those commands in the same ordered frame as the cells.
+            return bytes.borrow_mut().write(data);
+        }
         mark("write");
         let result = self.inner.write(data);
         mark("write_done");
@@ -43,6 +63,8 @@ pub(super) struct Screen<W: Write> {
     hidden: bool,
     #[cfg(windows)]
     window: Option<windows_size::Window>,
+    #[cfg(windows)]
+    frames: Option<frames::Frames>,
 }
 
 impl<W: Write> Screen<W> {
@@ -65,18 +87,60 @@ impl<W: Write> Screen<W> {
     }
 
     pub(super) fn new(inner: W) -> Self {
+        Self::build(
+            inner,
+            #[cfg(windows)]
+            None,
+        )
+    }
+
+    fn build(inner: W, #[cfg(windows)] frames: Option<frames::Frames>) -> Self {
         // Keep a full redraw together. The terminal is dropped before the
         // guard restores the console modes.
         let out = Output {
             inner,
             pending: false,
+            #[cfg(windows)]
+            capture: frames.as_ref().map(|f| f.bytes.clone()),
         };
         Self {
             inner: CrosstermBackend::new(BufWriter::with_capacity(64 * 1024, out)),
             hidden: false,
             #[cfg(windows)]
             window: None,
+            #[cfg(windows)]
+            frames,
         }
+    }
+}
+
+impl Screen<io::Stdout> {
+    pub(super) fn console(_bell: &crate::wake::Doorbell) -> Self {
+        // Without ANSI support crossterm can issue direct WinAPI commands,
+        // which cannot safely race a queued diff. Keep that path synchronous.
+        #[cfg(windows)]
+        if crossterm::ansi_support::supports_ansi()
+            && let Ok(frames) = frames::Frames::start(windows_output::Console::new(), _bell.clone())
+        {
+            return Self::build(io::stdout(), Some(frames));
+        }
+        Self::new(io::stdout())
+    }
+
+    pub(super) fn ready(&mut self, _dirty: bool, _kind: FrameKind) -> io::Result<bool> {
+        #[cfg(windows)]
+        if let Some(frames) = &mut self.frames {
+            return frames.prepare(_dirty, _kind);
+        }
+        Ok(true)
+    }
+
+    pub(super) fn finish(&mut self) -> io::Result<()> {
+        #[cfg(windows)]
+        if let Some(frames) = &mut self.frames {
+            return frames.finish();
+        }
+        Ok(())
     }
 }
 
@@ -152,7 +216,12 @@ impl<W: Write> Backend for Screen<W> {
         self.inner.window_size()
     }
     fn flush(&mut self) -> io::Result<()> {
-        Backend::flush(&mut self.inner)
+        Backend::flush(&mut self.inner)?;
+        #[cfg(windows)]
+        if let Some(frames) = &mut self.frames {
+            frames.submit()?;
+        }
+        Ok(())
     }
 }
 
@@ -206,6 +275,8 @@ mod tests {
         let mut output = Output {
             inner: Sink(0),
             pending: false,
+            #[cfg(windows)]
+            capture: None,
         };
         output.flush().unwrap();
         output.write_all(b"text").unwrap();

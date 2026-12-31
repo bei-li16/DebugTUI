@@ -1,3 +1,4 @@
+use crate::search_timing::{PreferenceKind, PreferenceTrace};
 use serde::{Deserialize, Serialize};
 pub(crate) mod chip_profiles;
 #[cfg(test)]
@@ -72,7 +73,63 @@ fn preference_guard(path: &Path) -> Result<PreferenceGuard, String> {
         Ok(PreferenceGuard { _thread: guard })
     }
 }
-fn publish_preferences(path: &Path, raw: &toml::Value) -> Result<(), String> {
+// An editor or a file watcher can briefly block replacement even though we
+// own the preference lock. Keep the same synced temporary file and never
+// retry a stale merge after an external edit.
+#[cfg(windows)]
+fn retry_preference_replace(
+    temporary: &Path,
+    path: &Path,
+    original: &str,
+    mut error: std::io::Error,
+    trace: &mut PreferenceTrace,
+) -> std::io::Result<()> {
+    use std::io::Error;
+    for delay in [2, 4, 8, 16, 20] {
+        if !matches!(error.raw_os_error(), Some(5 | 32 | 33)) {
+            break;
+        }
+        trace.retry(delay);
+        std::thread::sleep(std::time::Duration::from_millis(delay));
+        trace.mark("pref_retry_wake");
+        match fs::read(path) {
+            Ok(current) if current != original.as_bytes() => {
+                trace.mark("pref_changed");
+                return Err(Error::other("Project changed while saving preferences"));
+            }
+            Ok(_) => {}
+            Err(e) => {
+                trace.error("pref_verify_error", &e);
+                error = e;
+                continue;
+            }
+        }
+        match replace_preferences(temporary, path, trace) {
+            Ok(()) => return Ok(()),
+            Err(e) => error = e,
+        }
+    }
+    Err(error)
+}
+fn replace_preferences(
+    temporary: &Path,
+    path: &Path,
+    trace: &PreferenceTrace,
+) -> std::io::Result<()> {
+    trace.mark("pref_replace");
+    let result = fs::rename(temporary, path);
+    #[cfg(windows)]
+    if let Err(e) = &result {
+        trace.error("pref_replace_error", e);
+    }
+    result
+}
+fn publish_preferences(
+    path: &Path,
+    raw: &toml::Value,
+    _original: &str,
+    trace: &mut PreferenceTrace,
+) -> Result<(), String> {
     use std::io::Write;
     static SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let text = toml::to_string_pretty(raw).map_err(|e| e.to_string())?;
@@ -87,14 +144,20 @@ fn publish_preferences(path: &Path, raw: &toml::Value) -> Result<(), String> {
             .create_new(true)
             .open(&temporary)
             .map_err(|e| e.to_string())?;
-        file.write_all(text.as_bytes())
-            .and_then(|_| file.sync_all())
-            .map_err(|e| e.to_string())?;
+        file.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
+        trace.mark("pref_sync");
+        file.sync_all().map_err(|e| e.to_string())?;
         drop(file);
-        fs::rename(&temporary, path).map_err(|e| e.to_string())
+        let result = replace_preferences(&temporary, path, trace);
+        #[cfg(windows)]
+        let result =
+            result.or_else(|e| retry_preference_replace(&temporary, path, _original, e, trace));
+        result.map_err(|e| e.to_string())
     })();
     if result.is_err() {
         let _ = fs::remove_file(&temporary);
+    } else {
+        trace.saved();
     }
     result
 }
@@ -593,9 +656,13 @@ pub fn portable_path(path: &Path) -> String {
     s.strip_prefix("\\\\?\\").unwrap_or(&s).replace('\\', "/")
 }
 fn read_toml(path: &Path) -> Result<toml::Value, String> {
+    read_toml_source(path).map(|(_, value)| value)
+}
+fn read_toml_source(path: &Path) -> Result<(String, toml::Value), String> {
     let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    toml::from_str(text.trim_start_matches('\u{feff}'))
-        .map_err(|e| format!("{}: {e}", path.display()))
+    let value = toml::from_str(text.trim_start_matches('\u{feff}'))
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok((text, value))
 }
 /// A tools profile may provide a chip description, never the project's ELF or
 /// source tree. Apply the same rule before merging a selected backend.
@@ -1283,8 +1350,10 @@ impl Project {
         let Some(path) = &self.path else {
             return Ok(());
         };
+        let mut trace = PreferenceTrace::begin(PreferenceKind::Watch);
         let _guard = preference_guard(path)?;
-        let mut raw = read_toml(path)?;
+        trace.mark("pref_locked");
+        let (original, mut raw) = read_toml_source(path)?;
         let root = raw.as_table_mut().ok_or("Project must be a TOML table")?;
         let table = if let Some(name) = &self.preference_core
             && !self.debug.chip.is_empty()
@@ -1325,15 +1394,17 @@ impl Project {
             "breakpoints".into(),
             toml::Value::try_from(breakpoints).map_err(|e| e.to_string())?,
         );
-        publish_preferences(path, &raw)
+        publish_preferences(path, &raw, &original, &mut trace)
     }
     /// Serialized by the session worker; merge with the latest project, never a tools profile.
     pub fn save_ui(&self, ui: &Ui) -> Result<bool, String> {
         let Some(path) = &self.path else {
             return Ok(false);
         };
+        let mut trace = PreferenceTrace::begin(PreferenceKind::Ui);
         let _guard = preference_guard(path)?;
-        let mut raw = read_toml(path)?;
+        trace.mark("pref_locked");
+        let (original, mut raw) = read_toml_source(path)?;
         let register_views = raw
             .get("ui")
             .and_then(|ui| ui.get("register_views"))
@@ -1353,7 +1424,7 @@ impl Project {
         raw.as_table_mut()
             .ok_or("Project must be a TOML table")?
             .insert("ui".into(), ui_value);
-        publish_preferences(path, &raw)?;
+        publish_preferences(path, &raw, &original, &mut trace)?;
         Ok(true)
     }
     /// Merge just one catalogue/chip/core view under the same preferences lock.
@@ -1366,8 +1437,10 @@ impl Project {
         let Some(path) = &self.path else {
             return Ok(false);
         };
+        let mut trace = PreferenceTrace::begin(PreferenceKind::Register);
         let _guard = preference_guard(path)?;
-        let mut raw = read_toml(path)?;
+        trace.mark("pref_locked");
+        let (original, mut raw) = read_toml_source(path)?;
         let table = raw
             .as_table_mut()
             .ok_or("Project must be a TOML table")?
@@ -1385,20 +1458,147 @@ impl Project {
         let value = toml::Value::try_from(preferences).map_err(|e| e.to_string())?;
         if table.get(scope) == Some(&value) {
             // Already persisted, including a save whose acknowledgement raced quit.
+            trace.unchanged();
             return Ok(true);
         }
         table.insert(scope.into(), value);
-        publish_preferences(path, &raw)?;
+        publish_preferences(path, &raw, &original, &mut trace)?;
         Ok(true)
     }
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
+    use crate::search_timing::preference_events;
     fn artifact_root() -> PathBuf {
         env::var_os("DEBUGTUI_TEST_ARTIFACT_ROOT")
             .map(PathBuf::from)
             .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("artifacts"))
+    }
+    #[cfg(windows)]
+    #[test]
+    fn preference_trace_distinguishes_saved_unchanged_and_failed_register_views() {
+        let dir = artifact_root().join(format!("preference-trace-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("project.toml");
+        fs::write(&path, "version=1\n[target]\nmode='local'\n").unwrap();
+        let project = Project::load(&path).unwrap();
+        let save = || project.save_register_view("core-0", &Default::default());
+        let rows = preference_events(|| {
+            assert!(save().unwrap());
+            assert!(save().unwrap());
+            fs::write(&path, "invalid = [").unwrap();
+            assert!(save().is_err());
+        });
+        assert_eq!(
+            rows,
+            [
+                ("pref_begin", 1),
+                ("pref_locked", 0),
+                ("pref_sync", 0),
+                ("pref_replace", 0),
+                ("pref_saved", 0),
+                ("pref_begin", 1),
+                ("pref_locked", 0),
+                ("pref_unchanged", 0),
+                ("pref_begin", 1),
+                ("pref_locked", 0),
+                ("pref_failed", 0),
+            ]
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn preference_replace_retries_a_blocked_rename_but_preserves_external_edits() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = artifact_root().join(format!("preference-rename-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("project.toml");
+        let temp = dir.join("next.tmp");
+        let original = "version = 1\n";
+        let edited = "version = 2\n";
+        let updated = "version = 3\n";
+        fs::write(&path, original).unwrap();
+        fs::write(&temp, updated).unwrap();
+        let reader = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(&path)
+            .unwrap();
+        let rows = preference_events(|| {
+            let mut trace = PreferenceTrace::begin(PreferenceKind::Ui);
+            let blocked = replace_preferences(&temp, &path, &trace).unwrap_err();
+            drop(reader);
+            retry_preference_replace(&temp, &path, original, blocked, &mut trace).unwrap();
+            trace.saved();
+        });
+        assert_eq!(rows[0..2], [("pref_begin", 2), ("pref_replace", 0)]);
+        assert!(matches!(rows[2], ("pref_replace_error", 5 | 32 | 33)));
+        assert_eq!(
+            rows[3..],
+            [
+                ("pref_retry_wait", 2),
+                ("pref_retry_wake", 1),
+                ("pref_replace", 1),
+                ("pref_saved", 1),
+            ]
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), updated);
+
+        fs::write(&path, edited).unwrap();
+        fs::write(&temp, updated).unwrap();
+        for code in [5, 32, 33] {
+            let blocked = std::io::Error::from_raw_os_error(code);
+            let mut trace = PreferenceTrace::begin(PreferenceKind::Ui);
+            let err =
+                retry_preference_replace(&temp, &path, original, blocked, &mut trace).unwrap_err();
+            assert!(err.to_string().contains("Project changed"));
+            assert_eq!(fs::read_to_string(&path).unwrap(), edited);
+        }
+        let missing = std::io::Error::from_raw_os_error(2);
+        let mut trace = PreferenceTrace::begin(PreferenceKind::Ui);
+        let err = retry_preference_replace(&temp, &path, edited, missing, &mut trace).unwrap_err();
+        assert_eq!(err.raw_os_error(), Some(2));
+        assert_eq!(fs::read_to_string(&path).unwrap(), edited);
+        fs::remove_file(&temp).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn preference_replace_persistent_lock_preserves_project_and_cleans_temporary() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = artifact_root().join(format!("preference-busy-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("project.toml");
+        let original = "version = 1\n";
+        fs::write(&path, original).unwrap();
+        let reader = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(&path)
+            .unwrap();
+        let update = toml::from_str("version = 2").unwrap();
+        let rows = preference_events(|| {
+            let mut trace = PreferenceTrace::begin(PreferenceKind::Watch);
+            assert!(publish_preferences(&path, &update, original, &mut trace).is_err());
+        });
+        assert_eq!(rows.first(), Some(&("pref_begin", 3)));
+        assert_eq!(rows.last(), Some(&("pref_failed", 5)));
+        assert_eq!(
+            rows.iter()
+                .filter_map(|&(event, ms)| (event == "pref_retry_wait").then_some(ms))
+                .collect::<Vec<_>>(),
+            [2, 4, 8, 16, 20]
+        );
+        assert_eq!(
+            rows.iter().filter(|r| r.0 == "pref_replace_error").count(),
+            6
+        );
+        drop(reader);
+        assert_eq!(fs::read_to_string(&path).unwrap(), original);
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
     }
     #[test]
     fn scoped_register_preferences_merge_concurrent_clients_and_preserve_root_ui() {

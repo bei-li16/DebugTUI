@@ -25,6 +25,11 @@ fn mix(base: Color, accent: Color) -> Color {
     }
 }
 pub(super) fn tint(f: &mut UiFrame, a: &App, rect: Rect) {
+    // Identity belongs to the selector and a faint multicore surface tint.
+    // Leave keyboard focus, breakpoints and syntax colours intact.
+    if a.snapshot.cores.len() < 2 {
+        return;
+    }
     let Some(core) = &a.snapshot.core else {
         return;
     };
@@ -34,9 +39,6 @@ pub(super) fn tint(f: &mut UiFrame, a: &App, rect: Rect) {
             let cell = &mut f.buffer_mut()[(x, y)];
             if matches!(cell.bg, theme::PANEL | theme::CANVAS | theme::RAISED) {
                 cell.set_bg(mix(cell.bg, accent));
-            }
-            if matches!(cell.fg, theme::BORDER | theme::ACCENT) {
-                cell.set_fg(accent);
             }
         }
     }

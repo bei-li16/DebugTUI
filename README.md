@@ -4,7 +4,7 @@
 
 DebugTUI 是基于 GDB/MI 的终端调试工作台，可在 PowerShell、Windows Terminal 或 VS Code 终端中使用。支持源码断点、单步、Watch、寄存器与 SVD 外设查看、单核/多核调试，以及调用工程的 Build / Download 命令。
 
-当前源码版本 **1.4.9**，支持 **Windows x64**。本版减少寄存器快照复制，优先显示搜索结果，精确命中有效缓存时减少不必要的唤醒。可从 [GitHub Latest](https://github.com/bei-li16/DebugTUI/releases/latest) 获取完整 ZIP 或 npm 包。详见 [1.4.9 更新与验证范围](docs/release-1.4.9.md)。
+当前源码版本 **1.4.10**，支持 **Windows x64**。本版支持鼠标拖动调试面板分界，更新了深色主题和源码高亮，并优化了 Windows 输入与寄存器搜索。可从 [GitHub Latest](https://github.com/bei-li16/DebugTUI/releases/latest) 获取完整 ZIP 或 npm 包。详见 [1.4.10 更新与验证范围](docs/release-1.4.10.md)。
 
 完整包内置 ARM GDB、OpenOCD、STM32F429 与 THA5102/6104/6206/6412 芯片配置及 STM32F429 SVD。THA SVD 按本地文件打包，THA5102 的 SVD 默认留空。调试时无需 Node、Python 或 VS Code 常驻。工程保存一份 `debug.toml`，通过 Probe、Chip 和 Debug cores 选择目标。多 ELF 用法见 [Bao＋VM 调试](docs/bao-multi-elf.md)。
 
@@ -49,6 +49,10 @@ debugtui
 **Project 行 Enter** 选择当前目录的调试配置，F2 浏览其他文件，F3 也可打开配置列表。顶部保留 Start、Save config、Workspace、Exit；配置行说明通过鼠标悬停或 F1 查看。Tools / profile 和 SVD file 按 **F2** 选择内置资源或外部文件；配置项溢出时可用滚轮或右侧滚动条浏览。
 
 点击源码行号设置断点；**F5** 继续、**F6** 暂停、**F10/F11** 单步；选中变量后用 **Add to Watch** 观察。多核用 **Scope All / Core** 选择控制范围，**F2** 返回配置，**Ctrl+Q** 退出。
+
+**调整调试工作区** 用鼠标左键拖动分界线中间的粗段，竖线调宽度，横线调高度。Console 顶边的 **Latest** 按钮仍可点击。右键单击分界线可单独复位，输入 `:layout-reset` 并回车可恢复全部默认比例。按 `z` 放大当前面板组，再按一次还原。
+
+各布局的分栏比例仅在本次会话中保留。调整终端大小时，工作区会按可用空间自适应，空间不足时会限制拖动范围。
 
 需要重新构建或烧录时，先配置 **Build command / Download command**，再使用工作区的 **Build / Download** 按钮。启动调试本身不会自动构建或烧录。
 

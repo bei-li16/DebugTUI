@@ -1,5 +1,5 @@
 //! Optional ConPTY search diagnostics. Only fixed stage names, timestamps,
-//! durations, counts and native wait codes are recorded. Flush after the UI
+//! durations, counts and native error codes are recorded. Flush after the UI
 //! loop, so writing the trace is outside the measured interval.
 #[cfg(windows)]
 mod platform {
@@ -22,7 +22,12 @@ mod platform {
 
     const LIMIT: usize = 65_536;
     static ACTIVE: AtomicBool = AtomicBool::new(false);
-    static EVENTS: Mutex<Vec<(i64, &'static str)>> = Mutex::new(Vec::new());
+    struct Stage {
+        ticks: i64,
+        name: &'static str,
+        batch: Option<(u64, usize)>,
+    }
+    static EVENTS: Mutex<Vec<Stage>> = Mutex::new(Vec::new());
     static WAITS: Mutex<Vec<WaitTrace>> = Mutex::new(Vec::new());
 
     pub(crate) struct Capture {
@@ -38,6 +43,7 @@ mod platform {
         let path = dir.join(format!("stages-{}.csv", std::process::id()));
         let file = File::create_new(path).ok()?;
         ACTIVE.store(true, Ordering::Release);
+        mark("pref_trace");
         Some(Capture {
             stages: file,
             waits: dir.join(format!("waits-{}.csv", std::process::id())),
@@ -66,9 +72,31 @@ mod platform {
 
     #[cold]
     fn record(ticks: i64, stage: &'static str) {
+        push(Stage {
+            ticks,
+            name: stage,
+            batch: None,
+        });
+    }
+
+    #[inline]
+    pub(crate) fn batch(name: &'static str, batch: u64, keys: usize) {
+        if enabled()
+            && let Some(ticks) = clock()
+        {
+            push(Stage {
+                ticks,
+                name,
+                batch: Some((batch, keys)),
+            });
+        }
+    }
+
+    #[cold]
+    fn push(stage: Stage) {
         let mut events = EVENTS.lock().unwrap_or_else(|e| e.into_inner());
         if events.len() < LIMIT && ACTIVE.load(Ordering::Relaxed) {
-            events.push((ticks, stage));
+            events.push(stage);
         }
     }
 
@@ -214,11 +242,20 @@ mod platform {
             ACTIVE.store(false, Ordering::Release);
             let mut events = std::mem::take(&mut *EVENTS.lock().unwrap_or_else(|e| e.into_inner()));
             let waits = std::mem::take(&mut *WAITS.lock().unwrap_or_else(|e| e.into_inner()));
-            events.sort_by_key(|&(q, _)| q);
+            events.sort_by_key(|e| e.ticks);
             let mut out = BufWriter::new(&self.stages);
-            let _ = writeln!(out, "q,event");
-            for (q, event) in events {
-                if writeln!(out, "{q},{event}").is_err() {
+            let _ = writeln!(out, "q,event,batch,keys");
+            for Stage {
+                ticks: q,
+                name: event,
+                batch,
+            } in events
+            {
+                let written = match batch {
+                    Some((id, keys)) => writeln!(out, "{q},{event},{id},{keys}"),
+                    None => writeln!(out, "{q},{event},,"),
+                };
+                if written.is_err() {
                     break;
                 }
             }
@@ -322,12 +359,107 @@ mod platform {
 }
 
 #[cfg(windows)]
-pub(crate) use platform::{WaitTrace, enabled, mark, native_wait, start};
+pub(crate) use platform::{WaitTrace, batch, enabled, mark, native_wait, start};
 
 #[cfg(not(windows))]
 pub(crate) fn mark(_: &'static str) {}
 
 #[cfg(not(windows))]
+pub(crate) fn batch(_: &'static str, _: u64, _: usize) {}
+
+#[cfg(not(windows))]
 pub(crate) fn enabled() -> bool {
     false
+}
+
+/// The pref_* stages have their own batch ID space. The begin row identifies
+/// the source, and the final row reports the number of retry waits entered.
+pub(crate) enum PreferenceKind {
+    Register = 1,
+    Ui = 2,
+    Watch = 3,
+}
+
+pub(crate) struct PreferenceTrace {
+    id: u64,
+    retries: usize,
+    outcome: &'static str,
+}
+
+impl PreferenceTrace {
+    pub(crate) fn begin(kind: PreferenceKind) -> Self {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let id = if enabled() {
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        } else {
+            0
+        };
+        let trace = Self {
+            id,
+            retries: 0,
+            outcome: "pref_failed",
+        };
+        trace.record("pref_begin", kind as usize);
+        trace
+    }
+
+    fn record(&self, stage: &'static str, value: usize) {
+        #[cfg(all(test, windows))]
+        TEST_PREFERENCES.with_borrow_mut(|events| {
+            if let Some(events) = events {
+                events.push((stage, value));
+            }
+        });
+        if self.id != 0 {
+            batch(stage, self.id, value);
+        }
+    }
+
+    pub(crate) fn mark(&self, stage: &'static str) {
+        self.record(stage, self.retries);
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn error(&self, stage: &'static str, error: &std::io::Error) {
+        self.record(stage, error.raw_os_error().unwrap_or_default() as usize);
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn retry(&mut self, delay_ms: u64) {
+        self.retries += 1;
+        self.record("pref_retry_wait", delay_ms as usize);
+    }
+
+    pub(crate) fn saved(&mut self) {
+        self.outcome = "pref_saved";
+    }
+
+    pub(crate) fn unchanged(&mut self) {
+        self.outcome = "pref_unchanged";
+    }
+}
+
+impl Drop for PreferenceTrace {
+    fn drop(&mut self) {
+        // Covers early errors as well, including lock and TOML failures.
+        self.mark(self.outcome);
+    }
+}
+
+// Avoid enabling global QPC capture in parallel unit tests.
+#[cfg(all(test, windows))]
+type PreferenceEvents = Vec<(&'static str, usize)>;
+
+#[cfg(all(test, windows))]
+thread_local! {
+    static TEST_PREFERENCES: std::cell::RefCell<Option<PreferenceEvents>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(all(test, windows))]
+pub(crate) fn preference_events(test: impl FnOnce()) -> PreferenceEvents {
+    TEST_PREFERENCES.set(Some(Vec::new()));
+    test();
+    TEST_PREFERENCES.take().unwrap()
 }

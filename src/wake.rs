@@ -53,6 +53,17 @@ impl Doorbell {
         }))
     }
 
+    /// A full UI pass following a bounded drain is itself the response to
+    /// earlier rings. Acknowledge before checking *any* of its inboxes, so
+    /// a send racing with the checks still guarantees a subsequent wake.
+    pub(crate) fn begin_drain(&self) {
+        self.0
+            .state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .rung = false;
+    }
+
     pub fn ring(&self) {
         // A batch may enqueue many events before the consumer next waits.
         // The first transition already guarantees a drain of every channel.
@@ -182,6 +193,23 @@ impl Drop for RingOnDrop {
 mod tests {
     use super::*;
     use std::{thread, time::Duration};
+
+    #[test]
+    fn voluntary_drain_consumes_old_wake_but_preserves_concurrent_work() {
+        let bell = Doorbell::for_ui();
+        let (tx, rx) = std::sync::mpsc::channel();
+        tx.send(1).unwrap();
+        bell.ring();
+        bell.begin_drain();
+        assert_eq!(rx.try_recv(), Ok(1));
+        assert!(!bell.wait(Some(Instant::now())));
+        bell.begin_drain();
+        assert!(rx.try_recv().is_err());
+        tx.send(2).unwrap();
+        bell.ring();
+        assert!(bell.wait(Some(Instant::now())));
+        assert_eq!(rx.try_recv(), Ok(2));
+    }
 
     #[test]
     fn read_checkpoint_is_bounded_and_does_not_slide_on_interrupts() {

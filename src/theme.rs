@@ -4,7 +4,7 @@ use ratatui::{
     layout::{Alignment, Layout, Rect},
     style::{Color, Modifier, Style},
     text::Line,
-    widgets::{Block, BorderType, Borders, Clear, Paragraph},
+    widgets::{Block, Borders, Clear, Paragraph},
 };
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
@@ -37,26 +37,37 @@ impl SplitCached for Layout {
     }
 }
 
-pub const CANVAS: Color = Color::Rgb(17, 21, 27);
-pub const PANEL: Color = Color::Rgb(23, 29, 37);
-pub const RAISED: Color = Color::Rgb(30, 38, 48);
-pub const HOVER: Color = Color::Rgb(39, 53, 69);
-pub const SELECTED: Color = Color::Rgb(34, 55, 76);
-pub const BORDER: Color = Color::Rgb(54, 66, 81);
-pub const TEXT: Color = Color::Rgb(221, 230, 240);
-pub const MUTED: Color = Color::Rgb(150, 166, 185);
-pub const DIM: Color = Color::Rgb(99, 115, 134);
-pub const ACCENT: Color = Color::Rgb(110, 180, 245);
-pub const GREEN: Color = Color::Rgb(143, 202, 158);
-pub const AMBER: Color = Color::Rgb(229, 188, 122);
-pub const RED: Color = Color::Rgb(237, 137, 137);
-pub const VIOLET: Color = Color::Rgb(182, 161, 228);
-pub const PC: Color = Color::Rgb(34, 54, 47);
-// Controls remain distinct from both plain and core-tinted panel surfaces.
-pub const BUTTON: Color = Color::Rgb(27, 35, 45);
-pub const BUTTON_HOVER: Color = Color::Rgb(39, 53, 69);
-pub const BUTTON_DISABLED: Color = Color::Rgb(26, 31, 39);
-pub const BUTTON_EDGE: Color = Color::Rgb(69, 87, 107);
+// Warm charcoal surfaces. Keep a separate hue for program execution so the
+// selected row, current instruction and a changed value can coexist.
+pub const CANVAS: Color = Color::Rgb(21, 20, 18);
+pub const PANEL: Color = Color::Rgb(30, 29, 26);
+pub const RAISED: Color = Color::Rgb(42, 40, 35);
+pub const HOVER: Color = Color::Rgb(56, 53, 45);
+pub const SELECTED: Color = Color::Rgb(76, 56, 29);
+pub const BORDER: Color = Color::Rgb(83, 78, 67);
+pub const TEXT: Color = Color::Rgb(237, 230, 211);
+pub const MUTED: Color = Color::Rgb(192, 183, 163);
+pub const DIM: Color = Color::Rgb(154, 147, 130);
+pub const ACCENT: Color = Color::Rgb(249, 193, 92);
+pub const GREEN: Color = Color::Rgb(116, 218, 178);
+pub const AMBER: Color = Color::Rgb(255, 159, 103);
+pub const RED: Color = Color::Rgb(255, 130, 116);
+pub const VIOLET: Color = Color::Rgb(214, 176, 232);
+pub const TYPE: Color = Color::Rgb(135, 207, 197);
+pub const STRING: Color = Color::Rgb(187, 211, 128);
+pub const COMMENT: Color = Color::Rgb(162, 171, 144);
+pub const PC: Color = Color::Rgb(30, 62, 49);
+pub const BUTTON: Color = Color::Rgb(48, 46, 40);
+pub const BUTTON_HOVER: Color = Color::Rgb(75, 67, 52);
+pub const BUTTON_DISABLED: Color = Color::Rgb(36, 35, 31);
+pub const BUTTON_EDGE: Color = Color::Rgb(90, 84, 70);
+
+pub fn inverse(color: Color) -> Style {
+    Style::default()
+        .fg(CANVAS)
+        .bg(color)
+        .add_modifier(Modifier::BOLD)
+}
 
 pub fn base() -> Style {
     Style::default().fg(TEXT).bg(CANVAS)
@@ -106,11 +117,14 @@ pub fn section(title: impl Into<Line<'static>>) -> Block<'static> {
 }
 pub fn card(title: impl Into<Line<'static>>, focused: bool) -> Block<'static> {
     Block::bordered()
-        .border_type(BorderType::Rounded)
         .style(Style::default().fg(TEXT).bg(PANEL))
         .border_style(Style::default().fg(if focused { ACCENT } else { BORDER }))
         .title(title)
-        .title_style(Style::default().fg(ACCENT).add_modifier(Modifier::BOLD))
+        .title_style(
+            Style::default()
+                .fg(if focused { ACCENT } else { TEXT })
+                .add_modifier(Modifier::BOLD),
+        )
 }
 pub fn selected(active: bool) -> Style {
     row(active, false)
@@ -158,43 +172,39 @@ pub fn control(enabled: bool, active: bool, hover: bool, tone: Color) -> Style {
         })
 }
 
-/// Use the same rounded frame as Watch's Add control. Compact layouts keep
-/// real side borders; the entire supplied rectangle remains clickable.
+/// A single line of ink even for a tall mouse target. This leaves breathing
+/// room between groups without outlining every action with a separate box.
 pub fn button(f: &mut Frame, rect: Rect, label: &str, style: Style) {
-    if rect.width == 0 || rect.height == 0 {
+    if rect.is_empty() {
         return;
     }
-    let edge = if style.fg == Some(CANVAS) {
-        style.bg.unwrap_or(ACCENT)
-    } else if style.bg == Some(SELECTED) || style.bg == Some(BUTTON_HOVER) {
+    let strip = Rect::new(rect.x, rect.y + (rect.height - 1) / 2, rect.width, 1);
+    f.render_widget(
+        Paragraph::new(label)
+            .alignment(Alignment::Center)
+            .style(style),
+        strip,
+    );
+}
+
+/// Pane names retain side markers so navigation is distinct from actions
+/// even in a monochrome terminal.
+pub fn tab(f: &mut Frame, rect: Rect, label: &str, style: Style) {
+    if rect.is_empty() {
+        return;
+    }
+    let strip = Rect::new(rect.x, rect.y + (rect.height - 1) / 2, rect.width, 1);
+    let edge = if style.bg == Some(ACCENT) || style.bg == Some(SELECTED) {
         ACCENT
-    } else if style.bg == Some(BUTTON_DISABLED) {
-        DIM
     } else {
         BUTTON_EDGE
     };
-    let block = Block::bordered()
-        .border_type(BorderType::Rounded)
-        .borders(if rect.height >= 3 {
-            Borders::ALL
-        } else {
-            Borders::LEFT | Borders::RIGHT
-        })
-        // The frame inherits its parent's background. Only the interior is
-        // filled, so the terminal cells outside the rounded outline stay clear.
-        .border_style(Style::default().fg(edge))
-        .style(Style::default().fg(TEXT));
-    let inner = block.inner(rect);
-    f.render_widget(block, rect);
-    if inner.width > 0 && inner.height > 0 {
-        f.buffer_mut().set_style(inner, style);
-        f.render_widget(
-            Paragraph::new(label)
-                .alignment(Alignment::Center)
-                .style(style),
-            Rect::new(inner.x, inner.y + (inner.height - 1) / 2, inner.width, 1),
-        );
-    }
+    let block = Block::default()
+        .borders(Borders::LEFT | Borders::RIGHT)
+        .border_style(Style::default().fg(edge));
+    let inner = block.inner(strip);
+    f.render_widget(block, strip);
+    button(f, inner, label, style);
 }
 
 /// Dim the actual rendered cells; leave every popup opaque and legible.
@@ -235,7 +245,47 @@ mod tests {
     use ratatui::{Terminal, backend::TestBackend};
 
     #[test]
-    fn button_fill_is_confined_to_interior_in_every_state_and_size() {
+    fn text_and_debug_markers_retain_contrast_on_their_surfaces() {
+        fn luminance(color: Color) -> f64 {
+            let Color::Rgb(r, g, b) = color else {
+                panic!("expected true color")
+            };
+            let linear = |v: u8| {
+                let x = f64::from(v) / 255.0;
+                if x <= 0.04045 {
+                    x / 12.92
+                } else {
+                    ((x + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+        }
+        let check = |fg, bg| {
+            let (a, b) = (luminance(fg), luminance(bg));
+            let ratio = (a.max(b) + 0.05) / (a.min(b) + 0.05);
+            assert!(
+                ratio >= 4.5,
+                "{fg:?} on {bg:?} has only {ratio:.2}:1 contrast"
+            );
+        };
+        for bg in [PANEL, SELECTED, PC] {
+            for fg in [
+                TEXT, MUTED, ACCENT, TYPE, VIOLET, AMBER, STRING, COMMENT, GREEN, RED,
+            ] {
+                check(fg, bg);
+            }
+        }
+        for bg in [PANEL, CANVAS, RAISED, BUTTON_DISABLED] {
+            check(DIM, bg);
+        }
+        check(TEXT, BUTTON_HOVER);
+        for bg in [ACCENT, GREEN, RED] {
+            check(CANVAS, bg);
+        }
+    }
+
+    #[test]
+    fn button_fill_is_confined_to_middle_row_in_every_state_and_size() {
         for height in [1, 3] {
             for style in [
                 control(true, false, false, TEXT),
@@ -255,12 +305,13 @@ mod tests {
                 let buffer = terminal.backend().buffer();
                 for y in rect.y..rect.bottom() {
                     for x in rect.x..rect.right() {
-                        let border = x == rect.x
-                            || x == rect.right() - 1
-                            || (height == 3 && (y == rect.y || y == rect.bottom() - 1));
                         assert_eq!(
                             buffer[(x, y)].bg,
-                            if border { PANEL } else { style.bg.unwrap() }
+                            if y == rect.y + height / 2 {
+                                style.bg.unwrap()
+                            } else {
+                                PANEL
+                            }
                         );
                     }
                 }

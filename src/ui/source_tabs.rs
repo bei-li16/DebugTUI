@@ -1049,8 +1049,14 @@ mod tests {
             .find(|(_, pane)| *pane == pane::WATCH)
             .unwrap()
             .0;
+        let center = watch.x + (120 - watch.x) / 2;
         for x in watch.x..120 {
-            assert_eq!(terminal.backend().buffer()[(x, watch.y - 1)].symbol(), "─");
+            let line = if x.abs_diff(center) <= 1 {
+                "━"
+            } else {
+                "─"
+            };
+            assert_eq!(terminal.backend().buffer()[(x, watch.y - 1)].symbol(), line);
         }
         click(&mut a, close, None);
         assert!(a.sources.documents.is_empty());

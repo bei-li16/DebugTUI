@@ -21,9 +21,9 @@
 \definecolor{accent}{HTML}{A65028}
 \definecolor{pale}{HTML}{F2F5F7}
 \definecolor{line}{HTML}{B7C8D2}
-\newcommand{\ManualVersion}{1.4.9}
-\newcommand{\ManualRevisionDate}{2026-12-30}
-\hypersetup{pdftitle={DebugTUI 用户手册：实现、架构与嵌入式调试},pdfauthor={DebugTUI 工程文档},pdfsubject={v\ManualVersion{} · 寄存器搜索、快照传递与缓存唤醒}}
+\newcommand{\ManualVersion}{1.4.10}
+\newcommand{\ManualRevisionDate}{2027-01-01}
+\hypersetup{pdftitle={DebugTUI 用户手册：实现、架构与嵌入式调试},pdfauthor={DebugTUI 工程文档},pdfsubject={v\ManualVersion{} · 调试工作区分栏、终端显示与寄存器搜索}}
 \ctexset{section={format=\Large\bfseries\color{ink}},subsection={format=\large\bfseries\color{ink}}}
 \pagestyle{fancy}\fancyhf{}
 \fancyhead[L]{\small\sffamily DebugTUI / User Manual}
@@ -73,8 +73,8 @@
 \vfill
 \begin{tabular}{@{}ll}
 工程版本 & \ManualVersion{} / 工程配置 version = 3\\
-源码基线 & \code{v1.4.8}（\code{1e56ddb}）\\
-修订范围 & 寄存器搜索、快照传递与缓存唤醒\\
+源码基线 & \code{v1.4.9}（\code{47111e9}）\\
+修订范围 & 调试工作区分栏、终端显示与寄存器搜索\\
 修订日期 & \ManualRevisionDate{}（Asia/Singapore）\\
 适用平台 & Windows x64\\
 文档附件 & \texttt{debugtui-usermanual-\ManualVersion}（PDF / TeX）
@@ -86,7 +86,7 @@
 \addcontentsline{toc}{section}{阅读说明与证据范围}
 本手册面向使用者、芯片适配人员和维护者，以本地 Rust 实现、TOML、板级脚本和测试证据说明调试链路。第三方 OpenOCD/GDB 按实际版本及接口分析，不属于 DebugTUI 自研代码。
 
-1.4.9 减少寄存器快照复制，优先处理搜索结果。暂停时，精确命中有效缓存可立即显示，缓存失效后重新检查访问条件。读取合并仍为 30 ms，偏好保存仍为 300 ms。验证范围与附件摘要见 \code{validation-1.4.9.json} 和 \path{SHA256SUMS.txt}。
+1.4.10 更新工作台配色和终端输入输出。拖动面板分界线可调整大小，右键复位单条分界线，\code{:layout-reset} 恢复全部比例。寄存器读取合并仍为 30 ms，偏好保存仍为 300 ms。验收结果与附件摘要见 \code{validation-1.4.10.json} 和 \path{SHA256SUMS.txt}。
 
 本版保留 1.4.6 的 THA 退出检查。选择 \code{resume} 时，随包的 OpenOCD 脚本在断开前核对所选核心的运行状态，详见第\ref{sec:exit-policy}节。
 
@@ -188,7 +188,7 @@ Symbol images 中的 Save config/Ctrl+S 直接保存工程，包含尚未按 Ent
 \newsection{安装、首次启动与日常工作流}
 
 \subsection{准备材料、安装与升级}
-准备匹配的 ELF、探针驱动和板级连接。没有专用芯片描述时也可使用 Generic GDB。以下 PowerShell 示例安装 1.4.9。安装包、EXE 与校验和应来自同一版本。
+备好匹配的 ELF、探针驱动与板卡。缺少芯片描述时可选 Generic GDB。用 PowerShell 安装 1.4.10 时，请核对安装包、EXE 与校验和的版本。
 \par\noindent\begin{minipage}{\linewidth}
 \begin{lstlisting}
 $base = "https://github.com/bei-li16/DebugTUI/releases/"
@@ -199,17 +199,17 @@ if ($LASTEXITCODE -ne 0 -or !$helpText.Trim()) { throw "npm help failed" }
 if ($helpText -cmatch '(?<![\w-])--allow-scripts(?=[\s=\]]|$)') {
   $opts += "--allow-scripts=@debugtui/cli"
 }
-$asset = $base + "download/v1.4.9/debugtui-cli.tgz"
+$asset = $base + "download/v1.4.10/debugtui-cli.tgz"
 npm.cmd @opts $asset
 debugtui --version
-# debugtui 1.4.9
+# debugtui 1.4.10
 # Optional commands: latest release, local archive, or uninstall
 # npm.cmd @opts ($base + "latest/download/debugtui-cli.tgz")
-# npm.cmd @opts ./debugtui-cli-1.4.9.tgz
+# npm.cmd @opts ./debugtui-cli-1.4.10.tgz
 # npm.cmd uninstall -g @debugtui/cli
 \end{lstlisting}
 \end{minipage}\par
-便携用户完整解压 \path{debugtui-1.4.9-win-x64.zip} 后运行 EXE。升级前正常退出旧程序。用 \code{Get-Command debugtui -All} 排查 PATH 中多份安装，并核对附件 \path{SHA256SUMS.txt}。保留工程 TOML 和包外用户扩展。使用 THA 时请同步升级 EXE、芯片配置和 OpenOCD 脚本，单独替换 EXE 无法启用新的退出检查。
+便携用户完整解压 \path{debugtui-1.4.10-win-x64.zip} 后运行 EXE。升级前正常退出旧程序。用 \code{Get-Command debugtui -All} 排查 PATH 中多份安装，并核对附件 \path{SHA256SUMS.txt}。保留工程 TOML 和包外用户扩展。使用 THA 时请同步升级 EXE、芯片配置和 OpenOCD 脚本，单独替换 EXE 无法启用新的退出检查。
 
 用户目录默认是 \path{%LOCALAPPDATA%/debugtui/profiles}，也可用 \code{DEBUGTUI_CONFIG_DIR} 指定根目录。npm 的 postinstall 调用 \code{debugtui --init-profiles} 初始化/校验扩展；已有客户文件保留，不连接板卡。缺少 SVD 时可继续基础调试，外设视图需另行提供匹配文件；可选 THA6 SVD 是否随包以具体 Release 清单为准。本手册 PDF/TeX 与运行包里的 Markdown 文档分别交付。
 
@@ -342,9 +342,9 @@ Exit / Ctrl+Q & 直接结束程序并执行正常清理；无需先进入调试�
 \src{\path{src/launch.rs}: Document、Setup、字段提示及相对路径；\path{src/launch/choices.rs}: 项目与资源选择；\path{src/ui.rs}: 启动和退出路由。}
 
 \subsection{按钮、焦点与保存行为}
-0.9.3 使用深蓝灰分层面板、蓝色焦点和真实圆角边框。按钮、搜索框只填充边框内部，悬停、按下和输入反馈也不会给圆角外围染色；禁用项灰显，核心选择保留独立身份色，工作区背景仅施加轻微核心色调。范围包括 Setup 顶部、Project/运行控制工具栏、核心切换、源码页签、检查器与 Watch/Locals。
+暖炭灰背景上，琥珀色标出焦点和选中项，绿底与箭头标出当前指令行。鼠标悬停时，键盘选中项仍然可见。灰显按钮不可用。
 
-普通窗口使用三行完整圆角按钮，短窗口保留单行左右边框及原点击区域。宽屏横向排列 Project 操作、核心选择与 Symbols 搜索，并在源码和 Inspector 上方共用调试操作栏；两侧页签对齐。窄面板使用 Regs / Periph 短标签，内容标题仍显示全称；窄窗口保留换行和紧凑布局。Setup 默认选中 Project，箭头不进入顶部按钮，Tab 仍可访问按钮。
+操作按钮的文字在点击区域内单行居中，面板页签两侧有竖线。宽屏可将 Project 操作、核心选择与 Symbols 搜索并排显示。窄面板中 Regs / Periph 是寄存器和外设页签的简称。Setup 默认选中 Project，方向键遍历可用字段，Tab 可到达顶部按钮。
 
 Setup 在重绘时复用已解析的表单和 CPU 提示。草稿或工程路径变化后重新生成预览，重绘时按需检查依赖文件的修改时间与大小。保存、校验及启动仍独立解析配置。
 
@@ -366,19 +366,35 @@ Setup 在重绘时复用已解析的表单和 CPU 提示。草稿或工程路径
 \newsection{工作台、快捷键与控制台}
 \begin{figure}[H]\centering
 \begin{tikzpicture}[x=1cm,y=1cm]
-\draw[fill=pale,draw=line,rounded corners] (0,0) rectangle (15,8.2);
-\node[align=left,font=\small] at (7.5,7.65) {版本 / 会话状态 / endpoint / 当前核心};
-\draw[line] (0,7.1)--(15,7.1);
-\node[font=\small] at (7.5,6.75) {Project：Setup · Build · Download　　执行：Run · Continue · Pause · Step};
-\draw[line] (0,6.3)--(15,6.3);
-\draw[line] (9,2.0)--(9,6.3);\draw[line] (9,3.8)--(15,3.8);
-\node[align=center] at (4.5,4.2) {Source / Asm / Files / Log\\[4mm]源码标签、PC、断点、独立滚动};
-\node[align=center,font=\small] at (12,5.15) {System Regs / Peripherals\\Stack / Memory / Breaks};
-\node[align=center,font=\small] at (12,2.9) {Watch / Locals\\表达式输入、成员树、LIVE};
-\draw[line] (0,2)--(15,2);\node[font=\small] at (7.5,1.25) {Console 输出历史 / 跟随开关 / 新消息计数};
-\draw[line] (0,0.65)--(15,0.65);\node[font=\small,anchor=west] at (0.3,0.32) {gdb> 原始命令或 :工作台命令};
+\definecolor{workbg}{HTML}{151412}
+\definecolor{workpanel}{HTML}{1E1D1A}
+\definecolor{workfg}{HTML}{EDE6D3}
+\definecolor{workedge}{HTML}{9A9382}
+\definecolor{workfocus}{HTML}{F9C15C}
+\definecolor{workpc}{HTML}{74DAB2}
+\fill[workbg] (0,0) rectangle (15,8.2);
+\fill[workpanel] (0,2) rectangle (15,6.3);
+\begin{scope}[every node/.style={font=\small,text=workfg,align=center}]
+\node[anchor=west] at (0.22,7.68) {DebugTUI \quad Project \quad Setup \quad Build \quad Download};
+\node[anchor=east,text=workpc] at (14.78,7.68) {STOPPED};
+\draw[workedge] (0.3,7.16)--(14.7,7.16);
+\node at (7.5,6.74) {核心选择 \quad Scope \quad Symbols 搜索};
+\node[text=workfocus] at (4.5,5.84) {Source \quad Asm \quad Files \quad Log};
+\node at (4.5,5.10) {Run \quad Continue \quad Pause \quad Step};
+\node at (4.5,4.10) {源码标签、行号与断点};
+\node[text=workpc] at (4.5,3.35) {当前指令所在行};
+\node at (12,5.05) {System Regs / Peripherals\\[2mm]Stack / Memory / Breaks};
+\node at (12,2.9) {Watch / Locals\\[2mm]表达式、成员树与实时值};
+\draw[workedge] (9,2)--(9,6.3) (9,3.8)--(15,3.8) (0,2)--(15,2);
+\draw[workfocus,line width=2pt] (9,3.74)--(9,4.56) (11.55,3.8)--(12.45,3.8) (7,2)--(8,2);
+\node[anchor=west,fill=workbg] at (0.32,2) {Console};
+\node[anchor=east,fill=workbg] at (14.7,2) {LIVE · Latest};
+\node at (7.5,1.29) {控制台输出与历史记录};
+\draw[workedge] (0.3,0.71)--(14.7,0.71);
+\node[anchor=west] at (0.22,0.35) {gdb> 原始命令或工作台命令};
+\end{scope}
 \end{tikzpicture}
-\caption{工作台逻辑布局示意；面板比例随终端大小调整，并非实板截图。}
+\caption{双栏工作台示意。图中金色粗段标出三处拖动位置，实际界面在悬停时高亮。}
 \end{figure}
 
 \noindent\begin{tabularx}{\linewidth}{@{}P{47mm}Y@{}}\toprule
@@ -395,18 +411,22 @@ Ctrl+T & 多核工作区切换当前检查核\\
 f / 右键 & 选中数值的格式菜单；Watch/外设中再按 r 可配置内存通道\\\bottomrule
 \end{tabularx}
 
-三组面板分别保存活动标签；点击右侧标签不切走源码。窄于 100 列时只显示当前焦点所属面板组，建议使用至少 120×36 的终端获得完整工作台。滚轮和滚动条作用于所在视图。Console 向上浏览后停止跟随，End 回到实时输出；输入区保持独立。
-\src{\path{src/ui.rs}: PANES、HELP、key、mouse；\path{src/ui/render.rs}；\path{src/ui/console.rs}。}
+建议使用 120×36 终端。通常左右分栏，宽而矮时可显示三栏。少于 100 列时，空间充足则上下排列，否则只显示当前面板组。各组独立保留活动页签。
+
+\textbf{调整分区。} 左键按住分界线中间的粗段，左右拖竖线调宽，上下拖横线调高。空间不足时拖动范围会受限。右键单击分界线可单独复位，输入 \code{:layout-reset} 并回车恢复全部默认比例。比例仅在本次会话保留，不写入工程。
+
+向上滚动 Console 可查历史。按 End 或点顶边的 Latest 恢复跟随，调整高度时请避开该按钮。
+\src{\path{src/ui/render.rs}、\path{src/ui/splitters.rs}、\path{src/ui/console.rs}、\path{src/ui.rs}。}
 
 
 \Needspace{9\baselineskip}
 \subsection{视图直达、放大、帮助与外观}
 \label{sec:workspace-extras}
-Alt+1 至 Alt+9 依次直达 Source、Asm、Files、Log、System Regs、Peripherals、Stack、Memory、Breaks；Alt+0 到 Watch，Alt+- 到 Locals。Tab/Shift+Tab 按同一顺序切换焦点。未处于文本输入时按 z 或执行 \code{:zoom}，让当前面板组占满工作区；再执行恢复。该操作只改变布局，不修改目标状态。
+Alt+1 至 Alt+9 依次直达 Source、Asm、Files、Log、System Regs、Peripherals、Stack、Memory、Breaks，Alt+0 到 Watch，Alt+- 到 Locals。Tab/Shift+Tab 切换焦点。退出文本输入后按 z 或执行 \code{:zoom}，放大当前面板组，再执行一次还原。
 
-\code{?} 打开快捷键帮助，Ctrl+P/Help 打开命令列表；帮助中 Tab 切换到 Commands。输入文字筛选，Enter/点击执行无参数命令，需要参数的命令先填入 Console 等待补全输入。Esc 关闭。所有冒号命令及别名见附录~\ref{sec:commands-complete}，不要求记住隐藏入口。
+\code{?} 打开帮助，Tab 切至 Commands。Ctrl+P 或 Help 可直接打开命令列表。键入文字筛选，Enter 或点击执行，需参数的命令在 Console 补全。Esc 关闭。详见附录~\ref{sec:commands-complete}。
 
-\code{:appearance} 选择 Off/Subtle/Full 动画及 Unicode/ASCII 效果；也可用 \code{:animations off}、\code{:animations subtle}、\code{:animations full} 保存动画模式。动画表示选择、反馈或真实状态轨迹，不改变采样值、执行时序或硬件能力。\code{ui.animations} 默认 subtle，\code{ui.unicode} 默认 true；动画不是 Trace 播放功能。Console 输入、Watch 输入和 Symbols 输入分别保持自己的焦点/缓冲，输入时按键优先用于编辑。
+用 \code{:appearance} 选择动画和 Unicode 或 ASCII 效果。要保存动画模式，输入 \code{:animations} 后接 off、subtle 或 full，例如 \code{:animations off}。默认 \code{ui.animations} 为 subtle，\code{ui.unicode} 为 true。动画不改变采样值。Console、Watch 和 Symbols 各自保留输入内容，输入时按键优先用于编辑。
 \src{\path{src/ui.rs}: PANE\_ORDER、SHORTCUTS、command；\path{src/ui/formats.rs}；\path{src/ui/effects.rs}。}
 
 
@@ -637,7 +657,7 @@ M7 cache & 查看/读取 I/D cache 身份配置；CSSELR 临时选择必须恢�
 Cancel read / Esc & 非搜索模式取消当前核读取；搜索模式 Esc 先退出搜索。当前原子事务完成恢复后停止后续项并丢弃该批新样本。\\
 Edit value & 进入预览/应用流程，见第\ref{sec:um-writing}节；有定义、有值和 RW 均不等于有 writer。\\\bottomrule
 \end{longtable}
-首次显示或恢复查询时，程序自动读取可见且获准的项，仍检查读副作用、权限和能力。目标暂停且寄存器 ID 精确匹配时，可提前显示有效缓存，无需额外读取。组、寄存器和位域可分别展开。位域从父值解码，切换格式不写目标。
+首次显示或恢复查询时，按副作用、权限和能力检查可见项，获准后自动读取。暂停时精确匹配 ID 可先显示有效缓存。位域从父值解码，切换格式不写目标。Windows 保存偏好遇到短暂占用会重试，检测到外部修改则停止替换。
 
 
 \Needspace{9\baselineskip}
@@ -1785,10 +1805,10 @@ core1-only 在 Setup 直接选 [1]，无需再复制配置并手改端口。前�
 
 真实停止后，DebugTUI 用 PC、ELF 可执行 section 和停止前程序 CPSR 识别执行镜像；选中调用者帧时另识别帧的归属。Bao 与 VM 的符号持续保留，跨 HVC/虚拟中断时无需先移除一个 ELF 再加载另一个。\textbf{浏览另一个镜像只改变显示，不使 CPU 跳转，也不隐式暂停、复位、下载或重连。}运行中显示最后已知身份，不提供逐指令 Trace。
 
-以下为 1.4.9 的日常入口，在实际的 B 根目录执行。历史验收表保留原版本。
+以下为 1.4.10 的日常入口，在实际的 B 根目录执行。历史验收表保留原版本。
 \begin{lstlisting}
 debugtui --version
-# debugtui 1.4.9
+# debugtui 1.4.10
 debugtui --project .\debug-multi-images.toml
 \end{lstlisting}
 直接运行 \code{debugtui} 仍读取当前目录默认项目 \code{debug.toml} 并进入 Setup；默认文件若是旧单 ELF 配置，不会自动变成多 ELF 工程。可在 Setup 的 Project 行选择 \code{debug-multi-images.toml}，也可使用上面的显式命令。PowerShell 独立终端即可使用，无需 VS Code、外部 Python 服务或另外安装辅助 GDB。
@@ -3313,7 +3333,8 @@ Console 中的命令 & 操作、参数与限制\\\midrule\endhead
 \code{:register-definitions} / \code{:register-probe} / \code{:register-status} & Target/All definitions、能力采样、当前对象详情。\\
 \code{:register-cancel} / \code{:register-bank-read} & 取消本核读批次 / 读取当前适用的 selector bank。\\
 \code{:mpu [m|el1|el2]}；\code{:cache} & M 核用 m，R52 用 el1/el2；MPU/cache 总览打开只看缓存，显式 Read 才发事务。\\
-\code{:appearance}；\code{:animations off|subtle|full}；\code{:zoom} & 外观面板、动画模式、当前面板组放大。\\\bottomrule
+\code{:appearance}；\code{:animations off|subtle|full}；\code{:zoom} & 外观面板、动画模式、当前面板组放大。\\
+\code{:layout-reset} & 恢复所有分界线的默认比例。右键单击分界线仅复位该处。\\\bottomrule
 \end{longtable}
 未列在快捷命令弹窗中的兼容别名仍可在 Console 输入；无冒号输入按原始 GDB 命令处理。命令参数包含空格时，open/elf/break 的外层双引号会去除；不要由此推断所有命令都支持完整 shell 引号语法。
 

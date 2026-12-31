@@ -323,30 +323,25 @@ fn wash(f: &mut UiFrame, rect: Rect, color: Color, amount: f64) {
         }
     }
 }
-// Hover, press and input animations must respect the same interior as the
-// rounded control renderer; washing its bounding rectangle exposes corners.
+// Keep hover and press feedback on the label of a tall button. An input
+// field instead has a full rectangular border and a multi-cell interior.
 fn wash_control(f: &mut UiFrame, rect: Rect, color: Color, amount: f64) {
     let rect = rect.intersection(f.area());
     if rect.is_empty() {
         return;
     }
-    let framed = f.buffer_mut()[(rect.x, rect.y)].symbol();
-    let interior = if framed == "╭" && rect.height >= 3 {
+    let middle = rect.y + (rect.height - 1) / 2;
+    let interior = if rect.height >= 3 && f.buffer_mut()[(rect.x, rect.y)].symbol() == "┌" {
         Rect::new(
             rect.x + 1,
             rect.y + 1,
             rect.width.saturating_sub(2),
             rect.height - 2,
         )
-    } else if framed == "│" {
-        Rect::new(
-            rect.x + 1,
-            rect.y,
-            rect.width.saturating_sub(2),
-            rect.height,
-        )
+    } else if f.buffer_mut()[(rect.x, middle)].symbol() == "│" {
+        Rect::new(rect.x + 1, middle, rect.width.saturating_sub(2), 1)
     } else {
-        rect
+        Rect::new(rect.x, middle, rect.width, 1)
     };
     wash(f, interior, color, amount);
 }
@@ -499,8 +494,10 @@ pub(super) fn paint(f: &mut UiFrame, a: &mut App) {
             wash_control(f, r, theme::ACCENT, 0.08 * (1.0 - p));
         }
         wash_control(f, r, theme::RED, a.fx.amount("error") * 0.15);
-        if r.width > 0 && r.height > 0 {
-            f.buffer_mut()[(r.x, r.y)].fg = mix(theme::ACCENT, theme::TEXT, a.fx.amount("submit"));
+        let submit = a.fx.amount("submit");
+        if submit > 0.0 && !r.is_empty() {
+            let cell = &mut f.buffer_mut()[(r.x, r.y)];
+            cell.fg = mix(cell.fg, theme::TEXT, submit);
         }
     }
     let connection = a.fx.amount("connected");

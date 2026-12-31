@@ -1,5 +1,6 @@
 use super::*;
 use ratatui::widgets::Borders;
+use splitters::Split;
 
 const ACTIONS: [(&str, &str); 10] = [
     ("▶ Run", "run"),
@@ -78,8 +79,8 @@ fn project_bar(f: &mut UiFrame, a: &mut App, rect: Rect) {
     }
 }
 
-// Full frames need three terminal rows. Keep the existing compact layout when
-// the terminal is short so the source and inspector still have usable space.
+// Leave space around the main navigation on tall terminals. Dense action
+// lists use one row per line, even when the available width forces wrapping.
 fn control_height(f: &UiFrame) -> u16 {
     if f.area().height >= 36 { 3 } else { 1 }
 }
@@ -133,8 +134,13 @@ fn tabs(f: &mut UiFrame, a: &mut App, rect: Rect, panes: &[usize], selected: usi
             width.min(rect.right().saturating_sub(x)),
             height.min(rect.bottom() - y),
         );
-        let style = theme::chip(pane == selected, hovered(a, hit));
-        theme::button(f, hit, label, style);
+        let over = hovered(a, hit);
+        let style = if pane == selected && pane == a.pane && !a.input_active() {
+            theme::inverse(theme::ACCENT)
+        } else {
+            theme::control(true, pane == selected, over, theme::MUTED)
+        };
+        theme::tab(f, hit, label, style);
         a.pane_hits.push((hit, pane));
         x += width + 1;
     }
@@ -147,13 +153,11 @@ fn toolbar(
     actions: &[(&str, &'static str)],
     height: u16,
 ) {
-    theme::surface(f, rect, theme::PANEL);
     let mut x = rect.x;
     let mut y = rect.y;
     let height = height.min(rect.height);
     for &(label, command) in actions {
-        let text = format!(" {label} ");
-        let width = unicode_width::UnicodeWidthStr::width(text.as_str()) as u16;
+        let width = unicode_width::UnicodeWidthStr::width(label) as u16 + 2;
         if x > rect.x && x + width > rect.right() {
             y += height;
             x = rect.x;
@@ -464,6 +468,7 @@ fn source(f: &mut UiFrame, a: &mut App, rect: Rect) {
         let pc = i + 1 == a.snapshot.frame.line as usize && current_file;
         let selected = i == a.source_line;
         let bp = breakpoint_lines.contains(&(i + 1));
+        let disabled_bp = disabled_lines.contains(&(i + 1));
         let bg = if pc {
             theme::PC
         } else if selected {
@@ -483,7 +488,7 @@ fn source(f: &mut UiFrame, a: &mut App, rect: Rect) {
             },
             if bp {
                 "●"
-            } else if disabled_lines.contains(&(i + 1)) {
+            } else if disabled_bp {
                 "○"
             } else {
                 " "
@@ -503,6 +508,15 @@ fn source(f: &mut UiFrame, a: &mut App, rect: Rect) {
             })),
             Rect::new(a.source_rect.x, y, gutter, 1),
         );
+        // The PC and breakpoint occupy separate cells, including when the
+        // debugger stopped on that very breakpoint.
+        if gutter >= 2 && (bp || disabled_bp) {
+            f.buffer_mut()[(a.source_rect.x + 1, y)].set_fg(if bp {
+                theme::RED
+            } else {
+                theme::DIM
+            });
+        }
         let mut comment = a.source_comments.get(i).copied().unwrap_or(false);
         let selection = range.and_then(|(start, end)| {
             (i >= start.row && i <= end.row).then_some((
@@ -596,7 +610,7 @@ fn main_panel(f: &mut UiFrame, a: &mut App, rect: Rect, shared_actions: bool) {
     let toolbar_height = if shared_actions {
         0
     } else {
-        wrapped_height(&labels, rect.width, button_height)
+        wrapped_height(&labels, rect.width, 1)
     };
     let rows = Layout::vertical([
         Constraint::Length(button_height),
@@ -614,7 +628,7 @@ fn main_panel(f: &mut UiFrame, a: &mut App, rect: Rect, shared_actions: bool) {
     };
     tabs(f, a, tab_area, &MAIN_PANES, a.main_pane, button_height);
     if !shared_actions {
-        toolbar(f, a, rows[1], &actions, button_height);
+        toolbar(f, a, rows[1], &actions, 1);
     }
     source_text::buttons(f, a, rows[0]);
     let title = match a.main_pane {
@@ -669,11 +683,11 @@ fn main_panel(f: &mut UiFrame, a: &mut App, rect: Rect, shared_actions: bool) {
 fn side_panel(f: &mut UiFrame, a: &mut App, rect: Rect, compact: bool, variables: bool) {
     theme::surface(f, rect, theme::PANEL);
     if variables && (compact || rect.height <= 12) && VARIABLE_PANES.contains(&a.pane) {
-        variable_panel(f, a, rect);
+        variable_panel(f, a, rect, true);
         return;
     }
     let labels = SIDE_PANES.map(|i| pane_label(i, rect.width));
-    let button_height = if rect.height >= 18 {
+    let button_height = if rect.height >= 18 && wrapped_height(&labels, rect.width, 1) == 1 {
         control_height(f)
     } else {
         1
@@ -688,12 +702,19 @@ fn side_panel(f: &mut UiFrame, a: &mut App, rect: Rect, compact: bool, variables
     } else {
         0
     };
-    let rows = Layout::vertical([
-        Constraint::Length(tab_height),
-        Constraint::Min(1),
-        Constraint::Length(local_height),
-    ])
-    .split_cached(rect);
+    let [inspector, locals] = if local_height > 0 {
+        a.splits.rows(
+            Split::Variables,
+            rect,
+            rect.height - local_height,
+            tab_height + 4,
+            6,
+        )
+    } else {
+        [rect, Rect::default()]
+    };
+    let rows = Layout::vertical([Constraint::Length(tab_height), Constraint::Min(1)])
+        .split_cached(inspector);
     tabs(f, a, rows[0], &SIDE_PANES, a.side_pane, button_height);
     let title = match a.side_pane {
         pane::STACK => " Stack · click / Enter selects frame ",
@@ -831,15 +852,19 @@ fn side_panel(f: &mut UiFrame, a: &mut App, rect: Rect, compact: bool, variables
     view(f, a, a.side_pane, inner);
     a.side_rect = a.view_rects[a.side_pane];
     if local_height > 0 {
-        variable_panel(f, a, rows[2]);
+        variable_panel(f, a, locals, true);
     }
 }
 
-fn variable_panel(f: &mut UiFrame, a: &mut App, rect: Rect) {
+fn variable_panel(f: &mut UiFrame, a: &mut App, rect: Rect, top_rule: bool) {
     theme::surface(f, rect, theme::PANEL);
-    let divider = section("");
-    let inner = divider.inner(rect);
-    f.render_widget(divider, rect);
+    let inner = if top_rule {
+        let divider = section("");
+        f.render_widget(&divider, rect);
+        divider.inner(rect)
+    } else {
+        rect
+    };
     let watch = a.variable_pane == pane::WATCH;
     let tab_height = if inner.height >= 11 + u16::from(watch) {
         control_height(f)
@@ -900,16 +925,21 @@ fn variable_panel(f: &mut UiFrame, a: &mut App, rect: Rect) {
         } else {
             a.selections[pane::WATCH]
         };
-        f.render_widget(
-            Paragraph::new(a.access_caption(pane::WATCH, selected))
+        if rows[1].width - width >= 8 {
+            f.render_widget(
+                Paragraph::new(watch::fit_width(
+                    &a.access_caption(pane::WATCH, selected),
+                    usize::from(rows[1].width - width),
+                ))
                 .style(Style::default().fg(theme::MUTED)),
-            Rect::new(
-                rows[1].x + width,
-                rows[1].y,
-                rows[1].width - width,
-                rows[1].height,
-            ),
-        );
+                Rect::new(
+                    rows[1].x + width,
+                    rows[1].y,
+                    rows[1].width - width,
+                    rows[1].height,
+                ),
+            );
+        }
     } else {
         toolbar(f, a, rows[1], &[("Edit value", "edit-value")], 1);
     }
@@ -923,13 +953,21 @@ fn variable_panel(f: &mut UiFrame, a: &mut App, rect: Rect) {
         input_box(
             f,
             a.watch_input_rect,
-            "Watch expression",
+            if a.watch_input_rect.width < 36 {
+                "Watch"
+            } else {
+                "Watch expression"
+            },
             &a.watch_input,
             InputState {
                 focused: a.watch_editing,
                 hovered: hovered(a, a.watch_input_rect),
             },
-            "Variable / expression...",
+            if a.watch_input_rect.width < 36 {
+                "Expression"
+            } else {
+                "Variable / expression..."
+            },
             "Tab complete · Enter add",
         );
         let hit = Rect::new(
@@ -974,7 +1012,6 @@ pub(super) fn input_box(
         theme::RAISED
     };
     let mut border = Block::bordered()
-        .border_type(ratatui::widgets::BorderType::Rounded)
         .borders(if full {
             Borders::ALL
         } else {
@@ -983,15 +1020,18 @@ pub(super) fn input_box(
         .border_style(Style::default().fg(if state.focused || state.hovered {
             theme::ACCENT
         } else {
-            theme::MUTED
+            theme::BORDER
         }))
-        // As with buttons, leave the frame on the parent surface and apply the
-        // field background only inside the rounded border.
+        // Reserve the focus colour for the active field.
         .style(Style::default());
     if full {
         border = border.title(format!(" {label} ")).title_style(
             Style::default()
-                .fg(theme::ACCENT)
+                .fg(if state.focused || state.hovered {
+                    theme::ACCENT
+                } else {
+                    theme::MUTED
+                })
                 .add_modifier(Modifier::BOLD),
         );
     }
@@ -1030,9 +1070,8 @@ pub(super) fn input_line(
     } else {
         0
     };
-    let available = area
-        .width
-        .saturating_sub(prefix.len() as u16 + 1 + hint_width) as usize;
+    let prefix_width = unicode_width::UnicodeWidthStr::width(prefix) as u16;
+    let available = area.width.saturating_sub(prefix_width + 1 + hint_width) as usize;
     let mut start = 0;
     let mut width = unicode_width::UnicodeWidthStr::width(text);
     for (index, ch) in text.char_indices() {
@@ -1043,6 +1082,13 @@ pub(super) fn input_line(
         start = index + ch.len_utf8();
     }
     let empty = text.is_empty();
+    let short;
+    let placeholder = if empty && unicode_width::UnicodeWidthStr::width(placeholder) > available {
+        short = watch::fit_width(placeholder, available);
+        short.as_str()
+    } else {
+        placeholder
+    };
     f.render_widget(
         Paragraph::new(Line::from(vec![
             Span::styled(
@@ -1069,7 +1115,7 @@ pub(super) fn input_line(
     }
     if focused && area.width > 0 && area.height > 0 {
         f.set_cursor_position((
-            area.x + (prefix.len() as u16 + width as u16).min(area.width - 1),
+            area.x + (prefix_width + width as u16).min(area.width - 1),
             area.y,
         ));
     }
@@ -1157,9 +1203,16 @@ fn console_panel(f: &mut UiFrame, a: &mut App, rect: Rect) {
         button_width,
         rect.height.min(1),
     );
+    a.splits.exclude_latest(a.console_view.latest);
     if rect.width >= 75 {
+        // Leave a visible run of the top rule on both sides of the grip.
+        let space = rect.width / 2 - 19;
         let status = if a.console_view.follow {
-            "GDB / :commands · Shift+PgUp history".into()
+            if space >= 35 {
+                "GDB / :commands · Shift+PgUp history".into()
+            } else {
+                "Shift+PgUp history".into()
+            }
         } else {
             format!(
                 "History {}–{} / {} · End: latest",
@@ -1168,14 +1221,14 @@ fn console_panel(f: &mut UiFrame, a: &mut App, rect: Rect) {
                 a.console.len()
             )
         };
+        let status = if unicode_width::UnicodeWidthStr::width(status.as_str()) > space as usize {
+            "End: latest".to_owned()
+        } else {
+            status
+        };
         f.render_widget(
             Paragraph::new(status).style(Style::default().fg(theme::DIM)),
-            Rect::new(
-                rect.x + 16,
-                rect.y,
-                rect.width.saturating_sub(button_width + 17),
-                1,
-            ),
+            Rect::new(rect.x + 16, rect.y, space, 1),
         );
     }
     f.render_widget(
@@ -1398,7 +1451,7 @@ fn hint(command: &str) -> &str {
         "delete" => "Delete breakpoint by number",
         "memory" => "Read memory bytes",
         "memory-access" => "Select Memory address, byte count and channel",
-        "edit-value" => "Edit the selected value with explicit Preview, Apply and Cancel",
+        "edit-value" => "Edit the selected value, preview, then apply or cancel",
         "memory-refresh" => "Read the selected Memory range and channel once",
         "disasm" => "Disassemble at address (default $pc)",
         "files" => "List source files",
@@ -1408,9 +1461,9 @@ fn hint(command: &str) -> &str {
         "find" => "Find text in source",
         "elf" => "Load symbols from ELF",
         "images" => "List resident images and current image identity",
-        "guest" => "Inspect a saved Guest stack and locals, without changing the CPU",
-        "guest-return" => "Return after HVC on the selected core; real stops take priority",
-        "guest-return-cancel" => "Remove only the owned return breakpoint; no target control",
+        "guest" => "Inspect saved Guest stack and locals without changing the CPU",
+        "guest-return" => "Return after HVC on this core. Real stops take priority",
+        "guest-return-cancel" => "Remove only the owned return breakpoint. No target control",
         "refresh" => "Refresh stopped views / retry loading",
         "build" => "Build: run configured command in Source root (F2 config)",
         "appearance" => "Animation intensity and compatible effect glyphs",
@@ -1418,11 +1471,12 @@ fn hint(command: &str) -> &str {
         "format" => "Format selected value: binary / octal / decimal / hex",
         "help" => "Keyboard and command help",
         "zoom" => "Let the focused panel group fill the workspace (z)",
+        "layout-reset" => "Restore default pane sizes",
         "cores" => "List debug cores and their states",
         "core" => "Select a core by name or index (Ctrl+T: next core)",
         "break-new" => "Open the code breakpoint editor",
         "break-data" => "Open the data watchpoint editor",
-        "break-edit" => "Edit the selected breakpoint: enabled, condition, ignore count",
+        "break-edit" => "Edit breakpoint state, condition and ignore count",
         "break-toggle" => "Enable or disable the selected breakpoint",
         "enable" => "Enable a breakpoint by number, or all",
         "disable" => "Disable a breakpoint by number, or all",
@@ -1454,16 +1508,15 @@ fn header(f: &mut UiFrame, a: &App, rect: Rect) {
     let badge = format!(" {icon} {state} ");
     let width = unicode_width::UnicodeWidthStr::width(badge.as_str()) as u16;
     let brand_width = rect.width.saturating_sub(width);
-    let brand = format!(" ◈ DebugTUI v{}", env!("CARGO_PKG_VERSION"));
+    const BRAND: &str = " ◈ DebugTUI";
+    const VERSION: &str = concat!(" v", env!("CARGO_PKG_VERSION"));
+    let title_width = unicode_width::UnicodeWidthStr::width(BRAND) + VERSION.len();
     let subtitle = if a.demo {
         "  /  PREVIEW"
     } else {
         "  /  DEBUG WORKSPACE"
     };
-    let subtitle = if unicode_width::UnicodeWidthStr::width(brand.as_str())
-        + unicode_width::UnicodeWidthStr::width(subtitle)
-        < usize::from(brand_width)
-    {
+    let subtitle = if title_width + subtitle.len() < usize::from(brand_width) {
         subtitle
     } else {
         ""
@@ -1484,9 +1537,7 @@ fn header(f: &mut UiFrame, a: &App, rect: Rect) {
                 .as_deref()
                 .unwrap_or(&images.selected_frame.state);
             let browse = a.browsed_image().unwrap_or("none");
-            let available = usize::from(brand_width).saturating_sub(
-                unicode_width::UnicodeWidthStr::width(brand.as_str()) + subtitle.len(),
-            );
+            let available = usize::from(brand_width).saturating_sub(title_width + subtitle.len());
             let full = format!(
                 "  Exec: {execution} · Browse: {browse} · Frame: {frame}{}",
                 if state == state::RUNNING {
@@ -1508,27 +1559,19 @@ fn header(f: &mut UiFrame, a: &App, rect: Rect) {
     f.render_widget(
         Paragraph::new(Line::from(vec![
             Span::styled(
-                brand,
+                BRAND,
                 Style::default()
-                    .fg(theme::TEXT)
+                    .fg(theme::ACCENT)
                     .add_modifier(Modifier::BOLD),
             ),
-            Span::styled(subtitle, Style::default().fg(theme::DIM)),
+            Span::styled(VERSION, Style::default().fg(theme::MUTED)),
+            Span::styled(subtitle, Style::default().fg(theme::MUTED)),
             Span::styled(identity, Style::default().fg(theme::MUTED)),
         ])),
         Rect::new(rect.x, rect.y, brand_width, 1),
     );
     f.render_widget(
-        Paragraph::new(badge).style(
-            Style::default()
-                .fg(color)
-                .bg(if state.contains(state::STOPPED) {
-                    theme::PC
-                } else {
-                    theme::RAISED
-                })
-                .add_modifier(Modifier::BOLD),
-        ),
+        Paragraph::new(badge).style(theme::inverse(color)),
         Rect::new(
             rect.right().saturating_sub(width),
             rect.y,
@@ -1587,7 +1630,11 @@ fn header(f: &mut UiFrame, a: &App, rect: Rect) {
             .as_ref()
             .map(|c| c.endpoint.as_str())
             .unwrap_or(&a.project.target.endpoint);
-        let context = format!(" {} · {}{}", a.project.target.mode, endpoint, core_tag);
+        let context = if endpoint.is_empty() {
+            format!(" {}{}", a.project.target.mode, core_tag)
+        } else {
+            format!(" {} · {}{}", a.project.target.mode, endpoint, core_tag)
+        };
         let right_width = if rect.width >= 100 {
             (context.len() as u16 + 2).min(rect.width / 2)
         } else {
@@ -1621,6 +1668,7 @@ fn header(f: &mut UiFrame, a: &App, rect: Rect) {
 
 pub fn draw(f: &mut UiFrame, a: &mut App) {
     let area = f.area();
+    a.splits.begin(area);
     a.terminal_too_small = area.width < 45 || area.height < 12;
     a.hover_probes.get_mut().clear();
     a.file_search.area = Rect::default();
@@ -1783,8 +1831,27 @@ pub fn draw(f: &mut UiFrame, a: &mut App) {
     // Tiny terminals retain the one-row field and the existing minimum layout.
     let console_height =
         (((rows[1].height + search_height) / 4 + 1).clamp(3, 10) - search_height).max(2);
-    let body = Layout::vertical([Constraint::Min(3), Constraint::Length(console_height)])
+    let default = Layout::vertical([Constraint::Min(3), Constraint::Length(console_height)])
         .split_cached(rows[1]);
+    // Choose the arrangement from the terminal, not from the user's Console
+    // position. Otherwise dragging through a threshold removes the next pane.
+    let height = default[0].height;
+    let three = area.width >= 160 && height <= 16;
+    let stacked = area.width < 100 && height >= 20;
+    let min_body = if stacked {
+        20
+    } else if area.width >= 100 && !three && height > 12 {
+        13
+    } else {
+        8
+    };
+    let body = a.splits.rows(
+        Split::Console,
+        rows[1],
+        height,
+        min_body,
+        console_height.min(3),
+    );
     if a.zoom {
         // The focused group alone: Source group, or Inspector / Variables.
         if MAIN_PANES.contains(&a.pane) {
@@ -1792,7 +1859,7 @@ pub fn draw(f: &mut UiFrame, a: &mut App) {
         } else {
             side_panel(f, a, body[0], true, true);
         }
-    } else if area.width >= 160 && body[0].height <= 16 {
+    } else if three {
         // Wide and short, like an editor's bottom panel: three columns, so
         // Watch/Locals stay visible beside Source and the inspector.
         let columns = Layout::horizontal([
@@ -1803,10 +1870,12 @@ pub fn draw(f: &mut UiFrame, a: &mut App) {
             Constraint::Percentage(25),
         ])
         .split_cached(body[0]);
-        main_panel(f, a, columns[0], shared_actions);
-        side_panel(f, a, columns[2], true, false);
-        theme::surface(f, columns[4], theme::PANEL);
-        variable_panel(f, a, columns[4]);
+        let [main, side, variables] =
+            a.splits
+                .three(body[0], columns[1].x - body[0].x, columns[3].x - body[0].x);
+        main_panel(f, a, main, shared_actions);
+        side_panel(f, a, side, true, false);
+        variable_panel(f, a, variables, true);
     } else if area.width >= 100 {
         let columns = Layout::horizontal([
             Constraint::Percentage(68),
@@ -1814,9 +1883,10 @@ pub fn draw(f: &mut UiFrame, a: &mut App) {
             Constraint::Percentage(32),
         ])
         .split_cached(body[0]);
-        main_panel(f, a, columns[0], shared_actions);
-        side_panel(f, a, columns[2], false, true);
-    } else if body[0].height >= 20 {
+        let [main, side] = a.splits.columns(body[0], columns[0].width);
+        main_panel(f, a, main, shared_actions);
+        side_panel(f, a, side, false, true);
+    } else if stacked {
         // Narrow and tall, like an editor's side panel: Source stays above;
         // below shows the focused inspector, otherwise Watch/Locals.
         let rows = Layout::vertical([
@@ -1825,12 +1895,12 @@ pub fn draw(f: &mut UiFrame, a: &mut App) {
             Constraint::Percentage(42),
         ])
         .split_cached(body[0]);
+        let rows = a.splits.rows(Split::Stack, body[0], rows[0].height, 10, 8);
         main_panel(f, a, rows[0], false);
         if SIDE_PANES.contains(&a.pane) {
-            side_panel(f, a, rows[2], true, false);
+            side_panel(f, a, rows[1], true, false);
         } else {
-            theme::surface(f, rows[2], theme::PANEL);
-            variable_panel(f, a, rows[2]);
+            variable_panel(f, a, rows[1], false);
         }
     } else if MAIN_PANES.contains(&a.pane) {
         main_panel(f, a, body[0], false);
@@ -1839,13 +1909,19 @@ pub fn draw(f: &mut UiFrame, a: &mut App) {
     }
     cores::tint(f, a, body[0]);
     console_panel(f, a, body[1]);
+    let divider_hint = splitters::paint(f, a);
     theme::surface(f, rows[2], theme::CANVAS);
     f.render_widget(
         Paragraph::new(
-            a.action_hits
-                .iter()
-                .find(|(rect, _)| hovered(a, *rect))
-                .map(|(_, command)| format!(" {} · {}", command, hint(command)))
+            divider_hint
+                .filter(|_| !a.notice.starts_with("Error"))
+                .map(str::to_owned)
+                .or_else(|| {
+                    a.action_hits
+                        .iter()
+                        .find(|(rect, _)| hovered(a, *rect))
+                        .map(|(_, command)| format!(" {} · {}", command, hint(command)))
+                })
                 .unwrap_or_else(|| {
                     if a.input_active()
                         && !a.completion.hint.is_empty()
@@ -1857,8 +1933,7 @@ pub fn draw(f: &mut UiFrame, a: &mut App) {
                     }
                 }),
         )
-        // Notices carry real status ("ELF not built…"); DIM measured 3.8:1
-        // against the canvas, below the 4.5:1 body-text contrast minimum.
+        // The status line carries errors and actionable notices.
         .style(Style::default().fg(if a.notice.starts_with("Error") {
             theme::RED
         } else {
@@ -1877,7 +1952,7 @@ pub fn draw(f: &mut UiFrame, a: &mut App) {
     };
     theme::surface(f, rows[3], theme::RAISED);
     let label = if area.width >= 140 {
-        format!(" ◇ {focus}{}  ", if a.zoom { " · zoom" } else { "" })
+        format!(" {focus}{} ", if a.zoom { " · zoom" } else { "" })
     } else {
         String::new()
     };
@@ -1887,8 +1962,12 @@ pub fn draw(f: &mut UiFrame, a: &mut App) {
         ..rows[3]
     };
     // Keep essential shortcuts whole and reserve the focus indicator's space.
-    let mut keys = " F2 Setup  ? Help  Ctrl+Q Exit".to_owned();
+    let mut keys = vec![];
+    let mut used = 0;
     for hint in [
+        "F2 Setup",
+        "? Help",
+        "Ctrl+Q Exit",
         "Tab Views",
         "/ Console",
         if a.snapshot.core.is_some() {
@@ -1903,18 +1982,29 @@ pub fn draw(f: &mut UiFrame, a: &mut App) {
         "F10 Step Over",
         "F11 Step In",
     ] {
-        if !hint.is_empty() && keys.len() + 2 + hint.len() <= usize::from(keys_rect.width) {
-            keys.push_str("  ");
-            keys.push_str(hint);
+        let gap = if used == 0 { " " } else { "  " };
+        if let Some((key, label)) = hint.split_once(' ')
+            && used + gap.len() + hint.len() <= usize::from(keys_rect.width)
+        {
+            keys.push(Span::raw(gap));
+            keys.push(Span::styled(
+                key,
+                Style::default()
+                    .fg(theme::ACCENT)
+                    .add_modifier(Modifier::BOLD),
+            ));
+            keys.push(Span::raw(" "));
+            keys.push(Span::raw(label));
+            used += gap.len() + hint.len();
         }
     }
     f.render_widget(
-        Paragraph::new(keys).style(Style::default().fg(theme::MUTED)),
+        Paragraph::new(Line::from(keys)).style(Style::default().fg(theme::MUTED)),
         keys_rect,
     );
     if area.width >= 140 {
         f.render_widget(
-            Paragraph::new(label.clone()).style(Style::default().fg(theme::ACCENT)),
+            Paragraph::new(label).style(theme::inverse(theme::MUTED)),
             Rect::new(rows[3].right() - label_width, rows[3].y, label_width, 1),
         );
     }
@@ -2007,24 +2097,26 @@ pub fn draw(f: &mut UiFrame, a: &mut App) {
                 .enumerate()
             {
                 let hit = Rect::new(inner.x, inner.y + row as u16, inner.width, 1);
+                let active = i == a.palette_index;
+                let mark = if active { "›" } else { " " };
                 let line = if inner.width >= 65 {
-                    format!(
-                        "{} {:24} {}",
-                        if i == a.palette_index { "›" } else { " " },
-                        command,
-                        hint(command)
-                    )
+                    let label = format!("{mark} {command:24} ");
+                    let available = usize::from(inner.width)
+                        .saturating_sub(unicode_width::UnicodeWidthStr::width(label.as_str()) + 1);
+                    Line::from(vec![
+                        Span::raw(label),
+                        Span::styled(
+                            watch::fit_width(hint(command), available),
+                            Style::default().fg(if active { theme::TEXT } else { theme::MUTED }),
+                        ),
+                    ])
                 } else {
-                    format!(
-                        "{} {}",
-                        if i == a.palette_index { "›" } else { " " },
-                        command
-                    )
+                    Line::raw(watch::fit_width(
+                        &format!("{mark} {command}"),
+                        usize::from(inner.width),
+                    ))
                 };
-                f.render_widget(
-                    Paragraph::new(line).style(a.row_style(i == a.palette_index, hit)),
-                    hit,
-                );
+                f.render_widget(Paragraph::new(line).style(a.row_style(active, hit)), hit);
                 a.palette_hits.push((hit, i));
             }
         }
